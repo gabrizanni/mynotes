@@ -127,8 +127,10 @@ interpretation, even when HTTP cache validators would otherwise hide them.
 ```
 
 Refresh can range from fifteen minutes to one week; each margin is 0–1800 seconds.
-For consecutive lectures, only margins are shortened; real overlaps and duplicate
-course/lesson targets are marked `CONFLICT`. Other lectures continue normally.
+For consecutive lectures, only margins are shortened; real overlaps are marked
+`CONFLICT`. Other lectures continue normally. A lesson number that is already taken does
+not stop a recording: the later lesson, or every one when the number returns each week,
+is recorded without it. Only two imported events without a `recordingID` stay in conflict.
 Reloads retain the active recording's event and destination snapshots, with one exception:
 when the same lesson now ends later in the calendar, it is recorded to its new end. An
 earlier end cuts nothing short, and a later one that would run over another lesson is

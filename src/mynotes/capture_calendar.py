@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 
 from icalendar.timezone.windows_to_olson import WINDOWS_TO_OLSON
 
-from .capture import CaptureError, iso, normalize_event, timestamp
+from .capture import CaptureError, iso, lesson_number, normalize_event, timestamp
 
 # Why an event was left out: the code for the apps, the sentence for the student.
 LEFT_OUT = {
@@ -273,6 +273,7 @@ def all_timed_events(data, source, old, courses, *, course_details=None, report=
             issue(uid, title, code, component)
             if identity in previous:
                 events.append({**previous[identity], "eligibility": "NEEDS_REVIEW", "reason": LEFT_OUT[code], "reasonCode": code})
+    leave_repeated_numbers(events)
     current = {e["id"] for e in events}
     for identity, event in previous.items():
         if identity in current:
@@ -289,6 +290,17 @@ def all_timed_events(data, source, old, courses, *, course_details=None, report=
     if report is not None:
         report.update(summary)
     return events
+
+
+def leave_repeated_numbers(events):
+    """A number that returns at another time, as in a weekly "Fisica 2", is not the number of a lesson."""
+    times = {}
+    for event in events:
+        if event["eligibility"] == "SCHEDULED":
+            times.setdefault(lesson_number(event), set()).add(event["startsAt"])
+    for event in events:
+        if event.get("recordingID") and len(times.get(lesson_number(event), ())) > 1:
+            event["lessonNumber"] = None
 
 
 def official_number(title, course=None):

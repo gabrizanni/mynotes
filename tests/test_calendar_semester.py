@@ -1,7 +1,7 @@
 """Timetables as universities write them, for a whole semester: each lesson is recorded, once, and what is left out is said."""
 import pytest
 
-from mynotes import capture
+from mynotes import capture, lesson_registry
 from test_capture import store, subscription, feed, component  # noqa: F401
 from test_capture_calendar_all import capable
 
@@ -42,11 +42,11 @@ def connected(store, monkeypatch):  # noqa: F811
     """A calendar that the test changes: `connected(data)` connects it, then refreshes it."""
     capable(store, monkeypatch)
 
-    def refresh(data, **values):
+    def refresh(data, name='teaching', now=None, **values):
         monkeypatch.setattr(capture, 'download', lambda *_: (data, {}))
-        if not store.config()['sources']:
-            return capture.connect(store, complete(**values))
-        return capture.sync(store, **values)
+        if name not in {source['sourceID'] for source in store.config()['sources']}:
+            return capture.connect(store, complete(sourceID=name, url=f'https://{name}.example.invalid/feed', **values))
+        return capture.sync(store, source_id=name, now=now)
     refresh.store = store
     refresh.events = lambda: store.schedule()['events']
     return refresh
@@ -74,3 +74,46 @@ def test_what_is_left_out_is_said_with_its_reason(connected):
         {'uid': 'one', 'title': 'Physics', 'code': 'INVALID_TIMEZONE', 'startsAt': '2026-10-13T08:00:00Z', 'repeats': True,
          'reason': 'Il fuso orario non è riconosciuto, oppure quell’ora non esiste per il cambio dell’ora.'}]
     assert 'non contiene lezioni' not in answer['message'] and 'Eventi che non si possono registrare: 1. Il fuso orario' in answer['message']
+
+
+def states(events):
+    return [(e['eligibility'], e['lessonNumber']) for e in events]
+
+
+@pytest.mark.parametrize('title', ['Fisica 2', 'Fisica - Aula L2', 'Fisica - Lezione 2'])
+def test_a_number_that_repeats_every_week_is_not_the_number_of_a_lesson(connected, title):
+    course = connected.store.workspace.configuration_store()
+    settings = course.load()
+    settings['courses'][0]['name'] = 'Fisica'
+    course.save(settings)
+    connected(feed(component(title=title, extra=WEEKLY)))
+    assert states(connected.events()) == [('SCHEDULED', None)] * 3
+
+
+def test_a_lesson_split_by_a_break_is_recorded_twice(connected):
+    connected(feed(component(uid='before', title='Math Lesson 3'), component(uid='after', title='Math Lesson 3', start='20261012T111500Z', end='20261012T121500Z'),
+                   component(uid='next', title='Math Lesson 4', start='20261013T100000Z', end='20261013T110000Z')))
+    assert states(connected.events()) == [('SCHEDULED', None), ('SCHEDULED', None), ('SCHEDULED', 4)]
+
+
+def test_a_number_in_two_calendars_stays_with_the_first_lesson(connected):
+    connected(feed(component(uid='a', title='Math Lesson 3')))
+    connected(feed(component(uid='b', title='Math Lesson 3', start='20261013T100000Z', end='20261013T110000Z')), name='other')
+    assert states(connected.events()) == [('SCHEDULED', 3), ('SCHEDULED', None)]
+
+
+def choose(store, title, **patch):  # noqa: F811
+    """The student edits a lesson in its window."""
+    row = next(row for row in lesson_registry.snapshot(store.workspace)['lessons'].values() if row['title'] == title)
+    shown = lesson_registry.update_lesson(store.workspace, {'id': row['id'], 'patch': patch, 'preview': True})
+    assert lesson_registry.update_lesson(store.workspace, {'id': row['id'], 'patch': patch, 'token': shown['token']})['status'] == 'OK'
+
+
+def test_a_number_the_student_gave_is_not_taken_by_a_new_lesson(connected):
+    edited = component(uid='b', title='Math', start='20261013T100000Z', end='20261013T110000Z')
+    connected(feed(edited))
+    choose(connected.store, 'Math', course='MATH', number=4)
+    connected(feed(edited, component(uid='c', title='Math Lesson 4')))
+    assert states(connected.events()) == [('SCHEDULED', None), ('SCHEDULED', 4)]
+    rows = lesson_registry.snapshot(connected.store.workspace)['lessons'].values()
+    assert {row['title']: row['number'] for row in rows} == {'Math Lesson 4': None, 'Math': 4}

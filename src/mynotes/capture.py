@@ -160,7 +160,12 @@ class CaptureStore:
         from .capture_dashboard import apply_local_changes
         from .lesson_registry import project_events as lesson_events
         config["courseCodes"] = sorted(c["code"] for c in self.workspace.configuration_store().load()["courses"])
-        return apply_local_changes(lesson_events(self.workspace, project_events(self, events)), changes, config)
+        projected = lesson_events(self.workspace, project_events(self, events))
+        chosen = {lesson_number(event) for event, source in zip(projected, events) if lesson_number(event) != lesson_number(source)}
+        for event, source in zip(projected, events):
+            if event.get("recordingID") and lesson_number(event) == lesson_number(source) and lesson_number(event) in chosen - {None}:
+                event["lessonNumber"] = None  # The student gave this number to another lesson.
+        return apply_local_changes(projected, changes, config)
 
     def save_schedule(self, events: list[dict], config: dict, *, overrides: dict | None = None) -> None:
         from .capture_dashboard import local_changes
@@ -249,6 +254,10 @@ def mark_repeated_titles(events: list[dict], config: dict) -> list[dict]:
     return events
 
 
+def lesson_number(event: dict) -> tuple[str, int] | None:
+    return (event["courseCode"], event["lessonNumber"]) if event["courseCode"] is not None and event["lessonNumber"] is not None else None
+
+
 def validate_windows(events: list[dict], config: dict) -> list[dict]:
     result = copy.deepcopy(events)
     seen = set()
@@ -266,8 +275,15 @@ def validate_windows(events: list[dict], config: dict) -> list[dict]:
     conflicts = set()
     for i, first in enumerate(eligible):
         for second in eligible[i + 1:]:
-            if second["startsAt"] < first["endsAt"] or (first["courseCode"] is not None and first["lessonNumber"] is not None and (first["courseCode"], first["lessonNumber"]) == (second["courseCode"], second["lessonNumber"])):
+            if second["startsAt"] < first["endsAt"]:
                 conflicts.update((first["id"], second["id"]))
+            elif lesson_number(first) and lesson_number(first) == lesson_number(second):
+                # A recorder needs the number only of an event that has no recordingID.
+                loser = next((event for event in (second, first) if event.get("recordingID")), None)
+                if loser:
+                    loser["lessonNumber"] = None
+                else:
+                    conflicts.update((first["id"], second["id"]))
     for event in eligible:
         if event["id"] in conflicts:
             event["eligibility"], event["reason"] = "CONFLICT", "Overlapping lectures or duplicate course/lesson"
@@ -490,7 +506,7 @@ def connect(store: CaptureStore, raw: dict) -> dict:
             old = store.source_events()
             from .capture_associations import project_events
             imported, summary = project_calendar(data, source, project_events(store, old), details)
-            events = validate_windows([e for e in old if e["sourceID"] != source["sourceID"]] + imported, config)
+            events = [e for e in old if e["sourceID"] != source["sourceID"]] + imported
             now = datetime.now(UTC)
             metadata["sources"][source["sourceID"]] = success_metadata(source, headers, details, summary, now, config)
             config["sources"] = sources
@@ -672,7 +688,8 @@ def sync(store: CaptureStore, *, if_due: bool = False, now: datetime | None = No
                     from .capture_associations import project_events
                     imported, summary = project_calendar(data, resolved, project_events(store, events), course_details)
                     candidate = [e for e in events if e["sourceID"] != calendar_id] + imported
-                    events = validate_windows(candidate, config)
+                    validate_windows(candidate, config)
+                    events = candidate
                 meta = success_metadata(resolved, headers, course_details, summary, now, config)
                 source["url"] = resolved["url"]
                 reports.append({"sourceID": calendar_id, "status": "UNCHANGED" if data is None else "UPDATED", "summary": summary})

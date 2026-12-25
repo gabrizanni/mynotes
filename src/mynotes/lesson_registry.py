@@ -149,11 +149,15 @@ def snapshot(ws, audio=None, transcripts=None, published=None):
     store = CaptureStore(ws)
     imports = policy(ws)['imports']
     from .capture_associations import project_events as association_events
-    events = association_events(store, store.source_events())
     # The effective schedule includes local date/title/timezone overrides.
     # Keep source identity and association provenance, but display the same
     # saved occurrence as the editor and native recorder.
     effective = {event['id']: event for event in store.schedule()['events']}
+    events = store.source_events()
+    for event in events:
+        if event['id'] in effective and effective[event['id']]['lessonNumber'] is None:
+            event['lessonNumber'] = None  # Another lesson has its number.
+    events = association_events(store, events)
     for event in events:
         saved = effective.get(event['id'], {})
         event.update({key: saved[key] for key in ('startsAt', 'endsAt', 'timezone', 'title') if key in saved})
