@@ -144,7 +144,7 @@ export const settings = {
       ACCESS_DENIED: "This calendar asks for a sign-in: use an iCal link that opens without one.",
       FEED_UNAVAILABLE: "There is no calendar at this address any more: check the link.",
       NETWORK_ERROR: "The calendar couldn't be reached: check the connection, then refresh.",
-      CALENDAR_EMPTY: "The calendar has no more lessons to come. The ones it had stay in the schedule: if you removed them yourself, remove it.",
+      CALENDAR_EMPTY: "The calendar is empty. The lessons it had stay in the schedule: if you removed them yourself, remove it.",
       TIMEOUT: "The calendar didn't answer in time: refresh in a little while.",
       TLS_ERROR: "The connection to this calendar isn't secure: check the date of this computer and the network.",
       INVALID_CALENDAR: "What this link gives isn't a calendar: check that it's the iCal one.",

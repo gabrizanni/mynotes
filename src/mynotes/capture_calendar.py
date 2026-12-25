@@ -301,9 +301,11 @@ def all_timed_events(data, source, old, courses, *, course_details=None, report=
                 # Legacy course/lesson identities are recording destinations.
                 if not prior.get("recordingID"):
                     course, number = prior["courseCode"], prior["lessonNumber"]
-                elif prior["courseCode"] == course and prior.get("lessonNumber") is not None and prior["startsAt"] <= now and prior["eligibility"] != "CONFLICT":
-                    number = prior["lessonNumber"]  # Its recording already has this number.
-                    begun.add(identity)
+                elif prior["courseCode"] in courses and prior["startsAt"] <= now and prior["eligibility"] != "CONFLICT":
+                    course = prior["courseCode"]  # Its recording and its notes are already there, with this number.
+                    if prior.get("lessonNumber") is not None:
+                        number = prior["lessonNumber"]
+                        begun.add(identity)
             raw = {"id": identity, "sourceID": source["sourceID"], "courseCode": course, "lessonNumber": number,
                    "title": title or UNTITLED, "startsAt": dtstart, "endsAt": dtend, "timezone": event_zone,
                    "associationState": "resolved" if course else "ambiguous" if candidates else "pending", "candidateCourses": candidates,

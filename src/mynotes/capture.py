@@ -162,11 +162,11 @@ class CaptureStore:
         config["courseCodes"] = sorted(c["code"] for c in self.workspace.configuration_store().load()["courses"])
         projected = lesson_events(self.workspace, project_events(self, events))
         by_hand = [lesson_number(event) != lesson_number(source) for event, source in zip(projected, events)]
-        taken = {lesson_number(event) for event, chosen in zip(projected, by_hand) if chosen}
+        taken = {lesson_number(event) for event, chosen in zip(projected, by_hand) if chosen and event["eligibility"] != "CANCELLED"}
         for event, chosen in zip(projected, by_hand):
             if not chosen and event.get("recordingID") and lesson_number(event) in taken:
                 event["lessonNumber"] = None
-        return apply_local_changes(projected, changes, config)
+        return apply_local_changes(projected, changes, config, {event["id"]: lesson_number(event) for event in self.schedule()["events"]})
 
     def save_schedule(self, events: list[dict], config: dict, *, overrides: dict | None = None) -> None:
         from .capture_dashboard import local_changes
@@ -239,8 +239,10 @@ def mark_repeated_titles(events: list[dict], config: dict) -> list[dict]:
     `uniqueName` asks for the name with date and identity instead.
     """
     def stem(event: dict) -> str | None:
-        match = SHORT_TITLE.fullmatch(event["title"].strip())
-        return f"{match[1]}_L{int(match[2]):02d}".casefold() if match else None
+        match, number = SHORT_TITLE.fullmatch(event["title"].strip()), lesson_number(event)
+        if match and event["lessonNumber"] in (None, int(match[2])):
+            return f"{match[1]}_L{int(match[2]):02d}".casefold()
+        return f"{number[0]}_L{number[1]:02d}".casefold() if number else None
 
     counts = Counter(stem(event) for event in events if event["eligibility"] == "SCHEDULED")
     try:
@@ -266,7 +268,7 @@ GIVES_WAY = {
 }
 
 
-def share_time(events: list[dict], config: dict) -> None:
+def share_time(events: list[dict], config: dict) -> list[tuple[dict, dict]]:
     """One recording for the events at the same time, unless they are of two known courses: which one to attend is not ours to say."""
     calendars = [source["sourceID"] for source in config.get("sources", [])]
 
@@ -275,7 +277,7 @@ def share_time(events: list[dict], config: dict) -> None:
         return (event["courseCode"] is None, source != "special", bool(event.get("recordingID")), event["startsAt"],
                 calendars.index(source) if source in calendars else -1, event["id"])
 
-    recorded = []
+    recorded, gave_way = [], []
     for event in sorted(events, key=first_choice):
         hours = event["startsAt"], event["endsAt"]
         for other in recorded:
@@ -285,9 +287,11 @@ def share_time(events: list[dict], config: dict) -> None:
             # Two lessons that have only their number to tell them apart are two lessons.
             if event["courseCode"] is None or same_course and (same_hours or event.get("recordingID")):
                 give_way(event, other, same_hours, same_course)
+                gave_way.append((event, other))
                 break
         else:
             recorded.append(event)
+    return gave_way
 
 
 def give_way(event: dict, other: dict, same_hours: bool, same_course: bool) -> None:
@@ -301,9 +305,11 @@ def give_way(event: dict, other: dict, same_hours: bool, same_course: bool) -> N
         event["lessonNumber"] = None
     if same_course and timestamp(max(other["stopAt"], event["stopAt"])) - timestamp(min(other["recordAt"], event["recordAt"])) <= timedelta(hours=14):
         other["recordAt"], other["stopAt"] = min(other["recordAt"], event["recordAt"]), max(other["stopAt"], event["stopAt"])
+        other["lastEnd"] = max(other.get("lastEnd", other["endsAt"]), event["endsAt"])
 
 
-def validate_windows(events: list[dict], config: dict) -> list[dict]:
+def validate_windows(events: list[dict], config: dict, numbers: dict | None = None) -> list[dict]:
+    """`numbers` are the ones that the lessons had until now, by event."""
     result = copy.deepcopy(events)
     seen = set()
     for event in result:
@@ -316,7 +322,7 @@ def validate_windows(events: list[dict], config: dict) -> list[dict]:
         event["recordAt"] = iso(timestamp(event["startsAt"]) - timedelta(seconds=config["recordBeforeSeconds"]))
         event["stopAt"] = iso(timestamp(event["endsAt"]) + timedelta(seconds=config["recordAfterSeconds"]))
     ordered = sorted(result, key=lambda e: (e["startsAt"], e["id"]))
-    share_time([e for e in ordered if e["eligibility"] == "SCHEDULED"], config)
+    gave_way = share_time([e for e in ordered if e["eligibility"] == "SCHEDULED"], config)
     eligible = [e for e in ordered if e["eligibility"] == "SCHEDULED"]
     conflicts, numbered = set(), {}
     for i, first in enumerate(eligible):
@@ -324,7 +330,15 @@ def validate_windows(events: list[dict], config: dict) -> list[dict]:
             if second["startsAt"] >= first["endsAt"]:
                 break
             conflicts.update((first["id"], second["id"]))
-    for event in eligible:
+    calendars = [source["sourceID"] for source in config.get("sources", [])]
+    now, numbers = iso(datetime.now(UTC)), numbers or {}
+
+    def last_to_lose_it(event):
+        """A lesson already begun has its recording and its notes under the number it had; then the calendar connected first."""
+        begun = event["startsAt"] <= now and numbers.get(event["id"]) == lesson_number(event)
+        return not begun, calendars.index(event["sourceID"]) if event.get("sourceID") in calendars else -1
+
+    for event in sorted(eligible, key=last_to_lose_it):
         number = lesson_number(event)
         first = numbered.setdefault(number, event)
         if number is None or first is event:
@@ -335,7 +349,9 @@ def validate_windows(events: list[dict], config: dict) -> list[dict]:
             first["lessonNumber"], numbered[number] = None, event
         else:
             conflicts.update((first["id"], event["id"]))
-    for event in eligible:
+    # Nothing is recorded in its place.
+    conflicts.update(event["id"] for event, other in gave_way if other["id"] in conflicts and event["courseCode"] == other["courseCode"])
+    for event in ordered:
         if event["id"] in conflicts:
             event["eligibility"], event["reason"] = "CONFLICT", "Overlapping lectures or duplicate course/lesson"
             event["reasonCode"] = "SCHEDULE_CONFLICT"
@@ -348,6 +364,11 @@ def validate_windows(events: list[dict], config: dict) -> list[dict]:
             second["recordAt"] = first["endsAt"]
         if first["stopAt"] > second["recordAt"]:
             first["stopAt"] = second["recordAt"]
+    for event in ordered:
+        # A recorder that is opened, or loses its microphone, after the first part still has the others to record.
+        last = min(event.pop("lastEnd", event["endsAt"]), event["stopAt"], iso(timestamp(event["startsAt"]) + timedelta(hours=12)))
+        if event["eligibility"] == "SCHEDULED":
+            event["endsAt"] = max(event["endsAt"], last)
     return mark_repeated_titles(ordered, config)
 
 
@@ -709,11 +730,12 @@ def calendar_events(data: bytes, source: dict, old: list[dict], courses: set[str
 
 
 def emptied(before: list[dict], after: list[dict], now: datetime) -> bool:
-    """Every lesson still to come disappeared at once: a fault of the calendar rather than a change of the timetable."""
+    """Every lesson still to come disappeared at once: in an empty file, a fault of the calendar rather than a change of the timetable."""
     def ahead(events):
         return [event for event in events if timestamp(event["endsAt"]) > now]
-    return (any(event["eligibility"] in {"SCHEDULED", "CONFLICT"} for event in ahead(before))
-            and all(event.get("reasonCode") == "EVENT_DISAPPEARED" for event in ahead(after)))
+    lessons = {event["id"] for event in ahead(before) if event["eligibility"] in {"SCHEDULED", "CONFLICT"}}
+    return bool(lessons) and all(event.get("reasonCode") == "EVENT_DISAPPEARED" for event in ahead(after)
+                                 if event["id"] in lessons or event["eligibility"] in {"SCHEDULED", "CONFLICT"})
 
 
 def sync(store: CaptureStore, *, if_due: bool = False, now: datetime | None = None, source_id: str | None = None) -> dict:
@@ -763,7 +785,8 @@ def sync(store: CaptureStore, *, if_due: bool = False, now: datetime | None = No
                     # obsolete source snapshot which is projected only later.
                     from .capture_associations import project_events
                     imported, summary = project_calendar(data, resolved, project_events(store, events), course_details, now)
-                    if meta.get("lastSuccess") and emptied([e for e in events if e["sourceID"] == calendar_id], imported, now):
+                    if (meta.get("lastSuccess") and b"BEGIN:VEVENT" not in data.upper()
+                            and emptied([e for e in events if e["sourceID"] == calendar_id], imported, now)):
                         raise capture_links.CalendarLinkError("CALENDAR_EMPTY")
                     candidate = [e for e in events if e["sourceID"] != calendar_id] + imported
                     validate_windows(candidate, config)

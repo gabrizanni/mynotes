@@ -10,7 +10,7 @@ from . import capture, capture_outcome
 FIELDS = {"startsAt", "endsAt", "timezone", "title", "recordingEnabled"}
 
 
-def apply_local_changes(events: list[dict], overrides: dict, config: dict) -> list[dict]:
+def apply_local_changes(events: list[dict], overrides: dict, config: dict, numbers: dict | None = None) -> list[dict]:
     effective = copy.deepcopy(events)
     courses = set(config["courseCodes"])
     for event in effective:
@@ -30,7 +30,7 @@ def apply_local_changes(events: list[dict], overrides: dict, config: dict) -> li
             event["eligibility"] = "CANCELLED"
             event["reason"] = "Recording excluded locally"
             event["reasonCode"] = "LOCAL_EXCLUSION"
-    return capture.validate_windows(effective, config)
+    return capture.validate_windows(effective, config, numbers)
 
 
 def local_changes(store, lessons: dict | None = None) -> dict:

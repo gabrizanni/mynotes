@@ -651,9 +651,9 @@ of the calendar is never in it.
 | `new_calendar` | `SOURCE_CHANGED` |
 | `correct_fields` | `INVALID_SOURCE` |
 
-Only `capture.sync` gives `CALENDAR_EMPTY`: the lessons still to come disappeared all at once.
-The schedule stays as it was until the last of them is over. In English: "The calendar has no more lessons to
-come. The ones it had stay in the schedule: if you removed them yourself, remove it."
+Only `capture.sync` gives `CALENDAR_EMPTY`: the calendar still had lessons to come, and is now empty.
+The schedule stays as it was until the last of them is over. In English: "The calendar is empty. The lessons it
+had stay in the schedule: if you removed them yourself, remove it."
 
 ### What a calendar leaves out
 

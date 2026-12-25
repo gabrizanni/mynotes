@@ -178,7 +178,7 @@ def test_a_calendar_that_is_empty_for_a_day_keeps_its_lessons(connected):
     connected(semester)
     between = datetime(2026, 10, 14, tzinfo=UTC)
     answer = connected(feed(), now=between)
-    assert answer['status'] == 'SYNC_FAILED' and answer['sources'][0]['code'] == 'CALENDAR_EMPTY' and 'non ha più lezioni in arrivo' in answer['message']
+    assert answer['status'] == 'SYNC_FAILED' and answer['sources'][0]['code'] == 'CALENDAR_EMPTY' and 'è vuoto' in answer['message']
     assert {e['eligibility'] for e in connected.events()} == {'SCHEDULED'}
     assert capture.read_json(connected.store.directory / 'sync.json')['sources']['teaching']['nextAttempt'] == '2026-10-14T00:15:00Z'
     assert connected(semester, now=between)['status'] == 'SYNCED'
@@ -191,6 +191,17 @@ def test_a_calendar_may_be_empty_after_its_last_lesson_or_when_it_cancels(connec
     assert connected(feed(lesson.replace('SUMMARY', 'STATUS:CANCELLED\r\nSUMMARY')), now=before)['status'] == 'SYNCED'
     assert connected(feed(lesson), now=before)['status'] == 'SYNCED'
     assert connected(feed(), now=datetime(2026, 10, 13, tzinfo=UTC))['status'] == 'SYNCED'
+
+
+def test_an_empty_download_is_a_fault_also_after_a_cancellation_and_a_deleted_event_is_not(connected):
+    past, ahead, off = (component(uid=uid, title='Math', start=f'202610{day}T100000Z', end=f'202610{day}T110000Z') for uid, day in (('p', 12), ('a', 15), ('c', 16)))
+    now = datetime(2026, 10, 14, tzinfo=UTC)
+    connected(feed(past, ahead, off))
+    connected(feed(past, ahead, off.replace('SUMMARY', 'STATUS:CANCELLED\r\nSUMMARY')), now=now)
+    assert connected(feed(), now=now)['sources'][0]['code'] == 'CALENDAR_EMPTY'
+    assert chosen(connected.events()) == {'p': 'SCHEDULED', 'a': 'SCHEDULED', 'c': 'CALENDAR_CANCELLED'}
+    assert connected(feed(past), now=now)['status'] == 'SYNCED', 'the student has removed what was still to come'
+    assert chosen(connected.events())['a'] == 'EVENT_DISAPPEARED'
 
 
 @pytest.mark.parametrize('mode', ['all_timed', 'mapped'])
@@ -236,7 +247,7 @@ def test_two_overlapping_parts_of_one_course_are_one_recording(connected):
                    component(uid='c', title='Seminar', start='20261012T123000Z', end='20261012T133000Z')))
     assert chosen(connected.events()) == {'a': 'SCHEDULED', 'b': 'OTHER_LESSON', 'c': 'SCHEDULED'}
     first = connected.events()[0]
-    assert (first['startsAt'], first['endsAt'], first['stopAt']) == ('2026-10-12T10:00:00Z', '2026-10-12T11:00:00Z', '2026-10-12T12:02:00Z')
+    assert (first['startsAt'], first['endsAt'], first['stopAt']) == ('2026-10-12T10:00:00Z', '2026-10-12T12:00:00Z', '2026-10-12T12:02:00Z')
 
 
 def test_the_number_in_the_title_wins_unless_the_student_or_a_recording_has_another(connected):
@@ -250,6 +261,55 @@ def test_the_number_in_the_title_wins_unless_the_student_or_a_recording_has_anot
     assert numbers() == {'a': 1, 'b': 2, 'd': 3, 'e': 9}
     rows = {row['date'][5:10]: row['number'] for row in lesson_registry.snapshot(connected.store.workspace)['lessons'].values()}
     assert (rows['10-12'], rows['10-15'], rows['10-16']) == (1, 3, 9)
+
+
+def math(uid, day, title, hour=10):
+    return component(uid=uid, title=title, start=f'202610{day}T{hour}0000Z', end=f'202610{day}T{hour + 1}0000Z')
+
+
+def test_a_lesson_already_begun_keeps_its_number_whatever_another_calendar_brings(connected):
+    numbers = lambda: {e['id'].split(':')[1]: e['lessonNumber'] for e in connected.events()}  # noqa: E731
+    connected(feed(math('a', 14, 'Math Lesson 3')))
+    connected(feed(math('b', 12, 'Math tutorial Lesson 3'), math('c', 13, 'Math tutorial Lesson 4')), name='other')
+    assert numbers() == {'a': 3, 'b': None, 'c': 4}
+    connected(feed(math('a', 14, 'Math Lesson 3'), math('d', 20, 'Math Lesson 4')))
+    assert numbers() == {'a': 3, 'b': None, 'c': 4, 'd': None}, 'the calendar connected first has a new lesson, but this number is taken'
+
+
+def test_a_lesson_already_begun_keeps_its_course_when_the_courses_change():
+    first, later = {'code': 'ECON', 'name': 'Economia', 'aliases': []}, {'code': 'AZIE', 'name': 'Economia aziendale', 'aliases': []}
+    data = feed(math('a', 12, 'Economia aziendale Lezione 3'))
+    before = lessons(data, details=[first])
+    after = lessons(data, old=before, details=[first, later])
+    assert [(e['courseCode'], e['lessonNumber']) for e in before + after] == [('ECON', 3)] * 2
+    assert [e['courseCode'] for e in lessons(data, details=[first, later])] == ['AZIE']
+
+
+def test_a_number_given_by_hand_and_a_short_title_do_not_share_a_file_name(connected):
+    connected(feed(math('a', 12, 'Math')))
+    choose(connected.store, 'Math', course='MATH', number=3)
+    connected(feed(math('a', 12, 'Math'), math('b', 14, 'MATH 3')))
+    assert [(e['lessonNumber'], e.get('uniqueName')) for e in connected.events()] == [(3, None), (None, True)]
+
+
+def test_a_removed_lesson_gives_its_number_back(connected):
+    connected(feed(math('a', 12, 'Math'), math('b', 14, 'Math')))
+    choose(connected.store, 'Math', course='MATH', number=3)
+    numbered = next(e['id'].split(':')[1] for e in connected.events() if e['lessonNumber'] == 3)
+    days = {'a': math('a', 12, 'Math'), 'b': math('b', 14, 'Math')}
+    days[numbered] = days[numbered].replace('SUMMARY', 'STATUS:CANCELLED\r\nSUMMARY')
+    connected(feed(*days.values(), math('c', 16, 'Math Lesson 3')))
+    assert [e['lessonNumber'] for e in connected.events() if e['eligibility'] == 'SCHEDULED'] == [None, 3]
+
+
+def test_a_lesson_gives_way_only_to_one_that_is_recorded(connected):
+    settings = connected.store.workspace.configuration_store().load()
+    settings['courses'].append({**settings['courses'][0], 'code': 'PHYS', 'name': 'Physics', 'aliases': []})
+    connected.store.workspace.configuration_store().save(settings)
+    connected(feed(component(uid='p', title='Physics', start='20261012T080000Z', end='20261012T100000Z'),
+                   component(uid='m', title='Math', start='20261012T090000Z', end='20261012T110000Z'),
+                   component(uid='n', title='Math', start='20261012T100000Z', end='20261012T120000Z')))
+    assert set(chosen(connected.events()).values()) == {'SCHEDULE_CONFLICT'}
 
 
 def test_a_course_added_later_reaches_the_lessons_after_an_edit(connected):
