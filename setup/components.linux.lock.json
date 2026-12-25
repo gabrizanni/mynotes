@@ -54,6 +54,8 @@
         "-DCMAKE_BUILD_TYPE=Release",
         "-DBUILD_SHARED_LIBS=OFF",
         "-DGGML_NATIVE=OFF",
+        "-DGGML_OPENMP=OFF",
+        "-DCMAKE_EXE_LINKER_FLAGS=-static-libgcc -static-libstdc++",
         "-DWHISPER_BUILD_TESTS=OFF",
         "-DWHISPER_BUILD_SERVER=OFF",
         "-DWHISPER_SDL2=OFF",

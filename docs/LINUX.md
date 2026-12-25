@@ -3,7 +3,7 @@
 **In breve (italiano).** MyNotes funziona su Linux x86-64 dalla riga di
 comando: trascrizione locale con whisper.cpp sulla CPU (modello
 `large-v3-turbo`, lo stesso di Windows, verificato con SHA-256), Word con il
-LibreOffice di sistema, e Capture come servizio utente systemd che registra le
+LibreOffice di sistema o, se manca, con uno che scarica MyNotes, e Capture come servizio utente systemd che registra le
 lezioni del calendario anche a interfaccia chiusa, con PipeWire (`pw-record`)
 o, in alternativa, `ffmpeg -f pulse`. I dati privati restano in
 `~/.local/share/mynotes`. L'app è la stessa del Mac: una [release](https://github.com/gabrizanni/mynotes/releases) porta i pacchetti
@@ -64,16 +64,18 @@ packaged.
 
 ```sh
 tar -xzf MyNotes-<version>-linux-x86_64.tar.gz
-python3.12 mynotes-<version>-linux-x86_64/scripts/setup_runtime.py \
-  --release-root mynotes-<version>-linux-x86_64 --provider claude
+sh mynotes-<version>-linux-x86_64/scripts/start_setup.sh --provider claude
 ```
 
-Setup checks every payload file, downloads the pinned model, installs the
+Setup gets a private Python with the bundled uv, checks every payload file, downloads the pinned model, installs the
 locked dependencies with `uv venv` and `uv pip install --require-hashes`,
 registers `whisper-cli`, verifies transcription on the bundled sample and Word
 rendering, and writes the `~/.local/bin/mynotes` launcher. It never edits
 shell profiles; add `~/.local/bin` to `PATH` if your distribution does not.
-If LibreOffice is missing it stops with a package-manager hint and rolls back.
+Without LibreOffice on the computer it downloads the official packages of the version that the Mac uses
+(213 MB, SHA-256 checked) and unpacks them in `<home>/tools/libreoffice`: nothing is installed in the system.
+If that one cannot start, because the computer has no desktop libraries, setup stops with a package-manager
+hint and rolls back.
 
 ## What was tried
 
@@ -104,8 +106,8 @@ MyNotes, opens the AppImage too, and uses the app as a student would, with a pic
 (`desktop/tests/wdio/tour.ts`). Both packages carry the engine there. A virtual PipeWire microphone hears a voice
 that is played, and a small script answers in place of the agent. What it has shown (run 51708261314):
 
-- The first launch, in the app: it downloads and sets up everything, says that LibreOffice is missing and goes on
-  once it is there, turns the recorder on, and saves and plays the microphone test.
+- The first launch, in the app: it downloads and sets up everything, LibreOffice and Python included, turns the
+  recorder on, and saves and plays the microphone test.
 - A lesson started and stopped from the window, one with `Alt+Shift+R`, one with `--action record-dialog`, and one
   of the timetable (three minutes) that the systemd service recorded with the window closed.
 - Each transcribed by `large-v3-turbo` on the processor and read beside its audio, which plays; notes written

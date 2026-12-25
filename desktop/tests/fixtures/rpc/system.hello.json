@@ -2,7 +2,7 @@
   "protocol": 1,
   "platform": "linux",
   "versions": {
-    "mynotes": "0.5.2",
+    "mynotes": "0.5.3",
     "python": "3.12.8"
   },
   "methods": [

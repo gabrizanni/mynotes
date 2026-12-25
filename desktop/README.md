@@ -4,7 +4,7 @@ A calm, button-driven window for MyNotes: record lectures, transcribe them on th
 grow one Word per course, without a terminal. Tauri 2 shell, React 19 + TypeScript
 (strict) UI, plain CSS with design tokens. English and Italian.
 
-> Status: this is the app of MyNotes 0.5.2. On the Mac it is the only one, delivered in the DMG that
+> Status: this is the app of MyNotes 0.5.3. On the Mac it is the only one, delivered in the DMG that
 > `scripts/build_dmg.py` makes with the whole engine inside. Inside the app the screens talk to the
 > real `mynotes serve --stdio`; in a browser they run against the fixture mock. On Linux it comes
 > as a `.deb` and an AppImage ([Linux](../docs/LINUX.md)). On Windows it comes with its engine in one installer (`windows/setup/MyNotes.iss`),
@@ -154,7 +154,7 @@ real-app smoke test on Linux (Xvfb, `webkit2gtk-driver`, `tauri-driver`, `tests/
   WebKitGTK's players open no such address (WebKit bug 146351): on Linux the page reads the file
   and plays its copy, so `tauri.linux.conf.json` allows `asset:` in `connect-src` and `blob:` in
   `media-src`. Recordings are AAC: the .deb recommends `gstreamer1.0-libav`, which plays them. It
-  recommends LibreOffice too, which makes the Word and has no part in the package. The AppImage
+  recommends LibreOffice too, which makes the Word: without it the first start downloads one. The AppImage
   sees no plugin of the computer, and a lesson with a recording left its window blank: it carries
   the plugins of the build machine (`bundleMediaFramework`), without an AAC decoder. Where the
   player does not know AAC the page asks the engine for a WAV (`library.playable`), and Rust adds

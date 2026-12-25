@@ -1,6 +1,6 @@
 [package]
 name = "mynotes-desktop"
-version = "0.5.2"
+version = "0.5.3"
 description = "MyNotes: a calm window over the local MyNotes backend"
 authors = ["MyNotes contributors"]
 license = "MIT"

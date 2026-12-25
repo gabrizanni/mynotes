@@ -4,11 +4,10 @@
  * saves a picture of every step.
  *
  *   node tests/wdio/tour.ts --part <name> --app <binary> --out <folder>
- *     [--lang en|it] [--setup yes] [--missing <command>] [--agent <script>] [--lesson <id>] [--course <code>] [--audio <file>] [--heard <words>] [--native-driver <msedgedriver.exe>]
+ *     [--lang en|it] [--setup yes] [--agent <script>] [--lesson <id>] [--course <code>] [--audio <file>] [--heard <words>] [--native-driver <msedgedriver.exe>]
  *
  * Parts: `alone` (the app without its engine), `first` (the first launch; with `--setup` the app
- * installs its engine, `--missing` is the command that installs what setup says is missing, `--agent`
- * is put on PATH as `claude` halfway, the way a student installs it when asked), `pages` (every page;
+ * installs its engine and all that it needs, `--agent` is put on PATH as `claude` halfway, the way a student installs it when asked), `pages` (every page;
  * `--audio` is imported from the file dialog of the system), `record` (from Today, then into the
  * course), `lesson` (transcript, playing, notes in the Word), `play` (lessons are heard, the Word opened), `schedule`
  * (a lesson of three minutes from now, recorded with the window closed), `recorded` (what came of it;
@@ -168,15 +167,6 @@ async function first(step: Do): Promise<void> {
   if (args.get("--setup")) {
     await step("setup-running", async (w) => { await w.click(PROVIDER); await w.click(go, true); await w.see(o.signIn.title(PROVIDER)); await sleep(4000); }, "sign-in");
     await step("setup-details", async (w) => { await w.click(o.setup.panelTitle); await sleep(3000); });
-    const missing = args.get("--missing");
-    if (missing) {
-      await step("setup-paused", (w) => w.see(o.setup.reasons.LIBREOFFICE_MISSING ?? "", 600));
-      await step("setup-again", async (w) => {
-        if (spawnSync("bash", ["-c", missing], { stdio: "inherit" }).status !== 0) throw new Error(`failed: ${missing}`);
-        await w.click(o.setup.retry);
-        await sleep(3000);
-      });
-    }
     await step("setup-done", (w) => w.until("the engine", (state) => state.text.includes(o.setup.complete), 600));
     await step("sign-in-missing", async (w) => { await w.click(o.signIn.checkAgain); await w.see(o.signIn.missing(PROVIDER)); });
   } else await step("sign-in-missing", async (w) => { await w.click(PROVIDER); await w.click(go, true); await w.see(o.signIn.missing(PROVIDER)); }, "sign-in");

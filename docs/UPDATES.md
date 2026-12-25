@@ -2,6 +2,14 @@
 
 What changed for who studies with MyNotes. How to install or update is in [INSTALL.md](INSTALL.md).
 
+## 0.5.3 · Ready by itself on every computer
+
+- Windows: Codex and Claude Code installed with npm are found, as on the other systems. Before, MyNotes asked to install
+  them again from their site.
+- Linux: when the computer has no LibreOffice, MyNotes downloads its own (213 MB) and nobody has to install it, as on the
+  Mac. The one of the computer is used when there is one.
+- Linux: the first start also gets the Python that it needs. On Ubuntu 22.04 it stopped and asked for a newer one.
+
 ## 0.5.2 · Your Word stays yours, also in how it looks
 
 Word

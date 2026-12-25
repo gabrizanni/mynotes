@@ -12,6 +12,7 @@ import argparse
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -46,6 +47,9 @@ def whisper_binary(pin: dict, cache: Path, *, offline: bool, jobs: int) -> tuple
     binary = build / "bin" / "whisper-cli"
     if not binary.is_file():
         raise RuntimeError("whisper.cpp build did not produce whisper-cli")
+    needs = set(re.findall(r"NEEDED\s+(\S+)", subprocess.check_output(["objdump", "-p", str(binary)], text=True)))
+    if needs - {"libc.so.6", "libm.so.6", "ld-linux-x86-64.so.2"}:  # Others are not on every computer: a Debian without libgomp.
+        raise RuntimeError(f"whisper-cli needs libraries that a computer may not have: {sorted(needs)}")
     return binary, license_path
 
 

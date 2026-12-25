@@ -26,9 +26,9 @@ env:
   RUNTIME: .local/share/mynotes/state/capture/runtime.json
 
 jobs:
-  # As in ci.yml.
+  # As in ci.yml, on the oldest Ubuntu that the packages are for: a program built on a newer one does not start there.
   engine:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-22.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -40,7 +40,7 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ${{ github.workspace }}/.whisper-build
-          key: linux-x64-build-walk-${{ hashFiles('setup/components.linux.lock.json') }}
+          key: linux-x64-build-walk-22.04-${{ hashFiles('setup/components.linux.lock.json') }}
       - name: Build the payload
         run: |
           uv sync --locked
@@ -169,7 +169,7 @@ jobs:
           codecs() { for codec in avdec_aac faad fdkaacdec qtdemux wavparse; do gst-inspect-1.0 "$codec" >/dev/null 2>&1 && echo "sound: $codec is there" || echo "sound: no $codec"; done; }
           find packages -type f -exec ls -la {} +; codecs
           deb=$(find packages -name '*.deb'); name=$(dpkg-deb -f "$deb" Package)
-          # First without what it recommends, as somebody could: the app says what is missing.
+          # First without what it recommends, as somebody could: the app gets LibreOffice by itself.
           sudo apt-get install -y --no-install-recommends "./$deb"
           echo "RECOMMENDED=$(dpkg-deb -f "$deb" Recommends | tr -d ',')" >> "$GITHUB_ENV"
           dpkg -s "$name" | grep -i "depends\|recommends"
@@ -189,7 +189,10 @@ jobs:
         timeout-minutes: 12
         run: |
           mv "$HOME/$APP_DATA" "$RUNNER_TEMP/app-alone" || true
-          node desktop/tests/wdio/tour.ts --part first --setup yes --missing "sudo apt-get install -y $RECOMMENDED" --app "$APP" --out "$RUNNER_TEMP/tour/1-first" --agent tests/installed_app/agent.py || failed=1
+          node desktop/tests/wdio/tour.ts --part first --setup yes --app "$APP" --out "$RUNNER_TEMP/tour/1-first" --agent tests/installed_app/agent.py || failed=1
+          # Nothing of LibreOffice or Python was on this computer for MyNotes: both are in its folder.
+          cat ~/.local/share/mynotes/tools.json; grep -q '/mynotes/tools/libreoffice/' ~/.local/share/mynotes/tools.json || failed=1
+          readlink -f ~/.local/share/mynotes/app/current/venv/bin/python | tee /dev/stderr | grep -q '/mynotes/app/python/' || failed=1
           # In a terminal the command finds the folder of the app, with the microphone test just confirmed there.
           ~/.local/bin/mynotes doctor --json | tee "$RUNNER_TEMP/tour/1-first/doctor.json"
           python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); d = d.get("data", d); assert d["ready"] and d["checks"]["capture"]["status"] == "ready", "the command does not see what the app did"' "$RUNNER_TEMP/tour/1-first/doctor.json"
@@ -198,6 +201,7 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 12
         run: |
+          sudo apt-get install -y $RECOMMENDED > /dev/null  # From here also a program that opens the Word.
           course=$(~/.local/share/mynotes/app/current/venv/bin/python -I -X utf8 tests/installed_app/plant_lesson.py "$RUNNER_TEMP/jfk.wav" "$HOME/Lectures")
           echo "COURSE=$course" >> "$GITHUB_ENV"
       - name: Its transcript and its notes

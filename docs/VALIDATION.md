@@ -1,7 +1,7 @@
 # What was tried, and what was not
 
 A passing test, a real request, a page seen in Microsoft Word and a real classroom are four different
-proofs. This page says which one each part of 0.5.2 has. The records of earlier versions are in
+proofs. This page says which one each part of 0.5.3 has. The records of earlier versions are in
 `docs/VALIDATION.md` of tag `v0.4.1`.
 
 | Part | Tried | Not tried |
