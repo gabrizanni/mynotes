@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from mynotes import capture, lesson_registry
+from mynotes import capture, capture_dashboard, lesson_registry
 from test_capture import store, subscription, feed, component  # noqa: F401
 from test_capture_calendar_all import capable
 
@@ -259,3 +259,15 @@ def test_a_course_added_later_reaches_the_lessons_after_an_edit(connected):
     connected.store.workspace.configuration_store().save(settings)
     connected(data)
     assert [(e['courseCode'], e['lessonNumber']) for e in connected.events()] == [('MATH', 1), ('PHYS', 2)]
+
+
+def test_new_uids_at_every_download_do_not_make_new_lessons(connected):
+    days = ('20261012', '20261013')
+    download = lambda n: feed(*(component(uid=f'{day}-{n}', title='Math', start=f'{day}T100000Z', end=f'{day}T110000Z') for day in days))  # noqa: E731
+    connected(download(0))
+    capture_dashboard.edit_lesson(connected.store, connected.events()[1]['id'], {'recordingEnabled': False})
+    first = connected.events()
+    for n in (1, 2, 2):
+        connected(download(n))
+        assert [(e['id'], e['recordingID'], e['eligibility']) for e in connected.events()] == [(e['id'], e['recordingID'], e['eligibility']) for e in first]
+    assert [e['eligibility'] for e in first] == ['SCHEDULED', 'CANCELLED']

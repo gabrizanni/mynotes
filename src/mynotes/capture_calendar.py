@@ -13,6 +13,7 @@ from icalendar.timezone.windows_to_olson import WINDOWS_TO_OLSON
 
 from .capture import CaptureError, iso, lesson_number, normalize_event, teaching_period, timestamp
 
+UNTITLED = "Lezione senza titolo"
 # Why an event was left out: the code for the apps, the sentence for the student.
 LEFT_OUT = {
     "ALL_DAY_EVENT": "Dura tutto il giorno: non c’è un’ora in cui cominciare a registrare.",
@@ -238,7 +239,9 @@ def all_timed_events(data, source, old, courses, *, course_details=None, report=
             except (ValueError, TypeError, KeyError, OverflowError):
                 issue(uid, one_line(lesson[0]), "INVALID_RECURRENCE", lesson[0])
     previous = {e["id"]: e for e in old if e["sourceID"] == source["sourceID"]}
-    known = {(e.get("calendarUID"), e.get("originalOccurrence")): e["id"] for e in sorted(previous.values(), key=lambda e: e["eligibility"] == "SCHEDULED")}
+    latest = sorted(previous.values(), key=lambda e: e["eligibility"] in {"SCHEDULED", "CONFLICT"})
+    known = {(e.get("calendarUID"), e.get("originalOccurrence")): e["id"] for e in latest}
+    gone = gone_events(latest, expanded, source["timezone"])
     now = iso(now or datetime.now(UTC))
     events, recognized, seen, used, begun = [], set(), set(), set(), set()
     for component in expanded:
@@ -281,6 +284,9 @@ def all_timed_events(data, source, old, courses, *, course_details=None, report=
             code = "INVALID_DURATION"
             if window_end - window_start > timedelta(hours=12):
                 raise CaptureError(LEFT_OUT[code])
+            same = gone.get((iso(window_start), iso(window_end), title or UNTITLED))
+            if same and identity not in previous:
+                identity = same.pop()
             prior = previous.get(identity)
             course, candidates = classify(title, source, courses, course_details)
             detail = next((c for c in (course_details or []) if c['code'] == course), None)
@@ -295,7 +301,7 @@ def all_timed_events(data, source, old, courses, *, course_details=None, report=
                     number = prior["lessonNumber"]  # Its recording already has this number.
                     begun.add(identity)
             raw = {"id": identity, "sourceID": source["sourceID"], "courseCode": course, "lessonNumber": number,
-                   "title": title or "Lezione senza titolo", "startsAt": dtstart, "endsAt": dtend, "timezone": event_zone,
+                   "title": title or UNTITLED, "startsAt": dtstart, "endsAt": dtend, "timezone": event_zone,
                    "associationState": "resolved" if course else "ambiguous" if candidates else "pending", "candidateCourses": candidates,
                    "calendarUID": uid, "originalOccurrence": moment}
             if not prior or prior.get("recordingID"):
@@ -331,6 +337,20 @@ def all_timed_events(data, source, old, courses, *, course_details=None, report=
     if report is not None:
         report.update(summary)
     return events
+
+
+def gone_events(previous, components, fallback):
+    """The lessons whose UID is no longer in the calendar, by hours and title: some calendars give new UIDs at every download."""
+    present = set()
+    for component in components:
+        for name in ("RECURRENCE-ID", "DTSTART"):
+            if isinstance(component.decoded(name, None), datetime):
+                present.add((str(component.get("UID", "")), iso(timestamp(component.decoded(name), fallback))))
+    gone = {}
+    for event in previous:
+        if (event.get("calendarUID"), event.get("originalOccurrence")) not in present:
+            gone.setdefault((event["startsAt"], event["endsAt"], event["title"].strip()), []).append(event["id"])
+    return gone
 
 
 def leave_repeated_numbers(events, begun):
