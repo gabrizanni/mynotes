@@ -4,6 +4,7 @@ The notes come from a synthetic writer that changes one sentence each time; the 
 """
 from collections import Counter
 from copy import deepcopy
+import errno
 import json
 import random
 import subprocess
@@ -14,7 +15,7 @@ from docx.oxml import parse_xml
 from docx.oxml.ns import nsdecls, qn
 import pytest
 
-from mynotes import providers, publication, workflow
+from mynotes import course_update, providers, publication, workflow
 from mynotes.course_update import _merge_text
 from mynotes.providers import ProviderResponse
 from student_helpers import Student, Writer
@@ -355,3 +356,34 @@ def test_a_comment_of_an_earlier_version_is_not_an_answer(semester):
     for _ in range(3):
         assert semester.again(1).status.startswith('COMPLETED')
     assert 'MIA NOTA' in semester.lines(1) and any('versione 4' in line for line in semester.lines(1))
+
+
+def full_disk(*_): raise OSError(errno.ENOSPC, 'No space left on device')
+
+
+def restored(semester):
+    Path(semester.word).unlink()
+    assert semester.student.call('course.restoreWord', code=semester.code).status == 'RESTORED'
+    return semester.lines()
+
+
+def test_a_deleted_word_comes_back_with_the_edits_of_the_last_copy(semester, monkeypatch):
+    semester.edit(remark())
+    with monkeypatch.context() as patch:
+        patch.setattr(course_update, 'replace_file', full_disk)
+        assert semester.again(1).status == 'STOPPED'
+    assert 'MIA NOTA' in restored(semester)
+    assert semester.again(2).status.startswith('COMPLETED') and 'MIA NOTA' in semester.lines(1)
+
+
+@pytest.mark.parametrize('back', ['undo', 'an earlier copy'])
+def test_a_deleted_word_does_not_come_back_with_what_was_taken_back(semester, back):
+    semester.edit(remark()); before = semester.lines()
+    semester.add(3)
+    if back == 'undo':
+        assert semester.undo().status == 'UNDONE'
+    else:
+        copy = max(publication.publication_history(semester.workspace, semester.code), key=lambda row: row['created_at'])
+        semester.edit(remark('NON QUESTA'))
+        assert semester.student.call('notes.restore', backupId=copy['backup_id']).status == 'RESTORED'
+    assert semester.lines() == before == restored(semester)
