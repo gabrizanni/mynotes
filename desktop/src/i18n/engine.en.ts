@@ -68,6 +68,9 @@ export const refusalsInEnglish: Readonly<Record<string, Words>> = {
   ENGINE_TIMEOUT: "The transcription engine didn't answer in time: try again. The audio is safe.",
   ENGINE_FAILED: "The transcription engine stopped with an error. Try again; if it happens again, check Transcription in Settings.",
 
+  // The recorder.
+  RECORDER_OFF: "The recorder is off: turn it on in Settings, then try again. Nothing was started.",
+
   // Why a recording failed, and how the recovery of its audio ended (capture_outcome.py).
   RECORDING_NOT_ALLOWED: "MyNotes wasn't allowed to use the microphone: allow it in the computer's Privacy settings.",
   RECORDING_MICROPHONE_LOST: "The microphone came off or stopped working: reconnect it, then test it from Settings.",
