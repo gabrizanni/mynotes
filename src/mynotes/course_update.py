@@ -392,6 +392,13 @@ def _one_list(result, current, generated):
     return result
 
 
+def _split(old, new, place):
+    """True when what is missing of a paragraph in the new one is in another beside it: its look would stay on half of it."""
+    words = lambda node: Counter(re.findall(r'\w+', _plain_text(node) or ''))
+    gone = words(old) - words(new[place])
+    return any(2 * (gone & words(node)).total() > gone.total() > 2 for index, node in enumerate(new) if index != place)
+
+
 LOST = 'Look without a place'
 
 
@@ -455,6 +462,7 @@ def merge_section(base, current, generated, base_doc, current_doc, generated_doc
                 if _same_words(a[i], b[k]):  # Only its look is the student's: it goes on the new words, or everything stays.
                     replacement = next((nodes for left, right, nodes in operations if (left, right) == (x, y)), None)
                     place = _heir(i, base, generated, a, c, overlaps[0])
+                    if place is not None and _split(base[i], generated[z:w], place): place = None
                     if replacement is not None and place is not None and all(_plain_text(node) is not None for node in (base[i], current[k], generated[z+place])):
                         node = deepcopy(generated[z+place])
                         if word_look.give_words(base[i], current[k], node, *looks):

@@ -8,7 +8,7 @@ from pathlib import Path
 
 from .asr import ASRError, ASRBusyError, transcribe_audio
 from .asr_outcome import explain
-from .ingestion import discover_recordings, hydrate, recording_for_lecture, settle
+from .ingestion import discover_recordings, hydrate, parse_recording_name, recording_for_lecture, settle
 from .refusals import said
 from .utils import atomic_json_write
 from .workflow import _generation_lock, parse_lecture_id, WorkflowError
@@ -75,9 +75,9 @@ def _run_lecture_transcription(workspace: Workspace, lecture_id: str, audio: Pat
             if audio is None:
                 from .recording_library import discover
                 # The lesson that the student gave to a recording counts more than the number in its name.
-                of = {item["path"]: item.get("lecture_id") for item in discover(workspace)}
+                of = {str(Path(item["path"]).resolve()): item.get("lecture_id") for item in discover(workspace)}
                 inventory = [item for item in discover_recordings(workspace, configuration, lecture_id=lecture_id, persist=False)
-                             if of.get(item["path"]) in {None, lecture_id}]
+                             if of.get(str(Path(item["path"]).resolve())) in {None, lecture_id}]
                 audio = recording_for_lecture(inventory, lecture_id)
                 if audio is None:
                     reasons = "; ".join(item.get("reason", item.get("status", "")) for item in inventory)
@@ -261,6 +261,6 @@ def run_transcription(workspace: Workspace, lecture_id: str | None = None, audio
         # What the recorder has finished is ready: only a file that somebody may be copying has to stay still for a while.
         # And a file whose name has the number of before is looked for by its lesson, not by its name.
         elif len(mine) == 1 and mine[0]['stable'] and (mine[0].get('capture_status') in {'COMPLETED', 'PARTIAL'}
-                                                       or mine[0].get('legacy_lesson_key') not in {None, f'lesson:{lecture_id}'}):
+                                                       or parse_recording_name(Path(mine[0]['path']), workspace.configuration_store().load()) != parse_lecture_id(lecture_id)):
             audio = Path(mine[0]['path'])
     return _run_lecture_transcription(workspace, lecture_id, audio, progress, engines=engines, again=again)

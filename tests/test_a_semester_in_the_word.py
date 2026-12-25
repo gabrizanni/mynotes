@@ -193,6 +193,27 @@ def test_a_renumbered_lesson_is_heard_under_its_new_number_only(tmp_path, monkey
     assert any('argomento 3' in line for line in semester.lines(3))
 
 
+@pytest.mark.parametrize('asked_before', [False, True], ids=['asked at once', 'after asking the empty number'])
+@pytest.mark.parametrize('where', ['watched', 'linked to the course', 'through a link'])
+def test_a_renumbered_file_put_in_the_folder_by_hand_is_heard_once(tmp_path, monkeypatch, where, asked_before):
+    student = Student(tmp_path, monkeypatch); code = student.course()
+    folder = used = tmp_path / 'Registrazioni'; folder.mkdir()
+    if where == 'through a link':
+        used = tmp_path / 'Nuvola'; used.symlink_to(folder)
+    def configure(settings):
+        settings['paths']['recording_dirs'].insert(0, str(used))
+        if where == 'linked to the course':
+            next(row for row in settings['courses'] if row['code'] == code)['folders']['recordings'] = str(folder)
+        return settings
+    student.workspace.configuration_store().update(configure)
+    student.audio(f'{code}-2.wav', 20, folder)
+    assert student.edit_lesson(student.lesson(code, 2)['id'], number=3).status == 'OK'
+    if asked_before:
+        assert student.process(code, 2).code == 2 and student.voice.calls == 0
+    done = student.process(code, 3)
+    assert done.code == 0 and student.voice.calls == 1, done.message
+
+
 def as_written_by_050(semester):
     """The baselines and the journals did not say whose notes they were."""
     index = semester.workspace.state_dir / 'published-baselines' / f'{semester.code}.json'
@@ -604,6 +625,14 @@ def test_a_space_without_a_place_does_not_stop_the_new_text_and_is_said(semester
 
 def test_a_highlight_never_goes_on_words_about_something_else(semester):
     several(semester, FIRST, ['Il professore ha anticipato data e aula.', FIRST[1]])
+    semester.edit(lambda document: yellow_all(the_one(document, 3, 'La scorta')))
+    before = Path(semester.word).read_bytes()
+    done = semester.again(3)
+    assert done.status == 'PERSONAL_CONTENT_CONFLICT' and 'personal_edits_kept' in done.points and Path(semester.word).read_bytes() == before
+
+
+def test_a_highlight_is_not_cut_when_its_paragraph_becomes_two(semester):
+    several(semester, [f'{FIRST[0][:-1]} e {FIRST[1][0].lower()}{FIRST[1][1:]}'], [f'{FIRST[0][:-1]} e dai ritardi.', f'{FIRST[1][:-1]} in magazzino.'])
     semester.edit(lambda document: yellow_all(the_one(document, 3, 'La scorta')))
     before = Path(semester.word).read_bytes()
     done = semester.again(3)
