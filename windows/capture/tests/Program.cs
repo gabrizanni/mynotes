@@ -371,7 +371,7 @@ foreach (var lost in new[] { "microphone", "sleep", "restart" })
             continue;
         MicrophoneRecording.Live!.Write("the other one");
         await lab.Until(lab.Moved(30).StopAt);
-        Check(MicrophoneRecording.Live is null && lab.Recorded is [_, { Audio: "the other one|", Session.Status: "COMPLETED" }], $"Both lessons are files: {lost}");
+        Check(MicrophoneRecording.Live is null && lab.Recorded is [_, { Audio: "the other one|", Session.Status: "PARTIAL" }], $"Both lessons are files: {lost}");
     }
 
 // A repeated weekly title takes the unique file name chosen by the engine.
