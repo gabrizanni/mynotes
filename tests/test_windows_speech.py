@@ -1,5 +1,6 @@
 import hashlib
 import io
+import subprocess
 
 import pytest
 
@@ -50,3 +51,16 @@ def test_default_model_download_resumes_verified_partial_bytes(tmp_path, monkeyp
     monkeypatch.setattr(windows_speech, "urlopen", fetch)
     assert windows_speech.install_default_model().read_bytes() == content
     assert received == [None, "bytes=5-"]
+
+
+def test_a_sample_that_windows_does_not_speak_in_time_is_said_in_plain_words(tmp_path, monkeypatch):
+    from mynotes import provider_process, refusals
+
+    def stuck(command, *, timeout, **_kwargs):
+        raise subprocess.TimeoutExpired(command, timeout)
+
+    monkeypatch.setenv("SystemRoot", r"C:\Windows")
+    monkeypatch.setattr(provider_process, "run_windows_job", stuck)
+    with pytest.raises(ValueError) as refusal:
+        windows_speech._generate_spoken_test(tmp_path / "speech.wav")
+    assert refusals.said(refusal.value).startswith("Windows non riesce a creare l’audio di prova")
