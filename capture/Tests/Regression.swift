@@ -533,6 +533,23 @@ struct Regression {
             }
         }
 
+        // New semester, numbers from 1 again, last year's audio still in the folder: nothing is skipped and nothing is replaced.
+        let lastYear = Data("last year".utf8)
+        for lesson in [numbered, withoutIdentity] {
+            let lab = try Lab("last year \(lesson.recordingID ?? "")", in: root, tone: tone, lesson.at(today))
+            let old = lab.recordings.appendingPathComponent(lesson.filename)
+            try FileManager.default.createDirectory(at: lab.recordings, withIntermediateDirectories: true)
+            try lastYear.write(to: old)
+            try FileManager.default.setAttributes([.modificationDate: today.addingTimeInterval(-365 * 86_400)], ofItemAtPath: old.path)
+            lab.engine.evaluate(now: Date())
+            precondition(lab.engine.isRecording, "Last year's audio must not stand for this year's lesson")
+            lab.engine.evaluate(now: today.addingTimeInterval(3720)); try await lab.settle()
+            let kept = try Data(contentsOf: old)
+            precondition(kept == lastYear && lab.attempts.count == 1 && lab.exists(lab.attempts[0]) && lab.attempts[0].outputPath != old.path, "A new name, and the old file as it was")
+            precondition(lab.attempts[0].event.lessonNumber == lesson.lessonNumber && lab.attempts[0].event.courseCode == lesson.courseCode)
+            lab.close()
+        }
+
         // A segment recorded just before a crash or on a full disk may be missing from the session file.
         let stageWithExtra = root.appendingPathComponent("unlisted")
         try FileManager.default.createDirectory(at: stageWithExtra, withIntermediateDirectories: true)

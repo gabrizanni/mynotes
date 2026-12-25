@@ -284,6 +284,23 @@ foreach (var second in new[] { "saved", "staged" })
     Check(lab.Recorded.Select(item => item.Session.Event.RecordingID).Distinct().Count() == 2, "Each part has its identity: " + second);
 }
 
+// New semester, numbers from 1 again, last year's audio still in the folder: nothing is skipped and nothing is replaced.
+using (var lab = new Lab())
+{
+    var old = lab.PutAudio("FISICA_L02.m4a", "last year", yearsAgo: 1);
+    await lab.Tick();
+    Check(MicrophoneRecording.Live is not null, "Last year's audio does not stand for this year's lesson.");
+    MicrophoneRecording.Live!.Write("this year");
+    await lab.FinishLesson();
+    Check(lab.Recorded is [{ Audio: "this year|", Session.Status: "COMPLETED" }] && File.ReadAllText(old) == "last year", "A new name, and the old file as it was.");
+}
+using (var lab = new Lab())
+{
+    lab.PutAudio("FISICA_L02.m4a", "this lesson", yearsAgo: 0);
+    await lab.Tick(60);
+    Check(MicrophoneRecording.Attempts == 0, "The file of this lesson still stands for it.");
+}
+
 // A repeated weekly title takes the unique file name chosen by the engine.
 using (var lab = new Lab(uniqueName: true))
 {
@@ -508,6 +525,15 @@ internal sealed class Lab : IDisposable
         StartsAt = lesson.StartsAt.AddMinutes(byMinutes), RecordAt = lesson.RecordAt.AddMinutes(byMinutes),
         EndsAt = lesson.StartsAt.AddMinutes(byMinutes + minutes), StopAt = lesson.StartsAt.AddMinutes(byMinutes + minutes + 2)
     };
+
+    /// <summary>A file that no attempt of this recorder has written.</summary>
+    internal string PutAudio(string name, string audio, int yearsAgo)
+    {
+        var path = Path.Combine(folder, "output", name);
+        File.WriteAllText(path, audio);
+        File.SetLastWriteTimeUtc(path, now.AddYears(-yearsAgo).UtcDateTime);
+        return path;
+    }
 
     /// <summary>An attempt of twenty minutes that an earlier recorder left without its file, or already saved.</summary>
     internal void Staged(Lesson item, DateTimeOffset start, string audio, bool saved = false)

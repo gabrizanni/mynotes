@@ -20,6 +20,7 @@ pytestmark = pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Li
 
 from mynotes import capture, capture_linux, onboarding  # noqa: E402
 from mynotes.capture_dashboard import dashboard  # noqa: E402
+from mynotes.configuration import course_template  # noqa: E402
 from mynotes.utils import atomic_json_write  # noqa: E402
 from mynotes.workspace import Workspace  # noqa: E402
 
@@ -554,6 +555,54 @@ def test_two_attempts_of_a_lesson_are_two_files(store, title, second):
     assert len({part["outputPath"] for part in parts}) == len({part["event"]["recordingID"] for part in parts}) == 2
     assert all(Path(part["outputPath"]).is_file() for part in parts)
     assert second == "staged" or audio.read_bytes() == b"the second part"
+    worker.shutdown()
+
+
+@pytest.mark.parametrize("numbered", [True, False])
+@pytest.mark.parametrize("suffix", [".m4a", ".wav"])
+def test_last_years_audio_does_not_stand_for_this_years_lesson(store, suffix, numbered):
+    """New semester, numbers from 1 again, the old files still in the folder: nothing is skipped and nothing is replaced."""
+    clock = Clock()
+    if numbered:  # A course with numbered lessons, whose name says only course and number.
+        settings = store.workspace.configuration_store().load()
+        settings["courses"] = [{**course_template(), "code": "MATH", "name": "Matematica"}]
+        store.workspace.configuration_store().save(settings)
+        config = store.config()
+        store.save_schedule([capture.normalize_event({"courseCode": "MATH", "lessonNumber": 5, "title": "Matematica", "startsAt": clock.now,
+                                                      "endsAt": clock.now + timedelta(minutes=60)}, {"MATH"}, "calendar")], config)
+        store.save_config(config)
+    else:
+        timetable(store, ("a", "MATH 5", clock.now, 60))
+        schedule = store.schedule()
+        schedule["events"][0].pop("uniqueName", None)
+        store.save(store.schedule_path, schedule)
+    old = Path(store.config()["outputDirectory"]) / f"MATH_L05{suffix}"
+    old.parent.mkdir(parents=True, exist_ok=True)
+    old.write_bytes(b"last year")
+    last_year = (clock.now - timedelta(days=365)).timestamp()
+    os.utime(old, (last_year, last_year))
+    worker = make_worker(store, clock)
+    record(worker, clock, clock.now + timedelta(minutes=62))
+    [lesson] = worker.sessions.values()
+    assert lesson["status"] == "COMPLETED" and Path(lesson["outputPath"]).is_file() and lesson["event"]["lessonNumber"] == (5 if numbered else None)
+    assert old.read_bytes() == b"last year" and lesson["outputPath"] != str(old)
+    worker.shutdown()
+
+
+def test_the_file_of_this_lesson_still_stands_for_it(store):
+    """Put there by the student, or left by a recorder that has lost its state: the lesson is not recorded over again."""
+    clock = Clock()
+    timetable(store, ("a", "MATH 5", clock.now, 60))
+    clock.advance(minutes=1)
+    audio = Path(store.config()["outputDirectory"]) / "MATH_L05.m4a"
+    audio.parent.mkdir(parents=True, exist_ok=True)
+    audio.write_bytes(b"this lesson")
+    worker = make_worker(store, clock)
+    worker.tick()
+    assert worker.current is None
+    clock.advance(hours=2)
+    worker.tick()
+    assert [item["status"] for item in worker.sessions.values()] == ["EXISTING"]
     worker.shutdown()
 
 

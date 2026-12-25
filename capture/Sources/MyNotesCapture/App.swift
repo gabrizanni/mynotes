@@ -580,11 +580,16 @@ final class CaptureEngine: NSObject {
     func outputExists(_ event: Lecture, of attempt: Session? = nil) -> Bool {
         // A naming upgrade must not re-record or re-export an existing original.
         func own(_ session: Session) -> Bool { attempt.map { $0.id == session.id } ?? session.isAttempt(of: event) }
-        let paths = [event.filename, event.legacyFilename].map { outputDirectory.appendingPathComponent($0).path }
+        let paths = [event.filename, event.legacyFilename].map { outputDirectory.appendingPathComponent($0).path }.filter { !writtenBefore($0, event) }
             + sessions.filter(own).compactMap(\.outputPath)
         // What was saved once is not saved again because the student moved it and another lesson has its name now.
         let others = attempt?.isSaved == true ? [] : Set(sessions.filter { $0.isSaved && !own($0) }.compactMap(\.outputPath))
         return paths.contains { !others.contains($0) && FileManager.default.fileExists(atPath: $0) }
+    }
+    /// A file older than the lesson is another one's: the numbers start again every semester, and last year's audio is still there.
+    private func writtenBefore(_ path: String, _ event: Lecture) -> Bool {
+        guard let written = (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date else { return false }
+        return written < event.recordAt
     }
     /// Audio never waits because its name is taken: it gets the one of repeated titles, with date and identity.
     /// The identity is new if another recording has it, or the library would show only one of the two.

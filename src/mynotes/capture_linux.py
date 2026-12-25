@@ -174,6 +174,14 @@ def output_stem(item: Lesson) -> str:
     return legacy_stem(item)
 
 
+def written_before(path: str, item: Lesson) -> bool:
+    """A file older than the lesson is another one's: the numbers start again every semester, and last year's audio is still there."""
+    try:
+        return os.stat(path).st_mtime < timestamp(item["recordAt"]).timestamp()
+    except OSError:
+        return False
+
+
 def valid_window(item: Lesson, courses: list[str]) -> bool:
     if not item["id"].strip() or not item["title"].strip() or len(item["title"]) > 8192:
         return False
@@ -827,6 +835,7 @@ class Worker:
 
         folder = folder or self.config["outputDirectory"]
         paths = [str(Path(folder) / f"{name}{suffix}") for name in (output_stem(item), legacy_stem(item)) for suffix in (".m4a", ".wav")]
+        paths = [path for path in paths if not written_before(path, item)]
         paths += [s["outputPath"] for s in self.sessions.values() if own(s) and s.get("outputPath")]
         others = {s.get("outputPath") for s in self.sessions.values() if s["status"] in SAVED and not own(s)}
         return any(path not in others and Path(path).exists() for path in paths)

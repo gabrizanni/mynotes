@@ -690,12 +690,15 @@ internal sealed class Worker : IDisposable
 
         folder ??= config.OutputDirectory;
         var named = new[] { item.OutputStem, item.LegacyStem }.SelectMany(name =>
-            new[] { ".m4a", ".wav" }.Select(extension => Path.Combine(folder, name + extension)));
+            new[] { ".m4a", ".wav" }.Select(extension => Path.Combine(folder, name + extension))).Where(path => !WrittenBefore(path, item));
         var own = sessions.Values.Where(Own).Select(s => s.OutputPath).OfType<string>();
         var others = sessions.Values.Where(s => s.IsSaved && !Own(s)).Select(s => s.OutputPath).OfType<string>()
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         return named.Concat(own).Any(path => !others.Contains(path) && File.Exists(path));
     }
+
+    /// <summary>A file older than the lesson is another one's: the numbers start again every semester, and last year's audio is still there.</summary>
+    private static bool WrittenBefore(string path, Lesson item) => File.Exists(path) && File.GetLastWriteTimeUtc(path) < item.RecordAt.UtcDateTime;
 
     /// <summary>
     /// Audio never waits because its name is taken: it gets the one of repeated titles, with date and identity.
