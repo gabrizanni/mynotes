@@ -19,7 +19,7 @@ import pytest
 from mynotes import course_update, providers, publication, workflow
 from mynotes.course_update import _merge_text
 from mynotes.providers import ProviderResponse
-from mynotes.published_lessons import published_lessons
+from mynotes.published_lessons import lessons_in, published_lessons
 from student_helpers import Student, Writer
 
 
@@ -601,3 +601,17 @@ def test_marks_that_cross_do_not_stop_two_lessons_asked_together(semester, broke
     candidate = (done.data.get('notes') or done.data)['publication']['candidate']
     assert semester.student.call('notes.publish', lecture=semester.id(1), candidate=candidate).status in {'PUBLISHED', 'PARTIALLY_PUBLISHED'}
     assert sum('MIA NOTA' in line for line in semester.lines()) == 1
+
+
+def test_a_line_that_begins_with_a_digit_after_a_lesson_does_not_hide_it(semester, tmp_path):
+    def questions(document):
+        _, last = publication._boundaries(document, semester.id(2))
+        list(document._body._element)[last].addnext(document.add_paragraph('2 domande per il prof')._p)
+    semester.edit(questions); before = Path(semester.word).read_bytes()
+    assert lessons_in(semester.word) == {semester.id(1), semester.id(2)}
+    semester.again(2)
+    moved = tmp_path / 'Secondo semestre' / 'Economia.docx'
+    moved.parent.mkdir(); Path(semester.word).rename(moved)
+    linked = semester.student.cli('course', 'link', semester.code, str(moved.parent), '--handout-file', str(moved))
+    assert linked.exit_code == 0, linked.stderr
+    assert semester.undo().status == 'UNDONE' and moved.read_bytes() == before
