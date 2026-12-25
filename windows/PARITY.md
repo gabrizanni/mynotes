@@ -64,7 +64,7 @@ installed, paused and removed as before. The app of today does the rest, except 
 
 | Only in the first interface | Today |
 | --- | --- |
-| Voices of a course: on or off, and a sample of the teacher's voice | New courses tell the voices apart and saved choices stay. To change them: `mynotes course edit` |
+| Voices of a course: on or off, and a sample of the teacher's voice | Off in new courses, as on the Mac and on Linux; saved choices stay. To change them: `mynotes course edit` |
 | Import a timetable from a JSON file | Calendar link or lessons added by hand. From a terminal: `mynotes capture import` |
 | Open the agent in a terminal | The assistant panel in the app. From a terminal: `mynotes chat` |
 | Open a terminal to sign in to an agent | The app starts the sign-in of Codex and Claude Code. For Antigravity it says what to type in a terminal |

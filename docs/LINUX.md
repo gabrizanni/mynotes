@@ -15,7 +15,7 @@ non lo è ancora.
 | Part | Linux behavior |
 | --- | --- |
 | Runtime data | `~/.local/share/mynotes` (`MYNOTES_HOME` overrides it), the same root as the default workspace, as on macOS. Capture state lives in `<home>/Capture`. |
-| New courses | `whispercpp` with `large-v3-turbo`, no diarization. macOS and Windows defaults are unchanged. |
+| New courses | `whispercpp` with `large-v3-turbo`, no diarization, as on the Mac and on Windows. |
 | Speech engine | `whisper-cli` from whisper.cpp tag `b5454` (the tag the Windows build pins), built for the CPU. Lookup order: the course's `transcription.tools.whispercpp`, the managed tool in `tools.json`, then `PATH`. |
 | Speech model | `mynotes install-speech-model` downloads the pinned `ggml-large-v3-turbo.bin` (1.62 GB, SHA-256 checked) into `<home>/speech-models/whisper.cpp`. |
 | Verification | `mynotes verify-transcription --audio SAMPLE` (Linux has no built-in speech synthesizer, so a spoken sample is required, for example whisper.cpp's public `samples/jfk.wav`). `mynotes verify-word-renderer`. `mynotes doctor --json`. |

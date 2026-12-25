@@ -2,6 +2,6 @@
   "exitCode": 0,
   "data": {
     "status": "OK",
-    "path": "/home/student/Documents/MyNotes/state/listening/0123456789abcdef.wav"
+    "path": "/srv/ws/state/listening/0123456789abcdef.wav"
   }
 }

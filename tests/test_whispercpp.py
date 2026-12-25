@@ -124,7 +124,8 @@ def test_whispercpp_failed_report_cannot_reuse_a_previous_transcript(tmp_path, m
         )
 
 
-def test_whispercpp_transcription_uses_existing_validation_and_cache(tmp_path, monkeypatch):
+@pytest.mark.parametrize("voices", [False, True])
+def test_whispercpp_transcription_uses_existing_validation_and_cache(tmp_path, monkeypatch, voices):
     workspace = Workspace.from_value(tmp_path / "workspace")
     workspace.initialize()
     exe = tmp_path / "whisper-cli.exe"
@@ -138,6 +139,8 @@ def test_whispercpp_transcription_uses_existing_validation_and_cache(tmp_path, m
         sample.writeframes(b"\0\0" * 16000 * 2)
 
     def run(argv):
+        if "mynotes.speaker_diarization" in argv:
+            raise ASRError("Sherpa diarization failed: the local models are missing")
         report = Path(argv[argv.index("--output-file") + 1]).with_suffix(".json")
         report.write_text(json.dumps({
             "result": {"language": "it"},
@@ -151,10 +154,12 @@ def test_whispercpp_transcription_uses_existing_validation_and_cache(tmp_path, m
     course = course_template()
     course.update(code="TEST", name="Test")
     course["transcription"].update(primary_engine="whispercpp", primary_model="large-v3-turbo",
-                                   language="it", diarization_engine=None)
+                                   language="it", diarization_engine="sherpa-onnx" if voices else None)
     engines = {"whispercpp": WhisperCppEngine(str(exe), models)}
     transcript = transcribe_audio(workspace, "TEST-L01", course, audio, engines=engines)
     assert transcript["status"] == "COMPLETED"
+    # The voices are an extra: without their models the transcript is there all the same.
+    assert transcript["diarization"]["status"] == ("failed" if voices else "disabled")
     assert transcript["segments"][0]["text"] == "Prova."
     assert transcript["segments"][0]["end_seconds"] == 1.5
     assert (workspace.runs_dir / "TEST-L01/asr/transcript.txt").is_file()

@@ -1151,7 +1151,10 @@ def _transcribe_audio_locked(
                 alternative = _overlap_text(extra.segments, segment["start_seconds"], segment["end_seconds"])
                 if alternative:
                     segment["extra_alternative"] = alternative
-    diarization = _diarize_and_apply(workspace, course["code"], normalized_audio, run_dir, settings, merged)
+    try:
+        diarization = _diarize_and_apply(workspace, course["code"], normalized_audio, run_dir, settings, merged)
+    except ASRError as error:  # Who speaks is an extra: the text is there, and nobody waits another hour for it.
+        diarization = {"status": "failed", "reason": str(error)[-400:]}
     manifest = {
         "schema_version": 2, "status": "COMPLETED", "audio_duration_seconds": duration, "attempt_id": run_dir.name, "lecture_id": lecture_id, "audio_path": str(audio), "audio_sha256": audio_hash,
         "normalized_audio_path": str(normalized_audio), "normalized_audio_sha256": file_sha256(normalized_audio),

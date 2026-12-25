@@ -137,7 +137,7 @@ def course_template() -> dict[str, Any]:
             "verification_mode": "selective",
             "recovery_engine": "fluidaudio",
             "recovery_model": "v2",
-            "diarization_engine": "sherpa-onnx" if os.name == "nt" else None,
+            "diarization_engine": None,
             "professor_reference": "",
             "tools": {}
         },

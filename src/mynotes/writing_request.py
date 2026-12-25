@@ -101,7 +101,9 @@ def _rows(item):
     if item.get('needs_review') or item.get('uncertainty_codes') or (item.get('confidence') or 1) < 0.8:
         extra.update({key: item[key] for key in ('needs_review', 'confidence', 'agreement', 'checked_by') if key in item})
     if item.get('speaker_role') not in (None, 'UNKNOWN') or item.get('speaker') not in (None, 'UNKNOWN'):
-        extra.update({key: item[key] for key in ('speaker', 'speaker_role', 'speaker_role_source', 'speaker_role_confidence') if key in item})
+        # Of a voice that nobody knows only its name counts: how sure it is, different at every turn, kept each one on a row of its own.
+        known = item.get('speaker_role') not in (None, 'UNKNOWN')
+        extra.update({key: item[key] for key in (('speaker', 'speaker_role', 'speaker_role_source', 'speaker_role_confidence') if known else ('speaker',)) if key in item})
     extra = _filled(extra)
     return [[item['id'], position, piece, *([extra] if extra else [])] for piece in ROW.findall(str(text or '')) or ['']]
 

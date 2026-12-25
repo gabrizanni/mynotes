@@ -86,6 +86,11 @@ def test_linux_courses_default_to_cpu_whispercpp_without_diarization(monkeypatch
     assert transcription["diarization_engine"] is None
 
 
+def test_a_new_course_starts_with_the_voices_off_on_every_system():
+    """Told apart only on Windows, they made its requests longer than on the other two."""
+    assert course_template()["transcription"]["diarization_engine"] is None
+
+
 @pytest.mark.linux_defaults
 def test_macos_course_defaults_are_unchanged(monkeypatch):
     monkeypatch.setattr(sys, "platform", "darwin")

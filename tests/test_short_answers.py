@@ -165,6 +165,19 @@ def test_a_slide_that_is_only_announced_stays_open(workspace):
     assert next(b for b in saved['notes']['blocks'] if b.get('text') == announced['text'])['coverage_role'] == 'reference'
 
 
+def test_voices_that_nobody_knows_do_not_keep_every_turn_on_a_row_of_its_own():
+    """How sure the voice is changes at every turn: with it, a lesson told apart by voice was over three times longer."""
+    def turn(number, voice, **more):
+        return {'id': f'T{number:03d}', 'text': 'a few words', 'start_seconds': number, 'speaker': voice, 'speaker_role': 'UNKNOWN',
+                'speaker_role_source': 'unverified', 'speaker_role_confidence': 0.6 + number / 100, **more}
+
+    turns = [turn(1, 'Speaker 1'), turn(2, 'Speaker 1'), turn(3, 'Speaker 2'), turn(4, 'Speaker 1')]
+    assert [[row[0], row[3]] for row in _joined([row for item in turns for row in _rows(item)], set())] == [
+        ['T001-T002', {'speaker': 'Speaker 1'}], ['T003', {'speaker': 'Speaker 2'}], ['T004', {'speaker': 'Speaker 1'}]]
+    known = _rows(turn(5, 'Professor', speaker_role='PROFESSOR', speaker_role_source='diarization'))[0][3]
+    assert known['speaker_role'] == 'PROFESSOR' and known['speaker_role_confidence'] == 0.65
+
+
 def test_an_imported_transcript_is_one_source_on_several_rows(workspace):
     text = '\n'.join(f'[00:{n // 60:02d}:{n % 60:02d}] The professor explains queues, step {n}.' for n in range(900))
     rows = _rows({'id': 'T001', 'text': text})

@@ -29,6 +29,8 @@ App
 - **Verify files** names the texts that you put in the folder by hand and that need **Import**.
 - Closer on the three systems: the menu of the microphone on the Mac and the installer of Windows speak Italian too, the
   AppImage of Linux plays the recordings of MyNotes, and on Linux an update keeps the tags of the Word as on the Mac.
+- Windows: a new course no longer tells the voices apart, as on the other systems. It made each request for the notes over
+  three times longer, and if it failed the transcript was lost. Where it is on, it now costs little and never stops a lesson.
 - **Record now** is in Today also while a lecture waits for its notes.
 - Settings does not ask again about a microphone test that you have already confirmed.
 
