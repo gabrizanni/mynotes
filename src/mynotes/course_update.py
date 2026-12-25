@@ -742,6 +742,9 @@ def recover_course_revision(workspace, transaction):
     from . import publication as pub
     target = Path(transaction['target'])
     with pub._restore_locks(workspace, target, transaction['lecture_ids']):
+        transaction = pub._as_it_is_now(workspace, transaction)
+        if transaction.get('status') in {'COMPLETED', 'UNDONE', 'ROLLED_BACK'}:
+            return transaction
         current = file_sha256(target) if target.is_file() else None
         if current not in {transaction.get('baseline_hash'), transaction.get('candidate_hash')}:
             raise pub.PublicationError('Word changed after an interrupted update; current file preserved')

@@ -473,3 +473,23 @@ def test_only_narrower_margins_move_the_printable_area(tmp_path, side, theirs):
     else:
         with pytest.raises(publication.PublicationError, match='outside the printable area'):
             look()
+
+
+@pytest.mark.parametrize('what', ['update', 'undo'])
+def test_what_another_window_has_just_finished_is_not_settled_again(semester, monkeypatch, what):
+    """This window read the journal in the middle of the work of the other one, and got the locks when it was over."""
+    journal, seen = publication._journal, []
+    def saved(workspace, record):
+        path = journal(workspace, record)
+        if record['status'] == 'PUBLISHED' or (record.get('undo') or {}).get('status') == 'PREPARED':
+            seen.append(deepcopy(record))
+        return path
+    monkeypatch.setattr(publication, '_journal', saved)
+    semester.again(1)
+    if what == 'undo':
+        semester.undo(); semester.again(1)  # The answer is there: it goes back in the Word.
+    word, library = Path(semester.word).read_bytes(), semester.student.library()['lessons']
+    late = [row for row in seen if bool(row.get('undo')) == (what == 'undo')][-1]
+    monkeypatch.setattr(publication, '_transactions', lambda *_: [late])
+    assert [row['status'] for row in course_update.recover_interrupted(semester.workspace, semester.code)] == ['COMPLETED' if what == 'update' else 'UNDONE']
+    assert Path(semester.word).read_bytes() == word and semester.student.library()['lessons'] == library

@@ -1918,6 +1918,11 @@ def _journal(workspace: Workspace, payload: dict[str, Any]) -> Path:
     path = directory / f"{payload['transaction_id']}.json"; atomic_json_write(path, payload); return path
 
 
+def _as_it_is_now(workspace: Workspace, record: dict[str, Any]) -> dict[str, Any]:
+    """The journal of this update, read again under the locks: another process can have settled it meanwhile."""
+    return read_state(workspace.state_dir / "publication-transactions" / f"{record['transaction_id']}.json") or record
+
+
 def _content_fingerprint(payload):
     return hashlib.sha256(json.dumps({k: v for k, v in payload.items()
         if k not in {"published_to_word", "published_path", "published_hash"}}, sort_keys=True).encode()).hexdigest()
@@ -2313,6 +2318,9 @@ def finish_undo(workspace, payload):
     """Complete the records of an undo that stopped after the Word was back, or forget one that had not begun."""
     target = Path(payload['target'])
     with _restore_locks(workspace, target, payload.get('lecture_ids', [payload['lecture_id']])):
+        payload = _as_it_is_now(workspace, payload)
+        if payload.get('undo', {}).get('status') != 'PREPARED':
+            return payload
         current = file_sha256(target) if target.is_file() else None
         if current == payload['undo']['restored_hash']:
             _restore_publication_state(workspace, target, payload.get('publication_state'))
