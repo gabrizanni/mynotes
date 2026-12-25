@@ -11,6 +11,7 @@ LaunchAgent does on macOS and a scheduled task does on Windows.
 from __future__ import annotations
 
 import argparse
+import errno
 import hashlib
 import math
 import os
@@ -57,6 +58,8 @@ STOP_TIMEOUT_SECONDS = 10
 # instead of being relaunched on every tick for the rest of the lesson.
 STARTUP_CHECK_SECONDS = 0.5
 STDERR_TAIL_BYTES = 2048
+NOT_SAVED_TITLE = "L’audio non è stato salvato"
+DISK_FULL = OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
 MICROPHONE_STOPPED = "Il microfono ha smesso di registrare: controlla che sia collegato."
 EXPORT_TIMEOUT_SECONDS = 30 * 60
 SUSPEND_GAP_SECONDS = 2.0
@@ -566,6 +569,7 @@ class Worker:
         self.retry_at: dict[str, datetime] = {}
         self.waiting: Lesson | None = None  # Started by hand, so in no calendar, and waiting for its microphone.
         self.automatic_recovery_attempted: set[str] = set()
+        self.next_recovery = datetime.min.replace(tzinfo=UTC)
         self.blocked: dict[str, str] = {}
         self.current: CaptureSession | None = None
         self.recorder: MicrophoneRecording | None = None
@@ -712,11 +716,7 @@ class Worker:
         if item is None or item["eligibility"] != "SCHEDULED" or timestamp(item["stopAt"]) <= timestamp(event["stopAt"]):
             return
         ends = max(item["endsAt"], event["endsAt"], key=timestamp)
-        self.current = {**self.current, "event": {**event, "endsAt": ends, "stopAt": item["stopAt"]}}
-        try:
-            self._save(self.current)
-        except OSError as error:
-            self.announce("Lo stato della registrazione non si salva", said(error))
+        self.current = self._keep({**self.current, "event": {**event, "endsAt": ends, "stopAt": item["stopAt"]}})
 
     def _events(self, schedule: dict | None = None) -> list[Lesson]:
         events = []
@@ -776,15 +776,28 @@ class Worker:
                 self.announce("Una registrazione interrotta non si recupera", said(error))
 
     def _save(self, session: CaptureSession) -> CaptureSession:
-        atomic_json_write(self.session_directory / f"{session['id']}.json", session)
+        # Memory first: with a full disk the recorder still knows what it recorded.
         self.sessions[session["id"]] = session
+        atomic_json_write(self.session_directory / f"{session['id']}.json", session)
+        return session
+
+    def _keep(self, session: CaptureSession) -> CaptureSession:
+        """Save what can wait to be written: a full disk must not end the recorder, which has the audio to save."""
+        try:
+            self._save(session)
+        except OSError as error:
+            self.announce("Lo stato della registrazione non si salva", said(error))
         return session
 
     def respond(self, request_id: str, status: str, message: str, session: CaptureSession | None = None) -> None:
-        atomic_json_write(self.response_directory / f"{request_id}.json", {
-            "status": status, "requestID": request_id, "message": message,
-            "sessionID": session["id"] if session else None, "outputPath": session.get("outputPath") if session else None,
-        })
+        try:
+            atomic_json_write(self.response_directory / f"{request_id}.json", {
+                "status": status, "requestID": request_id, "message": message,
+                "sessionID": session["id"] if session else None, "outputPath": session.get("outputPath") if session else None,
+            })
+        except OSError as error:  # The request stays there, and is answered when there is room.
+            _log("Request not answered", error=error)
+            return
         (self.request_directory / f"{request_id}.json").unlink(missing_ok=True)
 
     def announce(self, message: str, details: str) -> None:
@@ -994,7 +1007,7 @@ class Worker:
                    "stopped": request_id is not None}
         _log("Recording stopped", session=session["id"], segments=len(segments), interrupted=interrupt)
         if interrupt or not segments:
-            session = self._save({**session, "status": "INTERRUPTED" if interrupt else "FAILED", "partial": True})
+            session = self._keep({**session, "status": "INTERRUPTED" if interrupt else "FAILED", "partial": True})
             self._release_update_lease()
             notify("Registrazione interrotta", session["event"]["title"])
             if request_id is not None:
@@ -1004,17 +1017,18 @@ class Worker:
         try:
             self.queue_export(session, request_id)
         except OSError as error:
-            session = self._save({**session, "status": "FAILED", "partial": True, "reason": said(error)})
+            session = self._keep({**session, "status": "FAILED", "partial": True, "reason": said(error)})
             self._release_update_lease()
             if request_id is not None:
                 self.respond(request_id, session["status"], said(error), session)
-            self.announce("L’audio non è stato salvato", said(error))
+            self.announce(NOT_SAVED_TITLE, said(error))
 
     # -- export
 
     def queue_export(self, value: CaptureSession, request_id: str | None = None,
                      done: Callable[[bool], None] | None = None) -> None:
         self._ensure_update_lease()
+        before = self.sessions.get(value["id"], value)
         try:
             if not value["isTest"]:
                 if self.has_output(value["event"], value["destinationDirectory"], value):
@@ -1034,6 +1048,8 @@ class Worker:
                 self.announce("Salvo l’audio", value["event"]["title"])
             self.persist_runtime(self.clock())
         except BaseException:
+            if value["id"] in self.sessions and value["id"] not in self.exports:
+                self.sessions[value["id"]] = before  # Not begun: it is still to be saved.
             self._release_update_lease()
             raise
 
@@ -1061,8 +1077,13 @@ class Worker:
                 session = self._finalize_export(session)
                 success = True
             except (OSError, ValueError) as error:
+                try:
+                    Path(session["exportTemporaryPath"]).unlink(missing_ok=True)  # Its room may be what the next attempt needs.
+                except OSError:
+                    pass
                 # Keep the digest: startup reconciles a move whose metadata write failed.
-                session = self._save({**session, "status": "FAILED", "partial": True, "reason": said(error)})
+                session = self._keep({**session, "status": "FAILED", "partial": True,
+                                      "reason": said(error) if session["isTest"] or self._room(session) else said(DISK_FULL)})
             finally:
                 del self.exports[key]
                 self._release_update_lease()
@@ -1072,14 +1093,14 @@ class Worker:
             if done is not None:
                 done(success)
             if self.current is None:
-                self.announce("Audio salvato" if success else "L’audio non è stato salvato",
+                self.announce("Audio salvato" if success else NOT_SAVED_TITLE,
                               session["event"]["title"] if success else session["reason"])
 
     def _finalize_export(self, session: CaptureSession) -> CaptureSession:
         final = {**session, "status": "PARTIAL" if session["partial"] else "COMPLETED", "exportTemporaryPath": None}
         if final["isTest"]:
             atomic_json_write(Path(f"{final['outputPath']}.capture.json"), final)
-        return self._save(final)
+        return self._keep(final)  # The file is there: the next start says so again, by its digest.
 
     # -- requests
 
@@ -1186,7 +1207,20 @@ class Worker:
                 "sessionID": None, "outputPath": None})
             (self.request_directory / f"{request_id}.json").unlink(missing_ok=True)
 
+    @staticmethod
+    def _room(session: CaptureSession) -> bool:
+        """Whether the file of this attempt fits on its disk: an eighth of what is staged, and a margin."""
+        folder = Path(session["destinationDirectory"])
+        try:
+            while not folder.exists():
+                folder = folder.parent
+            return shutil.disk_usage(folder).free > sum(os.stat(path).st_size for path in stage_segments(session)) // 6 + 2**20
+        except OSError:
+            return True
+
     def recover_automatically(self, now: datetime) -> None:
+        if now < self.next_recovery:
+            return
         current_event = self.current["event"]["id"] if self.current else None
         # What the student stopped does not wait for the end of the lesson, if the recorder restarted before saving it.
         candidates = [s for s in self.recovery_candidates()
@@ -1195,13 +1229,18 @@ class Worker:
         for session in sorted(candidates, key=_started):  # Two attempts of a lesson are two files: each has its own name.
             if session["id"] in self.automatic_recovery_attempted:
                 continue
+            if not self._room(session):  # It waits in staging, and is saved as soon as there is room.
+                self.next_recovery = now + RETRY_AFTER
+                if self.current is None:
+                    self.announce(NOT_SAVED_TITLE, said(DISK_FULL))
+                continue
             try:
                 self.queue_export({**session, "partial": True, "reason": "Recovered after interruption; verify coverage", "requestID": None})
                 self.automatic_recovery_attempted.add(session["id"])
-            except OSError as error:
-                if not isinstance(error, CaptureBusyError):
-                    self.automatic_recovery_attempted.add(session["id"])
-                self.announce("L’audio interrotto non si recupera", said(error))
+            except OSError as error:  # Not even begun, as when its state cannot be written: it is tried again.
+                self.next_recovery = now + RETRY_AFTER
+                if self.current is None:
+                    self.announce("L’audio interrotto non si recupera", said(error))
 
     def reconcile_elapsed(self, now: datetime) -> None:
         for item in self._events():
@@ -1210,7 +1249,7 @@ class Worker:
             if any(s["event"]["id"] == item["id"] for s in self.sessions.values()):
                 continue
             exists = self.has_output(item)
-            self._save({"schemaVersion": 1, "id": str(uuid.uuid4()), "event": item, "directory": "",
+            self._keep({"schemaVersion": 1, "id": str(uuid.uuid4()), "event": item, "directory": "",
                         "actualStart": iso(now), "actualStop": iso(now), "status": "EXISTING" if exists else "MISSED",
                         "partial": not exists, "reason": "Existing output retained" if exists else "Recording window elapsed",
                         "segments": [], "outputPath": None, "destinationDirectory": self.config["outputDirectory"],

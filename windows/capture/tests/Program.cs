@@ -463,6 +463,21 @@ using (var lab = new Lab())
     Check(lab.Session.Status == "COMPLETED" && lab.Audio == "the whole lesson|", "The lesson is whole.");
 }
 
+// Nothing can be written when the lesson ends, as on a full disk: the recorder stays alive, says so, and saves the lesson later.
+using (var lab = new Lab())
+{
+    await lab.Tick();
+    MicrophoneRecording.Live!.Write("the whole lesson");
+    lab.SessionsWritable(false);
+    await lab.Tick(62 * 60);
+    await lab.Tick(5);
+    Check(MicrophoneRecording.Live is null && lab.Title == "Recovery unavailable", "The status says that the audio is not saved yet.");
+    lab.SessionsWritable(true);
+    await lab.Tick(30);
+    await lab.Settle();
+    Check(lab.Session.Status == "PARTIAL" && lab.Audio == "the whole lesson|", "The lesson is saved as soon as it can be.");
+}
+
 // Windows does not replace a file that somebody is reading: the write waits for the reader.
 {
     var shared = Directory.CreateTempSubdirectory("MyNotes status ").FullName;
@@ -581,6 +596,20 @@ internal sealed class Lab : IDisposable
         StartsAt = lesson.StartsAt.AddMinutes(byMinutes), RecordAt = lesson.RecordAt.AddMinutes(byMinutes),
         EndsAt = lesson.StartsAt.AddMinutes(byMinutes + minutes), StopAt = lesson.StartsAt.AddMinutes(byMinutes + minutes + 2)
     };
+
+    /// <summary>With a file where their folder should be, no session can be written.</summary>
+    internal void SessionsWritable(bool writable)
+    {
+        var sessions = Path.Combine(folder, "state", "capture", "sessions");
+        if (writable)
+        {
+            File.Delete(sessions);
+            Directory.Move(sessions + " aside", sessions);
+            return;
+        }
+        Directory.Move(sessions, sessions + " aside");
+        File.WriteAllText(sessions, "");
+    }
 
     /// <summary>A file that no attempt of this recorder has written.</summary>
     internal string PutAudio(string name, string audio, int yearsAgo)

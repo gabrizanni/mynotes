@@ -69,6 +69,8 @@ final class CaptureEngine: NSObject {
     private var detail = ""
     private let authorization: () -> Bool
     private let makeRecorder: @MainActor (URL, [URL]) -> SegmentedRecorder
+    private let freeSpace: (URL) -> Int64?
+    private static let diskFull = "The disk is full: free some space. The recording is safe, and is saved by itself when there is room"
     var onChange: ((String, String, Bool) -> Void)?
     var onNotice: ((String, String) -> Void)?
     var isRecording: Bool { recorder?.isRecording == true }
@@ -89,7 +91,8 @@ final class CaptureEngine: NSObject {
     var nextLecture: Lecture? { lectures.first { $0.eligibility == "SCHEDULED" && $0.endsAt > Date() && !outputExists($0) } }
 
     init(workspace: URL, authorization: @escaping () -> Bool = { AVCaptureDevice.authorizationStatus(for: .audio) == .authorized },
-         makeRecorder: @escaping @MainActor (URL, [URL]) -> SegmentedRecorder = { SegmentedRecorder(directory: $0, initialSegments: $1) }) throws {
+         makeRecorder: @escaping @MainActor (URL, [URL]) -> SegmentedRecorder = { SegmentedRecorder(directory: $0, initialSegments: $1) },
+         freeSpace: @escaping (URL) -> Int64? = { SegmentAssembler.freeSpace(at: $0) }) throws {
         self.workspace = workspace.standardizedFileURL
         directory = workspace.appendingPathComponent("state/capture")
         configurationURL = workspace.appendingPathComponent("config/capture.json")
@@ -104,6 +107,7 @@ final class CaptureEngine: NSObject {
         updateLockURL = home.appendingPathComponent("update.lock")
         self.authorization = authorization
         self.makeRecorder = makeRecorder
+        self.freeSpace = freeSpace
         super.init()
         for name in ["requests", "responses", "sessions"] {
             try FileManager.default.createDirectory(at: directory.appendingPathComponent(name), withIntermediateDirectories: true)
@@ -423,10 +427,11 @@ final class CaptureEngine: NSObject {
                 self.announce("Saved \(session.event.lectureID)", session.partial ? "Partial recording: \(destination.lastPathComponent)" : destination.lastPathComponent, notice: true)
                 completion?(true)
             } catch {
-                session.status = "FAILED"; session.partial = true; session.reason = error.localizedDescription
+                session.status = "FAILED"; session.partial = true
+                session.reason = self.hasRoom(for: session) ? error.localizedDescription : Self.diskFull
                 try? self.saveSession(session)
-                if let requestID { self.respond(requestID, status: "FAILED", message: error.localizedDescription, session: session) }
-                self.announce("Audio export failed", "Segments preserved: \(error.localizedDescription)", notice: true)
+                if let requestID { self.respond(requestID, status: "FAILED", message: session.reason, session: session) }
+                self.announce("Audio export failed", "Segments preserved: \(session.reason)", notice: true)
                 completion?(false)
             }
             self.exporting.remove(input.id)
@@ -445,10 +450,25 @@ final class CaptureEngine: NSObject {
         }
         // Two attempts of a lesson are two files: each has its own name.
         for var session in eligible.sorted(by: { $0.actualStart < $1.actualStart }) where !automaticRecoveryAttempted.contains(session.id) {
+            guard hasRoom(for: session) else {
+                if session.reason != Self.diskFull {
+                    session.status = "FAILED"; session.partial = true; session.reason = Self.diskFull
+                    try? saveSession(session)
+                    announce("Audio export failed", "Segments preserved: \(session.reason)", notice: true)
+                }
+                continue
+            }
             session.partial = true
             session.reason = "Recovered after interruption; verify coverage"
             if export(session) { automaticRecoveryAttempted.insert(session.id) }
         }
+    }
+
+    /// Whether the file of this attempt fits on its disk. While it does not, it waits in staging and no attempt is spent.
+    private func hasRoom(for session: Session) -> Bool {
+        guard let free = freeSpace(URL(fileURLWithPath: session.destinationDirectory ?? config.outputDirectory)) else { return true }
+        let staged = session.segments.compactMap { (try? FileManager.default.attributesOfItem(atPath: $0))?[.size] as? Int64 }.reduce(0, +)
+        return free > staged + staged / 10 + 1_048_576
     }
 
     func recover(sessionID: String? = nil, requestID: String? = nil) {

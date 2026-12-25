@@ -43,6 +43,8 @@ final class Lab {
     private(set) var engine: CaptureEngine!
     private let tone: URL
     private var revision = 0
+    /// The room on the disk, when it is not the real one.
+    var free: Int64?
     var recordings: URL { root.appendingPathComponent("recordings") }
     /// With audio, in the order they were made.
     var attempts: [Session] { engine.sessions.filter { !$0.segments.isEmpty }.sorted { $0.actualStart < $1.actualStart } }
@@ -58,7 +60,8 @@ final class Lab {
     }
     func open() throws {
         let tone = tone
-        engine = try CaptureEngine(workspace: root, authorization: { true }, makeRecorder: { ToneRecorder(directory: $0, segments: $1, tone: tone) })
+        engine = try CaptureEngine(workspace: root, authorization: { true }, makeRecorder: { ToneRecorder(directory: $0, segments: $1, tone: tone) },
+                                   freeSpace: { [unowned self] in free ?? SegmentAssembler.freeSpace(at: $0) })
     }
     /// Closed, as at a restart: the lock is free again.
     func close() { engine.shutdown(); engine = nil }
@@ -602,6 +605,25 @@ struct Regression {
                 lab.engine.evaluate(now: lesson.startsAt.addingTimeInterval(60))
                 precondition(lab.engine.isRecording && lab.engine.sessions.count == 1, "Tomorrow's lesson is still recorded: \(minutes)")
             }
+            lab.close()
+        }
+
+        // The disk is full when the lesson ends, or when the recorder starts again after a crash: it says so, and saves the lesson when there is room.
+        for crashed in [false, true] {
+            let lesson = unnumbered.at(today.addingTimeInterval(-3600))
+            let lab = try Lab("full disk \(crashed)", in: root, tone: tone, lesson)
+            lab.engine.evaluate(now: today.addingTimeInterval(-60))
+            precondition(lab.engine.isRecording)
+            try Data().write(to: lab.recordings)  // Nothing can be written there.
+            lab.free = 1000
+            if crashed { lab.close(); try lab.open() }
+            for wait in [0.0, 60, 120, 180] { lab.engine.evaluate(now: lesson.stopAt.addingTimeInterval(wait)); try await lab.settle() }
+            precondition(lab.attempts[0].status == "FAILED" && lab.attempts[0].reason.contains("disk is full"), "The student must know why")
+            try FileManager.default.removeItem(at: lab.recordings)
+            lab.free = nil
+            lab.engine.evaluate(now: lesson.stopAt.addingTimeInterval(240))
+            for _ in 0..<200 where lab.attempts[0].status != "PARTIAL" { try await Task.sleep(nanoseconds: 50_000_000) }
+            precondition(lab.attempts.count == 1 && lab.attempts[0].status == "PARTIAL" && lab.exists(lab.attempts[0]), "The lesson must be saved when there is room")
             lab.close()
         }
 

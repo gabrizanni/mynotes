@@ -802,6 +802,75 @@ def test_a_status_that_cannot_be_written_does_not_stop_the_recording(store, monk
     worker.shutdown()
 
 
+NO_SPACE = "Lo spazio sul disco è finito"
+
+
+@pytest.mark.parametrize("end", ["the lesson ends", "the student stops", "the microphone drops"])
+def test_a_full_disk_does_not_end_the_recorder_and_the_lesson_is_saved_when_there_is_room(store, monkeypatch, end):
+    clock = Clock()
+    begun = clock.now
+    timetable(store, ("a", "Matematica", begun, 60))
+    worker = make_worker(store, clock, recorder=fake_recorder(*(["200"] if end == "the microphone drops" else [])))
+    worker.tick()
+    time.sleep(0.3)
+    stop = capture.request(store, "stop", wait_seconds=0) if end == "the student stops" else None
+    write = capture_linux.atomic_json_write
+
+    def full(path, *_):
+        raise OSError(28, "No space left on device", str(path))
+    monkeypatch.setattr(capture_linux, "atomic_json_write", full)
+    if end == "the microphone drops":
+        lose_the_microphone(worker)
+    if end != "the student stops":
+        clock.now = begun + timedelta(minutes=62)
+    for _ in range(4):
+        worker.tick()
+        clock.advance(seconds=40)
+    assert worker.current is None and not worker.exports and NO_SPACE in worker.detail
+    monkeypatch.setattr(capture_linux, "atomic_json_write", write)
+    clock.now = begun + timedelta(minutes=70)
+    settle(worker)
+    [lesson] = attempts(worker)
+    assert lesson["status"] == "PARTIAL" and Path(lesson["outputPath"]).is_file()
+    assert session(store, lesson["id"])["status"] == "PARTIAL" and dashboard(store)["runtime"]["title"] == "Audio salvato"
+    assert not stop or lesson["stopped"] and response(store, stop["requestID"]), "the stop counts, and its request is answered"
+    worker.shutdown()
+
+
+def test_a_lesson_that_does_not_fit_on_the_disk_waits_for_room(store, monkeypatch):
+    """The state is written, the audio is not: no attempt is spent while there is no room, and none leaves a file behind."""
+    clock = Clock()
+    begun = clock.now
+    timetable(store, ("a", "Matematica", begun, 60))
+    worker = make_worker(store, clock)
+    worker.tick()
+    time.sleep(0.3)
+    exports, begin = [], worker._start_export
+    usage = capture_linux.shutil.disk_usage
+
+    def fails(identity):
+        exports.append(identity)
+        Path(worker.sessions[identity]["exportTemporaryPath"]).write_bytes(b"as much as there was room for")
+        return capture_linux.BackgroundCommand([sys.executable, "-c", "raise SystemExit(1)"], worker._child_env())
+    worker._start_export = fails
+    monkeypatch.setattr(capture_linux.shutil, "disk_usage", lambda path: usage(path)._replace(free=2**20))
+    clock.now = begun + timedelta(minutes=62)
+    settle(worker)
+    assert NO_SPACE in attempts(worker)[0]["reason"]
+    for _ in range(5):
+        clock.advance(minutes=1)
+        settle(worker)
+    assert len(exports) == 1 and worker.title == capture_linux.NOT_SAVED_TITLE and NO_SPACE in dashboard(store)["runtime"]["detail"]
+    assert not list(Path(store.config()["outputDirectory"]).glob(".capture-*.tmp"))
+    worker._start_export = begin
+    monkeypatch.setattr(capture_linux.shutil, "disk_usage", usage)
+    clock.advance(minutes=1)
+    settle(worker)
+    [lesson] = attempts(worker)
+    assert lesson["status"] == "PARTIAL" and Path(lesson["outputPath"]).is_file()
+    worker.shutdown()
+
+
 def test_invalid_requests_are_rejected_and_disable_ends_the_loop(store):
     clock = Clock()
     worker = make_worker(store, clock)
