@@ -1,11 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { loadAll, mockApp } from "../../../tests/unit/helpers";
 import { refusalOf } from "../../rpc";
 import { createRpcClient } from "../../rpc/client";
 import { createAppStore, initialAppState } from "../app";
 
-const SOURCE = { url: "https://timetable.example.edu/statistics.ics", timezone: "Europe/Rome", periodStart: "2026-09-01", periodEnd: "2027-01-31", importMode: "all_timed" } as const;
+const SOURCE = { url: "https://timetable.example.edu/statistics.ics", timezone: "Europe/Rome", periodStart: "2026-09-01", periodEnd: "2027-01-31", importMode: "courses" } as const;
 
 describe("capture actions on the job lane", () => {
   it("connects a calendar once its job ends CONNECTED", async () => {
@@ -24,14 +24,23 @@ describe("capture actions on the job lane", () => {
     app.rpc.close();
   });
 
-  it("cannot have only the matching courses of a calendar without rules, connected or not", async () => {
+  it("cannot connect a calendar of the older kind without its rules, and changes what any other records at once", async () => {
     const { app } = mockApp("workspace");
     await loadAll(app);
     const refused = await app.actions.capture.connectCalendar({ ...SOURCE, importMode: "mapped" });
     expect(refused).toMatchObject({ ok: false });
     expect(!refused.ok && refusalOf(refused.cause)).toMatchObject({ status: "FAILED", code: "INVALID_SOURCE" });
-    expect(await app.actions.capture.setImportMode("google-seminars", "mapped")).toMatchObject({ ok: false });
-    expect(await app.actions.capture.setImportMode("uni-timetable", "all_timed")).toMatchObject({ ok: true });
+    const recorded = () => app.store.getState().capture.dashboard?.events.filter((event) => event.sourceID === "google-seminars" && event.eligibility === "SCHEDULED").length;
+    const before = recorded();
+    expect(before).toBeGreaterThan(0);
+    expect(await app.actions.capture.setImportMode("google-seminars", "courses")).toMatchObject({ ok: true, value: { refresh: false } });
+    expect(recorded()).toBe(0);
+    expect(await app.actions.capture.setImportMode("google-seminars", "all_timed")).toMatchObject({ ok: true });
+    expect(recorded()).toBe(before);
+    expect((await app.rpc.call("job.list")).jobs.map((job) => job.method)).not.toContain("capture.sync");
+    // One that read only the titles of its rules has to be read again.
+    expect(await app.actions.capture.setImportMode("uni-timetable", "courses")).toMatchObject({ ok: true, value: { refresh: true } });
+    await vi.waitFor(async () => expect((await app.rpc.call("job.list")).jobs.map((job) => job.method)).toContain("capture.sync"));
     app.rpc.close();
   });
 

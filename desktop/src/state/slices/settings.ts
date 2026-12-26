@@ -20,6 +20,10 @@ export interface ProviderState {
   readonly version: string | null;
   /** ISO time of its last good answer, when the engine has one on record. */
   readonly lastSuccessAt: string | null;
+  /** Where its command-line program comes from, and the line that installs it here. */
+  readonly installUrl: string | null;
+  readonly installCommand: string | null;
+  readonly updateCommand: string | null;
 }
 
 export interface SettingsState {
@@ -105,7 +109,15 @@ export function settingsActions(ctx: SliceContext<"settings">) {
   const checkProvider = async (provider: string): Promise<ActionResult<ProviderState>> => {
     const result = await attempt(async () => ctx.rpc.call("provider.status", { provider }));
     if (!result.ok) return result;
-    const value: ProviderState = { status: result.value.data.status, version: result.value.data.version ?? null, lastSuccessAt: result.value.data.last_success_at ?? null };
+    const { data } = result.value;
+    const value: ProviderState = {
+      status: data.status,
+      version: data.version ?? null,
+      lastSuccessAt: data.last_success_at ?? null,
+      installUrl: data.install_url ?? null,
+      installCommand: data.install_command ?? null,
+      updateCommand: data.update_command ?? null,
+    };
     ctx.set((state) => ({ providers: { ...state.providers, [provider]: value } }));
     return { ok: true, value };
   };

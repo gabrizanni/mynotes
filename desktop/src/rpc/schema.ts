@@ -108,6 +108,18 @@ export const captureEventSchema = z.looseObject({
   recordingID: str.optional(),
 });
 
+/** What a calendar still has to come, by name (the number of a lesson is not part of it): most frequent first. */
+const calendarTitleSchema = z.looseObject({
+  title: str,
+  courseCode: str.nullable(),
+  count: z.number(),
+  /** How many of them are recorded. */
+  records: z.number(),
+  /** The first that is recorded, or the first when none is. */
+  next: str,
+  eventIDs: z.array(str),
+});
+
 export const captureSourceSchema = z.looseObject({
   sourceID: str,
   label: str,
@@ -120,8 +132,12 @@ export const captureSourceSchema = z.looseObject({
   message: optStr,
   retryable: optBool,
   suggestedAction: optStr,
-  mappings: z.array(z.looseObject({ match: str, courseCode: str, firstLesson: optNum })),
+  /** `exact`: said of a whole name; without a course, what has that name is not a lesson. */
+  mappings: z.array(z.looseObject({ match: str, courseCode: str.nullable(), firstLesson: optNum, exact: optBool })),
   importMode: optStr,
+  /** The student said what is recorded of it. */
+  modeChosen: optBool,
+  titles: z.array(calendarTitleSchema).optional(),
   summary: z
     .looseObject({
       imported: z.number(),
@@ -351,6 +367,8 @@ export const configSchema = z.looseObject({
     .optional(),
   /** By course code, computed on every read: what `course.edit` takes as `expectedRevision`. */
   courseRevisions: z.record(str, str).optional(),
+  /** By course code: whether the folder of the course (`folders.materials`) is there, as of this read. */
+  courseFolderExists: z.record(str, z.boolean()).optional(),
   /** By course code: false while the linked Word is only a name, before the first notes. */
   courseWordExists: z.record(str, z.boolean()).optional(),
   /** By course code: Word or LibreOffice has the linked Word open, as of this read. */
@@ -370,6 +388,11 @@ export const providerStatusSchema = z.looseObject({
   version: optStr,
   /** Its last good answer, in any app. Null: none on record. Absent: an older engine. */
   last_success_at: optStr,
+  /** The official page of its command-line program, and the line that installs it on this system. */
+  install_url: optStr,
+  install_command: optStr,
+  /** The line that updates the program that is there. Absent: an older engine. */
+  update_command: optStr,
 });
 
 export const setupStatusSchema = z.looseObject({
@@ -707,8 +730,8 @@ export const calendarSourceInputSchema = z.object({
   periodStart: str,
   periodEnd: str,
   label: str.optional(),
-  /** `all_timed`: every event with a time is a lesson. `mapped`, what the engine takes when nothing is said, refuses a calendar without rules. */
-  importMode: z.enum(["mapped", "all_timed"]),
+  /** `courses`: only the lessons of the courses are recorded. `all_timed`: every event with a time. `mapped`, the older way, refuses a calendar without rules. */
+  importMode: z.enum(["mapped", "courses", "all_timed"]),
   mappings: z.array(z.object({ match: str, courseCode: str, firstLesson: z.number().int().optional() })).optional(),
 });
 
@@ -972,6 +995,11 @@ export type AssistantNotification = {
 // ---------------------------------------------------------------------------------------------
 
 const none = z.object({}).optional();
+
+/** A report that could not leave; `report` is all of it, as it was shown. */
+export const pendingReportSchema = z.looseObject({ id: str, createdAt: str, kind: z.enum(["problem", "idea"]), text: str, report: str });
+export type PendingReport = z.infer<typeof pendingReportSchema>;
+
 const qualitySchema = z.enum(["standard", "approfondito", "revisione"]);
 const notesParams = z.object({
   course: str,
@@ -1017,14 +1045,14 @@ export type PendingAssignments = z.infer<typeof pendingAssignmentsSchema>;
 /**
  * One row of `capture.assign`. `lessonNumber: null` leaves it without a number; left out, the engine
  * reads one from the title. `rule`: every event of that calendar with `match` in its title is of this
- * course from now on (calendars whose every event is recorded only).
+ * course from now on; with `exact`, every event of that name. Not for a `mapped` calendar.
  */
 const assignmentSchema = z.strictObject({
   recordingID: str.optional(),
   transcriptID: str.optional(),
   courseCode: str,
   lessonNumber: z.number().int().nullable().optional(),
-  rule: z.strictObject({ match: str }).optional(),
+  rule: z.strictObject({ match: str, exact: z.boolean().optional() }).optional(),
 });
 
 export const methods = {
@@ -1052,6 +1080,17 @@ export const methods = {
   "setup.run": { params: z.object({ provider: providerIdSchema.optional(), workspace: str.min(1).optional() }), result: setupStatusSchema },
   "doctor.get": { params: z.object({ provider: providerIdSchema.optional(), refresh: z.boolean().optional() }).optional(), result: cli(doctorSchema) },
   "provider.status": { params: z.object({ provider: str }), result: cli(providerStatusSchema) },
+
+  // reports to the maintainer (features/feedback)
+  "feedback.technical": {
+    params: z.object({ app: str, language: z.enum(["it", "en"]), screen: str, errors: z.array(z.looseObject({})).optional() }),
+    result: cli(z.looseObject({ status: z.enum(["READY", "REFUSED"]), technical: z.record(str, z.unknown()).nullable() })),
+  },
+  /** The exact words the student read; `SAVED`: they wait on this computer. */
+  "feedback.send": { params: z.object({ report: str }), result: cli(z.looseObject({ status: str, id: str.optional(), reason: str.optional() })) },
+  "feedback.pending": { params: none, result: cli(z.looseObject({ items: z.array(pendingReportSchema) })) },
+  "feedback.retry": { params: none, result: cli(z.looseObject({ status: str, sent: z.array(str).optional(), reason: str.optional() })) },
+  "feedback.discard": { params: z.object({ id: str }), result: cli(z.looseObject({ status: str })) },
   "provider.login": { params: z.object({ provider: providerIdSchema }), result: jobRefSchema },
   "config.get": { params: none, result: cli(configSchema) },
   "config.restore": { params: none, result: cli(settingsRestoreSchema) },
@@ -1133,7 +1172,10 @@ export const methods = {
   /** Job lane (it downloads the calendar): read the answer with `runJob` (rpc/jobs.ts). */
   "capture.connect": { params: z.object({ source: calendarSourceInputSchema }), result: jobRefSchema },
   "capture.unsubscribe": { params: z.object({ source: str }), result: cli(okSchema) },
-  "capture.setImportMode": { params: z.object({ source: str, mode: z.enum(["mapped", "all_timed"]) }), result: cli(okSchema) },
+  /** At once, without a download. `refresh`: the calendar has to be read again (`capture.sync`). */
+  "capture.setImportMode": { params: z.object({ source: str, mode: z.enum(["mapped", "courses", "all_timed"]) }), result: cli(z.looseObject({ status: str, refresh: optBool })) },
+  /** What has this name in this calendar is not a lesson, now and at every refresh. */
+  "capture.excludeTitle": { params: z.object({ source: str, title: str }), result: cli(okSchema) },
   /** Job lane, like `capture.connect`, `.enable` and `.disable` (network, OS services). */
   "capture.sync": { params: z.object({ ifDue: z.boolean().optional(), source: str.optional() }).optional(), result: jobRefSchema },
   "capture.enable": { params: none, result: jobRefSchema },
@@ -1308,6 +1350,7 @@ export type NotificationName = keyof typeof notifications;
 export type NotificationParams<N extends NotificationName> = z.output<(typeof notifications)[N]>;
 
 // Convenience types for slices and features.
+export type ProviderStatus = z.output<typeof providerStatusSchema>;
 export type CaptureDashboard = z.output<typeof captureDashboardSchema>;
 export type CaptureEvent = z.output<typeof captureEventSchema>;
 export type CaptureSession = z.output<typeof captureSessionSchema>;

@@ -217,13 +217,13 @@ describe("Settings", () => {
   it("shows the Google calendar problem with its fix", async () => {
     await setup("workspace", () => <SettingsPage route={{ name: "settings", section: "calendars" }} />);
     expect(screen.getByText("Google won't share this calendar publicly.")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Paste your private iCal address" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Paste the secret address" })).toBeTruthy();
   });
 
   it("lists setup checks with a fix for each problem", async () => {
     await setup("workspace", () => <SettingsPage route={{ name: "settings", section: "diagnostics" }} />);
-    expect(await screen.findByText("Word rendering isn't verified.")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Verify Word" })).toBeTruthy();
+    expect(await screen.findByText("MyNotes hasn't tried to make a Word file on this computer yet.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Try making a Word" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Copy report" })).toBeTruthy();
   });
 });

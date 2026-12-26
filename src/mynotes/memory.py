@@ -9,6 +9,7 @@ from __future__ import annotations
 from copy import deepcopy
 import hashlib
 import json
+import os
 from pathlib import Path
 
 from .configuration import ConfigurationError, effective_style, instruction_map, normalize_style_profile
@@ -30,10 +31,13 @@ def course_revisions(settings) -> dict[str, str]:
 
 def config_view(settings) -> dict:
     """`config show --json`: the saved settings plus what is derived and never stored: each course's
-    revision, and whether the Word it is linked to is there, and open now. Until the first notes it is only a name."""
+    revision, whether its folder is there, and whether the Word it is linked to is there, and open now.
+    Until the first notes the Word is only a name."""
     from .note_files import is_open
     linked = {course["code"]: course.get("files", {}).get("handout") for course in settings["courses"]}
+    folders = {course["code"]: course.get("folders", {}).get("materials") for course in settings["courses"]}
     return {**settings, "courseRevisions": course_revisions(settings),
+            "courseFolderExists": {code: bool(folder) and os.path.isdir(folder) for code, folder in folders.items()},
             "courseWordExists": {code: bool(word) and Path(word).is_file() for code, word in linked.items()},
             "courseWordOpen": {code: bool(word) and is_open(word) for code, word in linked.items()}}
 

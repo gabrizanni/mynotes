@@ -30,6 +30,7 @@ import { canDelete } from "../../src/features/lesson/RemoveLesson";
 import { looseFiles, namesOf, proposeNumbers, suggestedCourse } from "../../src/features/library/assignment";
 import { audioRefusal, buildItems, deriveLibrary, planImport } from "../../src/features/library/model";
 import { createFormatters } from "../../src/i18n/format";
+import { writeReport } from "../../src/features/feedback/model";
 import { createRpcClient, type RpcClient } from "../../src/rpc/client";
 import { courseRevision, saveCourse, selectionParams } from "../../src/rpc/courses";
 import { refusalCode, RpcCode, RpcError } from "../../src/rpc/errors";
@@ -73,6 +74,7 @@ const NOT_CALLED: Partial<Record<MethodName, string>> = {
   "capture.confirmTest": "needs a recorded test file",
   "capture.unsubscribe": "needs a connected calendar",
   "capture.setImportMode": "needs a connected calendar",
+  "capture.excludeTitle": "needs a connected calendar",
   "models.refresh": "asks the provider over the network",
   "transcription.run": "starts speech recognition",
   "speech.installModel": "downloads the speech model",
@@ -86,6 +88,8 @@ const NOT_CALLED: Partial<Record<MethodName, string>> = {
   "assistant.start": "starts an agent turn",
   "assistant.send": "starts an agent turn",
 };
+
+const REPORT_ID = "0123456789abcdef";
 
 type Expectation = { parses: true } | { drift: string } | { error: number; why: string };
 
@@ -208,6 +212,9 @@ function paramsFor(method: MethodName): unknown {
     "notes.history": { course: courseCode },
     "notes.undo": { course: courseCode },
     "notes.decline": { lecture: `${courseCode}-L01` },
+    "feedback.technical": { app: "0.0.0", language: "en", screen: "settings/diagnostics", errors: [] },
+    "feedback.send": { report: writeReport({ id: REPORT_ID, createdAt: "2030-03-01T09:00:00Z", kind: "idea", text: "A synthetic idea", email: "", technical: null }) },
+    "feedback.discard": { id: REPORT_ID },
     "job.list": {},
     "job.get": { jobId },
     "job.wait": { jobId, timeoutSeconds: 5 },
@@ -266,6 +273,11 @@ const EXPECTED: Record<string, Expectation> = {
   "notes.history": { parses: true },
   "notes.undo": { error: RpcCode.CliError, why: "a fresh course has no update to undo" },
   "notes.decline": { error: RpcCode.CliError, why: "no notes wait for approval" },
+  "feedback.technical": { parses: true },
+  "feedback.send": { error: RpcCode.NotDone, why: "nothing leaves from here, so the report is kept" },
+  "feedback.pending": { parses: true },
+  "feedback.retry": { error: RpcCode.NotDone, why: "it still cannot leave" },
+  "feedback.discard": { parses: true },
   "job.list": { parses: true },
   "job.get": { parses: true },
   "job.wait": { parses: true },
@@ -357,12 +369,12 @@ describe("mynotes serve contract (protocol 1)", () => {
       expect(refusalOf(refused)).toMatchObject({ status: "FAILED", code: expect.stringMatching(/^INVALID_/) as string });
     }, 120_000);
 
-    it("capture.connect: only the matching courses of a calendar without rules is refused, every lesson of it is not", async () => {
+    it("capture.connect: the older kind of calendar is refused without its rules, one read whole is not", async () => {
       // Nothing answers there: what is right in the request ends in a download that fails, on this computer.
-      const connect = (importMode: "mapped" | "all_timed") =>
+      const connect = (importMode: "mapped" | "courses" | "all_timed") =>
         runJob(rpc, "capture.connect", { source: { url: "https://127.0.0.1:9/lessons.ics", timezone: "UTC", periodStart: "2030-01-01", periodEnd: "2030-06-30", importMode } }).catch(refusalOf);
       expect(await connect("mapped")).toMatchObject({ status: "FAILED", code: "INVALID_SOURCE" });
-      expect(await connect("all_timed")).toMatchObject({ status: "FAILED", code: expect.stringMatching(/^(NETWORK_ERROR|RECORDER_INCOMPATIBLE)$/) as string });
+      for (const mode of ["courses", "all_timed"] as const) expect(await connect(mode)).toMatchObject({ status: "FAILED", code: expect.stringMatching(/^(NETWORK_ERROR|RECORDER_INCOMPATIBLE)$/) as string });
     }, 120_000);
 
     // These install or remove the real recorder service of the machine running the tests
@@ -1082,14 +1094,17 @@ describe("mynotes serve contract (protocol 1)", () => {
       expect(there.revision).toBe(here.revision);
       const typed = { ...profileDraft(here.record), examUnknown: false, assessment: "Oral exam" };
 
-      expect(await saveCourse(second, courseCode, applyProfile(there.record, { ...profileDraft(there.record), name: "Renamed elsewhere" }), there.revision)).toBe("saved");
+      // What the General tab sends: the new name alone.
+      expect(await saveCourse(second, courseCode, { name: "Renamed elsewhere" }, there.revision)).toBe("saved");
       expect(await saveCourse(rpc, courseCode, applyProfile(here.record, typed), here.revision)).toBe("changed");
       const now = await read(rpc);
       expect(now.record).toMatchObject({ name: "Renamed elsewhere", assessment: here.record.assessment });
+      // The calendar goes on with the old name: the course still answers to it.
+      expect(now.record.aliases).toContain(here.record.name);
 
       // What the Profile tab does with the refusal: the new answers, under what was typed.
       const form = rebaseProfile({ base: profileDraft(here.record), draft: typed, clashes: [] }, profileDraft(now.record));
-      expect(form).toMatchObject({ draft: { name: "Renamed elsewhere", assessment: "Oral exam" }, clashes: [] });
+      expect(form).toMatchObject({ draft: { assessment: "Oral exam" }, clashes: [] });
       expect(await saveCourse(rpc, courseCode, applyProfile(now.record, form.draft), now.revision)).toBe("saved");
       expect((await read(second)).record).toMatchObject({ name: "Renamed elsewhere", assessment: "Oral exam" });
     });

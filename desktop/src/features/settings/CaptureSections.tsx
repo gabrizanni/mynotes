@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { recordShortcut } from "../../app/platform";
 import { useRecordShortcut } from "../../app/useRecordShortcut";
 import { useNow } from "../../app/useNow";
-import { Banner, Button, Card, Dialog, Segmented, Select, StatusChip, Stepper, TextField, Toggle } from "../../components";
+import { Banner, Button, Card, Disclosure, Segmented, Select, StatusChip, Stepper, TextField, Toggle } from "../../components";
 import { useI18n } from "../../i18n";
 import type { CaptureSource } from "../../rpc";
 import { attempts } from "../../rpc/recorder";
@@ -16,8 +16,11 @@ import { recordingWords, useRecoverAudio } from "../useRecoverAudio";
 import { downloadingSpeechModel } from "../useSpeechModel";
 import { useWhy } from "../useWhy";
 import type { ActionResult } from "../../state/result";
+import { CalendarTitles, type CalendarTitlesProps } from "../calendar/CalendarTitles";
 import { systemZone } from "../calendar/format";
+import { RemoveCalendar } from "../calendar/RemoveCalendar";
 import { MIC_TEST_SECONDS, micPhase } from "../onboarding/model";
+import { consumeWaiting } from "../onboarding/newCourse";
 import { openSystemSettings } from "../onboarding/platform";
 import { TestPlayer, usePlayback } from "../onboarding/TestPlayer";
 import { speechUnchecked } from "./diagnostics";
@@ -358,7 +361,7 @@ export function RecordingSection() {
 
 const selectCalendars = (state: AppState) => ({ dashboard: state.capture.dashboard });
 
-function CalendarCard({ source, lessons, onFix }: { source: CaptureSource; lessons: number; onFix: () => void }) {
+function CalendarCard({ source, waiting, onFix }: { source: CaptureSource; waiting: CalendarTitlesProps["waiting"]; onFix: () => void }) {
   const { t, format } = useI18n();
   const c = t.settings.calendars;
   const actions = useActions();
@@ -366,9 +369,6 @@ function CalendarCard({ source, lessons, onFix }: { source: CaptureSource; lesso
   const { busy, run, trouble } = useRun();
   const [confirm, setConfirm] = useState(false);
   const problem = source.code ?? (source.error ? "generic" : null);
-  // The engine records only the matching courses when it knows them all, with the number each one starts from.
-  const matches = source.mappings.length > 0 && source.mappings.every((mapping) => typeof mapping.firstLesson === "number");
-  const courses = new Set(source.mappings.map((mapping) => mapping.courseCode)).size || (source.summary?.recognizedCourses ?? 0);
   return (
     <Card
       title={source.label}
@@ -391,42 +391,16 @@ function CalendarCard({ source, lessons, onFix }: { source: CaptureSource; lesso
             {c.problems[problem] ?? c.problems.generic}
           </Banner>
         )}
-        <p className={styles.muted}>{c.summary(source.summary?.imported ?? lessons, courses)}</p>
+        <CalendarTitles source={source} now={now} waiting={waiting} />
         <LeftOut summary={source.summary} />
-        {matches && (
-          <Segmented
-            label={c.mode}
-            value={source.importMode === "all_timed" ? "all_timed" : "mapped"}
-            options={[
-              { value: "mapped", label: c.modeMapped },
-              { value: "all_timed", label: c.modeAll },
-            ]}
-            onChange={(mode) => void run("mode", () => actions.capture.setImportMode(source.sourceID, mode), t.settings.saved)}
-          />
-        )}
-        {trouble("mode", "sync", "remove")}
+        {trouble("sync", "remove")}
       </div>
-      <Dialog
+      <RemoveCalendar
         open={confirm}
-        role="alertdialog"
-        dismissible={busy !== "remove"}
-        onClose={() => setConfirm(false)}
         title={c.removeTitle(source.label)}
-        description={c.removeBody}
-        footer={
-          <>
-            <Button variant="ghost" disabled={busy === "remove"} onClick={() => setConfirm(false)}>
-              {t.common.cancel}
-            </Button>
-            <Button
-              variant="destructive"
-              loading={busy === "remove"}
-              onClick={() => void run("remove", () => actions.capture.removeCalendar(source.sourceID), c.removed).then(() => setConfirm(false))}
-            >
-              {c.remove}
-            </Button>
-          </>
-        }
+        busy={busy === "remove"}
+        onClose={() => setConfirm(false)}
+        onConfirm={() => void run("remove", () => actions.capture.removeCalendar(source.sourceID), c.removed).then(() => setConfirm(false))}
       />
     </Card>
   );
@@ -450,6 +424,8 @@ export function CalendarsSection() {
   const [error, setError] = useState<string | null>(null);
   const [datesError, setDatesError] = useState(false);
   const [focusAdd, setFocusAdd] = useState(0);
+  // Back from adding the course of a name in one of them.
+  const [waiting] = useState(() => consumeWaiting("title"));
 
   useEffect(() => {
     if (focusAdd > 0) document.getElementById("settings-calendar-url")?.focus();
@@ -468,7 +444,7 @@ export function CalendarsSection() {
     const wrongDates = from === "" || until <= from;
     setDatesError(wrongDates);
     if (wrongDates) return;
-    const ok = await run("connect", () => actions.capture.connectCalendar({ url: url.trim(), timezone: zone, periodStart: from, periodEnd: until, importMode: "all_timed" }), c.connected, c.connectFailed);
+    const ok = await run("connect", () => actions.capture.connectCalendar({ url: url.trim(), timezone: zone, periodStart: from, periodEnd: until, importMode: "courses" }), c.connected, c.connectFailed);
     if (ok) setUrl("");
   };
 
@@ -479,13 +455,20 @@ export function CalendarsSection() {
         <CalendarCard
           key={source.sourceID}
           source={source}
-          lessons={dashboard.events.filter((event) => event.sourceID === source.sourceID).length}
+          waiting={waiting}
           onFix={() => setFocusAdd((n) => n + 1)}
         />
       ))}
       <Card title={c.add} description={c.addBody} headingLevel={3}>
         <form className={styles.cardStack} onSubmit={(event) => void submit(event)} noValidate>
           <TextField id="settings-calendar-url" label={c.url} type="url" placeholder={c.urlPlaceholder} value={url} error={error ?? undefined} onChange={(event) => setUrl(event.target.value)} />
+          <Disclosure label={t.onboarding.schedule.guideTitle}>
+            <ol className={styles.guide}>
+              {t.onboarding.schedule.guide.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ol>
+          </Disclosure>
           <div className={styles.fieldRow}>
             <TextField label={c.from} type="date" value={from} onChange={(event) => setFrom(event.target.value)} />
             <TextField label={c.until} type="date" value={until} error={datesError ? c.invalidDates : undefined} onChange={(event) => setUntil(event.target.value)} />

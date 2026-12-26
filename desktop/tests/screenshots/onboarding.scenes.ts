@@ -18,6 +18,7 @@ import {
 import { en } from "../../src/i18n/en";
 import { it } from "../../src/i18n/it";
 import { WELCOME_STEPS } from "../../src/state/routes";
+import type { Os } from "./scenes";
 
 export type ShotLang = "en" | "it";
 
@@ -35,6 +36,7 @@ export interface OnboardingScene {
   later?: boolean;
   scenario: string;
   time: string;
+  os?: Os;
   seed?: (lang: ShotLang) => OnboardingRecord;
   act?: (page: Page, lang: ShotLang) => Promise<void>;
 }
@@ -66,8 +68,12 @@ export function through(step: StepId, lang: ShotLang, patch: Partial<OnboardingR
 }
 
 const early = (step: StepId) => (lang: ShotLang) => through(step, lang, { course: null, style: null });
+const agy = (step: StepId) => (lang: ShotLang) => ({ ...early(step)(lang), provider: "agy" as const });
+/** A calendar that is connected already, read from `scenario`. */
+const connected = (lang: ShotLang) => through("schedule", lang, { calendar: { url: "https://calendar.example.org/my-calendar/basic.ics", sourceID: "personal" } });
 const openSetup = async (page: Page) => {
-  await page.locator("header button").first().click();
+  // Not the first button of the bar: while the setup status loads, that is the one of the reports.
+  await page.locator("header button[aria-haspopup=dialog][aria-expanded]").click();
   await page.getByRole("dialog").waitFor();
 };
 
@@ -88,6 +94,25 @@ export const ONBOARDING_SCENES: OnboardingScene[] = [
   { name: "sign-in-missing", step: "sign-in", scenario: "signin-missing", time: TIME, seed: early("sign-in") },
   { name: "sign-in-incompatible", step: "sign-in", scenario: "signin-incompatible", time: TIME, seed: early("sign-in") },
   { name: "sign-in-unverified", step: "sign-in", scenario: "signin-unverified", time: TIME, seed: (lang) => ({ ...early("sign-in")(lang), provider: "agy" }) },
+  { name: "sign-in-missing-agy-windows", step: "sign-in", scenario: "agy-missing-windows", time: TIME, os: "windows", seed: agy("sign-in") },
+  { name: "sign-in-missing-agy-mac", step: "sign-in", scenario: "agy-missing", time: TIME, os: "mac", seed: agy("sign-in") },
+  { name: "sign-in-missing-agy-linux", step: "sign-in", scenario: "agy-missing", time: TIME, os: "linux", seed: agy("sign-in") },
+  { name: "sign-in-missing-codex-windows", step: "sign-in", scenario: "codex-missing-windows", time: TIME, os: "windows", seed: (lang) => ({ ...early("sign-in")(lang), provider: "codex" }) },
+  {
+    // The smallest window: what is under the fold has to look like it goes on.
+    name: "sign-in-missing-small",
+    step: "sign-in",
+    scenario: "agy-missing-windows",
+    time: TIME,
+    os: "windows",
+    seed: agy("sign-in"),
+    act: async (page) => {
+      await page.setViewportSize({ width: 960, height: 640 });
+    },
+  },
+  { name: "sign-in-by-hand-windows", step: "sign-in", scenario: "agy-unverified", time: TIME, os: "windows", seed: agy("sign-in") },
+  { name: "sign-in-by-hand-mac", step: "sign-in", scenario: "agy-unverified", time: TIME, os: "mac", seed: agy("sign-in") },
+  { name: "sign-in-by-hand-linux", step: "sign-in", scenario: "agy-unverified", time: TIME, os: "linux", seed: agy("sign-in") },
   { name: "sign-in-ready", step: "sign-in", scenario: "default", time: TIME, seed: early("sign-in") },
   { name: "privacy-default", step: "privacy", scenario: "setup-running", time: TIME, seed: early("privacy") },
   { name: "studies-default", step: "studies", scenario: "setup-running", time: TIME, seed: early("studies") },
@@ -174,7 +199,7 @@ export const ONBOARDING_SCENES: OnboardingScene[] = [
     seed: (lang) => through("schedule", lang),
     act: async (page, lang) => {
       await page.locator("#calendar-url").fill("https://calendar.google.com/calendar/embed?src=classes");
-      await page.getByRole("button", { name: strings[lang].onboarding.schedule.preview, exact: true }).click();
+      await page.getByRole("button", { name: strings[lang].onboarding.schedule.connect, exact: true }).click();
       await page.getByRole("alert").waitFor();
     },
   },
@@ -186,10 +211,24 @@ export const ONBOARDING_SCENES: OnboardingScene[] = [
     seed: (lang) => through("schedule", lang),
     act: async (page, lang) => {
       await page.locator("#calendar-url").fill("https://timetable.example.org/statistics.ics");
-      await page.getByRole("button", { name: strings[lang].onboarding.schedule.preview, exact: true }).click();
+      await page.getByRole("button", { name: strings[lang].onboarding.schedule.connect, exact: true }).click();
       await page.getByRole("button", { name: strings[lang].onboarding.schedule.looksRight }).waitFor();
     },
   },
+  { name: "schedule-mixed", step: "schedule", scenario: "calendar-mixed", time: TIME, seed: connected },
+  {
+    name: "schedule-ask",
+    step: "schedule",
+    scenario: "calendar-nothing",
+    time: TIME,
+    seed: connected,
+    act: async (page, lang) => {
+      await page.getByRole("button", { name: new RegExp(`^${strings[lang].calendar.titles.isLesson}`) }).first().click();
+    },
+  },
+  { name: "schedule-nothing", step: "schedule", scenario: "calendar-nothing", time: TIME, seed: connected },
+  { name: "microphone-intro-windows", step: "microphone", scenario: "default", time: TIME, os: "windows", seed: (lang) => through("microphone", lang) },
+  { name: "microphone-intro-mac", step: "microphone", scenario: "default", time: TIME, os: "mac", seed: (lang) => through("microphone", lang) },
   { name: "microphone-intro", step: "microphone", scenario: "default", time: TIME, seed: (lang) => through("microphone", lang) },
   { name: "microphone-recording", step: "microphone", scenario: "mic-recording", time: TIME, seed: (lang) => through("microphone", lang, { micTestAt: Date.parse("2026-11-26T09:41:40Z") }) },
   {
@@ -222,6 +261,17 @@ export const ONBOARDING_SCENES: OnboardingScene[] = [
     act: async (page, lang) => {
       await page.getByRole("radio", { name: new RegExp(strings[lang].onboarding.firstNotes.have.title) }).click();
       await page.locator("input[type=file]").setInputFiles({ name: "Statistics lesson 1.m4a", mimeType: "audio/mp4", buffer: Buffer.from("mock") });
+    },
+  },
+  {
+    name: "feedback",
+    step: "assistant",
+    scenario: "first-run",
+    time: TIME,
+    seed: early("assistant"),
+    act: async (page, lang) => {
+      await page.getByRole("button", { name: strings[lang].feedback.label }).click();
+      await page.getByRole("dialog").getByRole("textbox").first().waitFor();
     },
   },
   { name: "new-course", step: "course", later: true, scenario: "workspace", time: TIME },

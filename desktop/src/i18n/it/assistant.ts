@@ -21,7 +21,7 @@ export const assistant: Messages["assistant"] = {
     },
     other: {
       study: ["Cosa mi resta da fare?", "Fammi un ripasso delle ultime lezioni"],
-      act: ["Prepara gli appunti dell'ultima lezione", "Imposta le registrazioni dal mio calendario"],
+      act: ["Prepara gli appunti dell'ultima lezione", "Come collego il mio calendario?"],
     },
   },
   composerLabel: "Messaggio",
@@ -36,6 +36,7 @@ export const assistant: Messages["assistant"] = {
   restoring: "Apro l'ultima conversazione…",
   codeLabel: "Codice",
   linkFailed: "La pagina non si è aperta nel browser.",
+  openScreen: (name: string) => `Apri ${name}`,
   tool: {
     show: "Mostra il comando",
     hide: "Nascondi il comando",

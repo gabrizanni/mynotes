@@ -51,6 +51,7 @@ published, use `git revert`. A release is a pull request from `develop` to `main
 | Recorder, calendars, transcription | [CAPTURE.md](docs/CAPTURE.md) |
 | Linux and Windows | [LINUX.md](docs/LINUX.md), [windows/PARITY.md](windows/PARITY.md) |
 | Packages and scripts | [scripts/README.md](scripts/README.md) |
+| The service that receives the reports | [feedback/README.md](feedback/README.md) |
 | Speed of the engine | [PERFORMANCE.md](docs/PERFORMANCE.md) |
 | What was really tried | [VALIDATION.md](docs/VALIDATION.md) |
 | Name, logo, colors | [BRAND.md](docs/BRAND.md) |

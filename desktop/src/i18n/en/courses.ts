@@ -3,7 +3,14 @@ import { plural } from "../plural";
 export const courses = {
   title: "Courses",
   addCourse: "Add course",
-  tabs: { lessons: "Lessons", notes: "Notes", style: "Style", profile: "Profile", files: "Files" },
+  tabs: { lessons: "Lessons", notes: "Notes", general: "General", style: "Style", profile: "Profile", files: "Files" },
+  /** The ⋯ next to the name of a course. */
+  menu: {
+    label: (course: string) => `More for ${course}`,
+    settings: "Course settings",
+    word: "Open the Word",
+    folder: "Open the folder",
+  },
   notesUpdated: (relative: string, lesson: string) => `Notes updated ${relative} · ${lesson}`,
   nextLesson: (when: string) => `Next lesson ${when}`,
   openInWord: "Open in Word",
@@ -25,6 +32,21 @@ export const courses = {
     sections: (course: string) => `${course} sections`,
     notFound: "This course isn't set up yet.",
     backToCourses: "All courses",
+    settings: "Course settings",
+    settingsSections: (course: string) => `${course} settings`,
+    backToCourse: "Back to the course",
+  },
+  general: {
+    name: "Course name",
+    nameError: "Add a course name.",
+    nameHint: (code: string) => `If you change the name, the code (${code}), the folders and the Word stay the same. The calendar still recognizes the old name too.`,
+    aliases: "Words that recognize it in the calendar",
+    aliasesHint: (code: string) => `An event belongs to this course if its title has the name, the code (${code}) or one of these words. Press Enter after each one.`,
+    aliasesPlaceholder: "Add what the calendar calls it",
+    save: "Save",
+    saved: "Course saved.",
+    saveError: "The course couldn't be saved. Try again.",
+    calendarError: "The course is saved, but the calendar couldn't be refreshed. Refresh it from Settings → Calendars.",
   },
   lessons: {
     caption: (course: string) => `Lessons of ${course}`,
@@ -183,8 +205,6 @@ export const courses = {
   },
   profile: {
     intro: "What MyNotes knows about this course. The next notes use it.",
-    name: "Course name",
-    nameError: "Add a course name.",
     lectureLanguage: "Lecture language",
     notesLanguage: "Notes language",
     languages: { en: "English", it: "Italian" },

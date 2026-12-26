@@ -43,7 +43,8 @@ const PARAMS: Partial<Record<CommandMethod, unknown>> = {
   "capture.start": { durationMinutes: 60 },
   "capture.confirmTest": { audio: "/srv/test.m4a", audibleConfirmed: true },
   "capture.unsubscribe": { source: "timetable" },
-  "capture.setImportMode": { source: "timetable", mode: "mapped" },
+  "capture.setImportMode": { source: "timetable", mode: "courses" },
+  "capture.excludeTitle": { source: "timetable", title: "Gym" },
   "capture.addLesson": { lesson: { startsAt: "2026-11-26T08:00:00Z", endsAt: "2026-11-26T09:30:00Z", timezone: "Europe/Rome" } },
   "capture.editLesson": { event: "timetable:1", patch: {} },
   "capture.resetLesson": { event: "timetable:1" },
@@ -63,6 +64,8 @@ const PARAMS: Partial<Record<CommandMethod, unknown>> = {
   "notes.undo": { course: "STAT" },
   "notes.decline": { lecture: "STAT-L06" },
   "notes.restore": { backupId: "b1" },
+  "feedback.send": { report: "{}" },
+  "feedback.discard": { id: "0123456789abcdef" },
 };
 
 describe("the table", () => {
@@ -75,7 +78,7 @@ describe("the table", () => {
   it("calls reads only the methods that change nothing", () => {
     const reads = Object.entries(outcomes).filter(([, outcome]) => outcome === "reads").map(([method]) => method);
     expect(reads.sort()).toEqual(
-      ["capture.dashboard", "capture.pending", "config.get", "doctor.get", "library.inspectAudio", "library.list", "library.readNames", "library.transcript", "models.catalog", "notes.batchStatus", "notes.history", "notes.plan", "preferences.get", "provider.status", "queue.status", "style.show"].sort(),
+      ["capture.dashboard", "capture.pending", "config.get", "doctor.get", "feedback.pending", "feedback.technical", "library.inspectAudio", "library.list", "library.readNames", "library.transcript", "models.catalog", "notes.batchStatus", "notes.history", "notes.plan", "preferences.get", "provider.status", "queue.status", "style.show"].sort(),
     );
   });
 });

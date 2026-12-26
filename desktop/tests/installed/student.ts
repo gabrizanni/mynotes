@@ -52,7 +52,7 @@ export async function firstLaunch(w: Walk, t: Messages, answers: Answers = {}): 
     await press(page, t.common.continue);
     await expect(heading(page, o.signIn.title("Claude Code"))).toBeVisible();
     if (answers.noModel) await expect(page.getByRole("button", { name: o.setup.speech })).toBeVisible();
-    await expect(page.getByText(answers.agent ? o.signIn.ready("Claude Code") : o.signIn.missing("Claude Code"))).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByText(answers.agent ? o.signIn.ready("Claude Code") : t.install.title("Claude Code"))).toBeVisible({ timeout: 60_000 });
   });
   await w.must("privacy", async (page) => {
     if (answers.agent) await page.getByRole("button", { name: t.common.continue, exact: true }).click({ timeout: 3_000 }).catch(() => undefined); // It goes on by itself too.

@@ -1,6 +1,9 @@
 {
   "data": {
     "status": "incompatible",
-    "version": "1.0.2"
+    "version": "1.0.2",
+    "install_url": "https://code.claude.com/docs/en/setup",
+    "install_command": "curl -fsSL https://claude.ai/install.sh | bash",
+    "update_command": "~/.local/bin/claude update"
   }
 }

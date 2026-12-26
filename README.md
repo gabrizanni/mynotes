@@ -19,7 +19,7 @@ and one of these assistants with its own subscription: **Codex**, **Antigravity*
    **System Settings → Privacy & Security → Open Anyway**.
 4. Answer a few questions while MyNotes downloads and prepares everything else by itself.
 
-Coming from 0.4? Do the same three steps, then press **Update now**: courses, recordings and
+Coming from an earlier version? Do the same three steps, then press **Update now**: courses, recordings and
 Word files stay where they are. [Installation, update and problems](docs/INSTALL.md)
 
 ## Use it
@@ -40,12 +40,15 @@ the DMG and works offline. The notes can be wrong: check them against the slides
 
 Audio never leaves your computer. To write the notes, the transcript, the selected slides and
 the relevant images go to the assistant you chose, under its terms. MyNotes has no account and
-never sees your password. [Privacy](docs/PRIVACY.md)
+never sees your password. With **Feedback** you can write to the person who makes it: the report
+leaves only when you press Send, after you have seen all of it. [Privacy](docs/PRIVACY.md)
 
 ## Other systems
 
-- **Linux x86-64**: the same app, still being checked on real computers; a [release](https://github.com/gabrizanni/mynotes/releases) says if it has a package to try. [Linux](docs/LINUX.md)
-- **Windows 11 x64**: the same app, still being checked on real computers; a [release](https://github.com/gabrizanni/mynotes/releases) says if it has a package to try. [Acceptance list](windows/PARITY.md)
+The same app, still being checked on real computers. In [Releases](https://github.com/gabrizanni/mynotes/releases) download the file that ends with:
+
+- **Windows 11** (Intel or AMD): `.exe`. [How to install it](docs/INSTALL.md#windows) · [Acceptance list](windows/PARITY.md)
+- **Linux** (Intel or AMD): `.deb` for Ubuntu and Debian, `.AppImage` for the others. [How to install it](docs/INSTALL.md#linux) · [Details](docs/LINUX.md)
 
 ## For developers
 

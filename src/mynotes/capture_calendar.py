@@ -14,6 +14,7 @@ from icalendar.timezone.windows_to_olson import WINDOWS_TO_OLSON
 from .capture import CaptureError, iso, lesson_number, normalize_event, teaching_period, timestamp
 
 UNTITLED = "Lezione senza titolo"
+NOT_A_LESSON = "Non è una lezione dei tuoi corsi: non si registra."
 # Why an event was left out: the code for the apps, the sentence for the student.
 LEFT_OUT = {
     "ALL_DAY_EVENT": "Dura tutto il giorno: non c’è un’ora in cui cominciare a registrare.",
@@ -108,20 +109,88 @@ def title_key(value):
     return " ".join(re.findall(r"[^\W_]+", unicodedata.normalize("NFKC", value).casefold(), re.UNICODE))
 
 
+# The number of one lesson, which changes along a series: "Analisi 2" is a name, "Lezione 2" is not.
+LESSON_WORD = re.compile(r"\b(?:L|Lesson\s*|Lecture\s*|Lezione\s*|Session\s*)\d{1,3}\b", re.I)
+
+
+def name_key(title):
+    """The same for every event of a series, whatever the number of the lesson."""
+    return title_key(LESSON_WORD.sub(" ", title)) or title_key(re.sub(r"\d", " ", title)) or title.strip()
+
+
+def series_name(title):
+    """The title that a series shares, to be shown."""
+    return re.sub(r"\(\s*\)|\[\s*\]|\s+", " ", LESSON_WORD.sub(" ", title)).strip(" -–—:·,|") or title
+
+
+def named_rule(source, title):
+    """What the student said of this name in this calendar: `courseCode` is None when it is not a lesson."""
+    named = [m for m in source.get("mappings", []) if m.get("exact")]
+    name = name_key(title) if named else None
+    return next((m for m in named if name_key(m["match"]) == name), None)
+
+
+def with_rule(mappings, rule):
+    """The rules of a calendar with this one: it takes the place of what was said before of the same name."""
+    name = name_key(rule["match"])
+    return [m for m in mappings if m["match"] != rule["match"] and not (m.get("exact") and name_key(m["match"]) == name)] + [rule]
+
+
 def contains(title, phrase):
     haystack, needle = title_key(title), title_key(phrase)
     return bool(needle) and f" {needle} " in f" {haystack} "
 
 
 def classify(title, source, courses, details):
-    rules = [(m["match"], m["courseCode"]) for m in source.get("mappings", []) if m["courseCode"] in courses]
-    names = [(name, c["code"]) for c in (details or [{"code": c, "name": c} for c in courses]) for name in [c["code"], c["name"], *c.get("aliases", [])]]
+    said = named_rule(source, title)
+    if said and (said["courseCode"] is None or said["courseCode"] in courses):
+        return said["courseCode"], [said["courseCode"]] if said["courseCode"] else []
+    rules = [(m["match"], m["courseCode"]) for m in source.get("mappings", []) if not m.get("exact") and m["courseCode"] in courses]
+    known = details or [{"code": c, "name": c} for c in courses]
+    # The name of a course is only its own, also when it is still the code of one that had it before.
+    real = {title_key(c["name"]) for c in known}
+    names = [(c["name"], c["code"]) for c in known]
+    names += [(other, c["code"]) for c in known for other in [c["code"], *c.get("aliases", [])] if title_key(other) not in real]
     found = [phrase for phrase, _ in rules + names if contains(title, phrase)]
     # "Economia" says nothing of a title that has the whole "Economia aziendale".
     whole = {phrase for phrase in found if not any(contains(longer, phrase) and not contains(phrase, longer) for longer in found)}
     candidates = {code for phrase, code in rules if phrase in whole} or {code for phrase, code in names if phrase in whole}
     ordered = sorted(candidates & courses)
     return (ordered[0] if len(ordered) == 1 else None), ordered
+
+
+def association_state(course, candidates):
+    return "resolved" if course else "ambiguous" if candidates else "pending"
+
+
+def recognize_again(events, source, details, now):
+    """The courses that the next reading would give to the lessons still to come: a new rule does not wait for the network."""
+    mine = [event for event in events if event["sourceID"] == source["sourceID"]]
+    ahead = [event for event in mine if event.get("recordingID") and event["startsAt"] > now]
+    for event in ahead:
+        course, candidates = classify(event["title"], source, {c["code"] for c in details}, details)
+        number = official_number(event["title"], next((c for c in details if c["code"] == course), None))
+        event.update(courseCode=course, lessonNumber=number, associationState=association_state(course, candidates), candidateCourses=candidates)
+    leave_repeated_numbers(mine, {event["id"] for event in mine} - {event["id"] for event in ahead})
+
+
+def leave_out_what_is_no_lesson(events, config, keep):
+    """Only lessons are recorded: what a calendar has besides them stays in sight, and one event can still be recorded (`keep`).
+
+    `all_timed` calendars record every event, except the names that the student said are not lessons.
+    """
+    sources = {source["sourceID"]: source for source in config.get("sources", [])}
+    for event in events:
+        source = sources.get(event["sourceID"])
+        if source is None or event["eligibility"] != "SCHEDULED" or event["id"] in keep:
+            continue
+        said = named_rule(source, event["title"])
+        excluded = said is not None and said["courseCode"] is None
+        # An event of an older `mapped` calendar always has a course: there the rule alone decides.
+        if event["courseCode"] is not None and (event.get("recordingID") or not excluded):
+            continue
+        if excluded or source.get("importMode", "mapped") != "all_timed":
+            event.update(eligibility="CANCELLED", reasonCode="NOT_A_LESSON", reason=NOT_A_LESSON)
 
 
 def all_timed_events(data, source, old, courses, *, course_details=None, report=None, now=None):
@@ -308,7 +377,7 @@ def all_timed_events(data, source, old, courses, *, course_details=None, report=
                         begun.add(identity)
             raw = {"id": identity, "sourceID": source["sourceID"], "courseCode": course, "lessonNumber": number,
                    "title": title or UNTITLED, "startsAt": dtstart, "endsAt": dtend, "timezone": event_zone,
-                   "associationState": "resolved" if course else "ambiguous" if candidates else "pending", "candidateCourses": candidates,
+                   "associationState": association_state(course, candidates), "candidateCourses": candidates,
                    "calendarUID": uid, "originalOccurrence": moment}
             if not prior or prior.get("recordingID"):
                 raw["recordingID"] = (prior or {}).get("recordingID") or hashlib.sha256(json.dumps([source["sourceID"], uid, occurrence], ensure_ascii=False).encode()).hexdigest()[:32]

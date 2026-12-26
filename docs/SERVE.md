@@ -104,10 +104,14 @@ chosen: the language is saved alone.
 another course.
 It merges: top-level fields of `course` replace the saved ones,
 objects such as `style` and `folders` are merged key by key, and new
-`persistent_instructions` are added to the saved ones. A client that sends back
-the whole record it read therefore also writes every field it did not change:
-without `expectedRevision` it silently undoes a change made since. Send
-`expectedRevision`, or only the changed fields. A course revision covers that
+`persistent_instructions` are added to the saved ones. A new `name` also adds the
+old one to `aliases` (unless a course has it as name, code or alias already), so that
+the events of the calendar, which keep the old title, stay of the course. A name is
+only of the course that has it: at every read and save it leaves the `aliases` of the
+others, and in the title of an event it wins over the code of another. A client
+that sends back the whole record it read therefore also writes every field it did
+not change: without `expectedRevision` it silently undoes a change made since.
+Send `expectedRevision`, or only the changed fields. A course revision covers that
 course only, so an edit to another course or to the model choices does not
 refuse the save.
 
@@ -177,6 +181,8 @@ A command prints the same record as one line of JSON on stderr,
 | `SAVING_ELSEWHERE` | Another window is saving | Try again |
 | `FILE_DAMAGED` | A file of MyNotes cannot be read | Try again |
 | `JOB_INTERRUPTED` | The job was killed, or the computer restarted | Try again |
+| `FEEDBACK_INVALID` | `feedback.*`: the report is not one that can be sent; nothing left | Copy it |
+| `FEEDBACK_PRIVATE` | `feedback.send`: the technical data name the student, a folder or a course; nothing left | Send it without them |
 | `UNEXPECTED` | An error nobody foresaw: `message` is general, `detail` says the rest to the log | Try again |
 | `REFUSED` | Anything else | `message` says it all |
 
@@ -225,6 +231,9 @@ Reviewed per method: no fast or slow method installs a signal handler, calls
 an agent to generate, starts transcription, renders with LibreOffice, or
 downloads. `signal.signal` calls in providers, ASR and model discovery
 already skip non-main threads, and those paths are job methods anyway.
+The one exception for the network is `feedback.send` and `feedback.retry`, in the slow lane: one small
+request of at most 15 s for each report. A job needs the workspace and writes its parameters in a
+record, and a report must leave when the workspace is what does not work.
 `capture.start`, `.stop`, `.test` and `.recover` always pass
 `--wait-seconds 0`: they return `PENDING` with a `requestID` at once, and the
 server sends `capture.requestCompleted {requestId, response, expired}` when the
@@ -674,6 +683,45 @@ show; `startsAt` is an instant, a day (`2026-10-12`) or `null`; `title` can be e
 | `INVALID_EVENT` | The calendar has data for it that cannot be read. |
 | `UNKNOWN_COURSE` | Its course is no longer in MyNotes. |
 
+### Which events are lessons
+
+A calendar can have the student's own events besides the lessons, and the recorder opens the microphone.
+`importMode` says what is recorded of it:
+
+| `importMode` | What is recorded |
+| --- | --- |
+| `courses`, for a new calendar unless it says otherwise | The events that have a course. The others are in `events` too, with `eligibility: "CANCELLED"` and `reasonCode: "NOT_A_LESSON"` |
+| `all_timed` | Every event with a time, except the names that the student said are not lessons |
+| `mapped`, also when `mappings` come without an `importMode` | The older way: only the titles of `mappings`, each with its `firstLesson`; the other events are not read |
+
+An event has a course when its title has the name, the code or an alias of one, by a `rule` of
+`capture.assign`, or because the student gave it one. `capture.editLesson` with `recordingEnabled: true` has
+one event recorded all the same; in `capture.dashboard` the `recordingEnabled` of a `NOT_A_LESSON` event is
+`false` until then.
+
+Each source of `capture.dashboard` has `titles`, worked out from the events at every read: what the calendar
+still has to come, by name, the most frequent first.
+
+```json
+{"title": "Diritto Internazionale", "courseCode": "DIR", "count": 48, "records": 47,
+ "next": "2027-01-12T09:30:00Z", "eventIDs": ["..."]}
+```
+
+`courseCode` can be `null`. `records` is how many of the `count` events are recorded: fewer when some are left
+out, or are at the time of another lesson. `next` is the first that is recorded, or the first when none is. The
+number of a lesson is not part of a name: "Statistics, Lesson 3" and "Statistics, Lesson 4" are one, "Physics 1"
+and "Physics 2" are two. What the calendar cancelled, or no longer has, is not there.
+
+- `capture.setImportMode` takes effect at once, without a download, and keeps what is known of the calendar.
+  It answers `{status: "UPDATED", sourceID, importMode, refresh}`; `refresh: true`, only to or from `mapped`,
+  means that the calendar has to be read again: `capture.sync` does it, or the next refresh by itself. A
+  recording under way goes on to its end.
+- `capture.excludeTitle {source, title}`: what has this name is not a lesson, now and at every refresh, also with
+  the words of a course in it. It answers `{status: "EXCLUDED", sourceID, title}`. `capture.assign` with a
+  `rule` for the same name undoes it. A lesson already begun keeps its course.
+- `modeChosen` of a source is `true` after `capture.setImportMode`. While it is `false`, nobody was asked whether the
+  events without a course of an `all_timed` calendar are lessons: ask, and send the answer, `courses` or `all_timed`.
+
 ## Connecting a course folder again
 
 `course.link` finds the course Word in the folder that was chosen when it is no
@@ -814,9 +862,10 @@ The list is inside the object that the command reads from its file, hence the
 name twice. One call takes recordings and calendar events (`recordingID`) or
 texts (`transcriptID`), not both, and saves all the rows or none. Without
 `lessonNumber` the engine reads the number in the title; `null` leaves it for
-later. `rule` gives the course to every later event of the same calendar whose
-title contains those words, before any other way of recognizing it: only for a
-calendar with `importMode: "all_timed"`.
+later. `rule` gives the course to every event still to come of the same calendar whose
+title contains those words, before any other way of recognizing it, at once and at every
+refresh: not for a calendar with `importMode: "mapped"`. With `exact: true` it takes only the
+events with that name (see Which events are lessons), and comes before the rules on words.
 
 `status: "ASSIGNED"` means that the next `library.list` shows the course and the
 number that were asked for, on the recording and on its lesson. Audio given to a
@@ -1042,6 +1091,16 @@ in the assistant panel, as `2030-03-01T08:09:10Z`, or `null` when MyNotes has no
 record of one. It does not change `status`: `agy` stays `unverified`, and the app
 can say when it last worked instead of only "not verified".
 
+The same three carry `install_url` and `install_command`: the official page of the
+agent's command-line program and the line that installs it on this system (PowerShell
+on Windows, a terminal elsewhere), from the one table `providers.PROVIDER_INSTALL`.
+When the program is there, `update_command` is the line that updates it, which is not
+always the one that installs it; without it, show the page.
+The app shows the line to copy and never runs it; while `status` is `missing` or
+`incompatible` it asks again every few seconds. The check costs nothing. On Windows
+each check reads the user's and the computer's `PATH` from the registry again, so a
+program installed after MyNotes started is found.
+
 `message` says what to do in plain words. `reason: "terminal_required"` means
 the agent signs in only from a terminal window (`agy`), so it was not started:
 show the message, which has the command to type. What the agent prints, such as
@@ -1113,10 +1172,27 @@ files without asking. `answersOnly` is `true` when the agent cannot run even
 
 | Agent | `restrictedToMyNotes` | Limit | Not limited |
 | --- | --- | --- | --- |
-| Claude Code | `true` | Only `Bash(mynotes:*)`, `Read`, `Glob` and `Grep`; anything that would ask is denied (`dontAsk`). The user's own Claude Code settings (allowed commands, hooks, plugins, MCP servers) are not loaded: `--setting-sources=`, `--strict-mcp-config` | Harmless read-only shell commands, and rules an organization manages on this computer. `Read` can open any file the user can read |
-| Codex | `false` | The operating system's sandbox: writes only in the workspace and the temporary folder, no network. No escalation, whatever the user's `config.toml` says | Any command inside the workspace, `rm` included. The user's own MCP servers and settings are never loaded; web search and the apps connected to ChatGPT are off |
-| Antigravity | `true`, with `answersOnly: true` | It reads files and answers. For this session the CLI denies every command, file edits, web pages and MCP servers (`--settings`, a deny rule wins over every other rule), and the panel's own agent (`mynotes-panel`) has no web search | It can read any file the CLI lets it read. The CLI cannot allow `mynotes` alone (its strict mode refused it too), and with commands open it ran `rm` and `cp` in real use, so it runs none: it tells the student where to act in MyNotes |
+| Claude Code | `true` | Only `Bash(mynotes:*)`, `Read`, `Glob` and `Grep`; anything that would ask is denied (`dontAsk`), and so are `grep`, `rg` and reading calendar links, keys and sign-ins (below). The user's own Claude Code settings (allowed commands, hooks, plugins, MCP servers) are not loaded: `--setting-sources=`, `--strict-mcp-config` | Harmless read-only shell commands, and rules an organization manages on this computer. `Read` can open any other file the user can read |
+| Codex | `false` | The operating system's sandbox: writes only in the workspace and the temporary folder, no network. No escalation, whatever the user's `config.toml` says | Any command inside the workspace, `rm` included, and reading any file the user can read, calendar links included. The user's own MCP servers and settings are never loaded; web search and the apps connected to ChatGPT are off |
+| Antigravity | `true`, with `answersOnly: true` | It reads files and answers. For this session the CLI denies every command, file edits, web pages, MCP servers and reading calendar links, keys and sign-ins (`--settings`, a deny rule wins over every other rule), and the panel's own agent (`mynotes-panel`) has no web search | It can read any other file the CLI lets it read; its own `~/.gemini` stays open to it, except the files with sign-ins and keys (`AGY_SIGN_INS`). The CLI cannot allow `mynotes` alone (its strict mode refused it too), and with commands open it ran `rm` and `cp` in real use, so it runs none: it tells the student where to act in MyNotes |
 
+- **Calendar links.** The private link of a calendar reads all of it. In a
+  workspace it is in `config/capture.json`, in its copies (`state/last-good`,
+  `state/capture/history`, `state/recording-library/migrations`) and in what the
+  app hands to a command (`state/desktop-requests`, `state/desktop-jobs`).
+  Claude Code and Antigravity are denied these files, and in the panel
+  `mynotes capture source`, the one command that prints a link, refuses. Codex
+  has no such limit: `codex exec --sandbox` cannot close a file to reading. Its
+  beta permission profiles can (`default_permissions`, a `deny` rule), but they
+  replace `--sandbox`, need a recent Codex and, on Windows, its `elevated`
+  sandbox; MyNotes does not use them until a real reply has been checked on each
+  system. The rules of Antigravity have not been tried in a real reply either,
+  nor whether its `grep_search` obeys them.
+- **Screens.** Every agent is given the table of the app's screens
+  (`resources/assistant-map.json`) and told there are no others. A reply offers
+  one as `[name](mynotes:/settings/calendars)`; the app makes a button of an
+  address in the table, and leaves any other as text. A new screen is one row of
+  the table.
 - Codex always gets a model by name: the one chosen in MyNotes, else `model` in the
   user's `config.toml` (the only thing read from it), else the one MyNotes proposes.
 - The first prompt asks every agent to use only `mynotes` commands and never to
@@ -1145,6 +1221,30 @@ Conversation (from `assistant.get`): `id`, `provider`, `model`, `effort`,
 number from 1 to 999, a lesson id such as `STAT-L03`, and a page label of at
 most 80 characters. `message` is 1 to 20 000 characters.
 
+## Reports to the maintainer
+
+A student sends a problem or an idea with "Segnala". The app writes the report as one JSON text and
+shows it; the engine sends those bytes or none. No method here sends anything unless the student has
+just pressed a button, and none needs a workspace.
+
+- What a report may contain is closed: `src/mynotes/resources/feedback-schema.json`, the same file as
+  `feedback/lib/schema.json` of the service. Any other field is refused on both sides.
+- `feedback.technical {app, language, screen, errors?}` collects the technical data: versions, system,
+  state and code of the checks, assistant and models, recorder, codes of what failed in the last 14 days,
+  and the errors that the window already cleaned. An error row with anything else is left out. It answers
+  `{status: "READY", technical}`, or `REFUSED` with `technical: null` when the home folder or a personal path is
+  in them, or a user name or a course in the message of an error, their only free text. It sends nothing.
+- `feedback.send {report}` checks the text again, keeps it, sends it and deletes the copy: `{status: "SENT",
+  id}`. When it cannot leave: `{status: "SAVED", id, reason}`, with `reason` `OFFLINE` or `SERVICE` (something
+  answered, but not the service). Redirects are not followed.
+- `feedback.pending` lists what waits, in `MYNOTES_HOME/feedback`: `{items: [{id, createdAt, kind, text,
+  report}]}`. `feedback.retry` sends it, the oldest first: `{status: "SENT" | "SAVED", sent: [id], reason?}`. It
+  stops when nothing can leave (no connection, HTTP 429 or 5xx); a report that is refused stays, and the ones after
+  it leave. `feedback.discard {id}` deletes one: `{status: "DISCARDED"}`.
+
+The address of the service is `ENDPOINT` in `src/mynotes/feedback.py` and nowhere else.
+`MYNOTES_FEEDBACK_URL` replaces it in the tests: https, or http on this computer.
+
 ## Methods
 | Method | Lane | Params | Result | Notifications | Errors |
 | --- | --- | --- | --- | --- | --- |
@@ -1162,6 +1262,7 @@ most 80 characters. `message` is 1 to 20 000 characters.
 | `capture.disable` | job | — | `{jobId, job}`; then `job.finished.result` = `{exitCode, data}` of `mynotes capture disable` | `job.started`, `job.progress`, `job.output`, `job.finished` | -32602; the command's error in `job.finished.error` (-32001) |
 | `capture.editLesson` | slow | `event`: string<br>`patch`: json | `{exitCode, data}` of `mynotes capture edit-lesson` | — | -32602, -32001 |
 | `capture.enable` | job | — | `{jobId, job}`; then `job.finished.result` = `{exitCode, data}` of `mynotes capture enable` | `job.started`, `job.progress`, `job.output`, `job.finished` | -32602; the command's error in `job.finished.error` (-32001) |
+| `capture.excludeTitle` | slow | `source`: string<br>`title`: string | `{exitCode, data}` of `mynotes capture exclude-title` | — | -32602, -32001 |
 | `capture.import` | slow | `events`: json | `{exitCode, data}` of `mynotes capture import` | — | -32602, -32001 |
 | `capture.pause` | slow | — | `{exitCode, data}` of `mynotes capture pause` | — | -32602, -32001 |
 | `capture.pending` | fast | — | `{exitCode, data}` of `mynotes capture pending` | — | -32602, -32001 |
@@ -1169,7 +1270,7 @@ most 80 characters. `message` is 1 to 20 000 characters.
 | `capture.resetLesson` | slow | `event`: string | `{exitCode, data}` of `mynotes capture reset-lesson` | — | -32602, -32001 |
 | `capture.resume` | slow | — | `{exitCode, data}` of `mynotes capture resume` | — | -32602, -32001 |
 | `capture.schedule` | fast | — | `{exitCode, data}` of `mynotes capture schedule` | — | -32602, -32001 |
-| `capture.setImportMode` | slow | `source`: string<br>`mode`: string (mapped \| all_timed) | `{exitCode, data}` of `mynotes capture set-import-mode` | — | -32602, -32001 |
+| `capture.setImportMode` | slow | `source`: string<br>`mode`: string (mapped \| courses \| all_timed) | `{exitCode, data}` of `mynotes capture set-import-mode` | — | -32602, -32001 |
 | `capture.source` | fast | `source`: string | `{exitCode, data}` of `mynotes capture source` | — | -32602, -32001 |
 | `capture.start` | slow | `course`?: string<br>`lesson`?: integer<br>`unassigned`?: boolean<br>`title`?: string<br>`language`?: string<br>`durationMinutes`: integer | `{exitCode, data}` of `mynotes capture start --wait-seconds 0` | `capture.requestCompleted` | -32602, -32001 |
 | `capture.status` | fast | — | `{exitCode, data}` of `mynotes capture status` | — | -32602, -32001 |
@@ -1178,7 +1279,7 @@ most 80 characters. `message` is 1 to 20 000 characters.
 | `capture.sync` | job | `ifDue`?: boolean<br>`source`?: string | `{jobId, job}`; then `job.finished.result` = `{exitCode, data}` of `mynotes capture sync` | `job.started`, `job.progress`, `job.output`, `job.finished` | -32602; the command's error in `job.finished.error` (-32001) |
 | `capture.test` | slow | — | `{exitCode, data}` of `mynotes capture test --wait-seconds 0` | `capture.requestCompleted` | -32602, -32001 |
 | `capture.unsubscribe` | slow | `source`: string | `{exitCode, data}` of `mynotes capture unsubscribe` | — | -32602, -32001 |
-| `config.get` | fast | — | `{exitCode, data}` of `mynotes config show`: the settings plus `courseRevisions: {<code>: revision}` and `courseWordExists: {<code>: boolean}` (the linked Word, only a name until the first notes) and `courseWordOpen: {<code>: boolean}` (see Connecting a course folder again) | — | -32602, -32001 |
+| `config.get` | fast | — | `{exitCode, data}` of `mynotes config show`: the settings plus `courseRevisions: {<code>: revision}`, `courseFolderExists: {<code>: boolean}` (the materials folder) and `courseWordExists: {<code>: boolean}` (the linked Word, only a name until the first notes) and `courseWordOpen: {<code>: boolean}` (see Connecting a course folder again) | — | -32602, -32001 |
 | `config.restore` | slow | — | `{exitCode, data}` of `mynotes config restore`: `{status, saved_at, courses, damaged_file, message}` (see What the student reads) | — | -32602, -32001 |
 | `course.add` | slow | `name`: string<br>`notesLanguage`?: string<br>`lessonLanguage`?: string<br>`materials`?: string<br>`recordings`?: string<br>`contextAnswer`?: string<br>`settings`?: json<br>`deferContext`?: boolean | `{exitCode, data}` of `mynotes course add` | — | -32602, -32001 |
 | `course.deferContext` | slow | `code`: string | `{exitCode, data}` of `mynotes course defer-context` | — | -32602, -32001 |
@@ -1187,6 +1288,11 @@ most 80 characters. `message` is 1 to 20 000 characters.
 | `course.restoreWord` | job | `code`: string | `{jobId, job}`; then `job.finished.result` = `{exitCode, data}` of `mynotes course restore-word` | `job.started`, `job.progress`, `job.output`, `job.finished` | -32602; the command's error in `job.finished.error` (-32001) |
 | `course.pending` | fast | — | `{exitCode, data}` of `mynotes course pending` | — | -32602, -32001 |
 | `doctor.get` | slow | `provider`?: string (codex \| agy \| claude)<br>`refresh`?: boolean | `{exitCode, data}` of `mynotes doctor`, plus `cached` | — | -32602, -32001 |
+| `feedback.discard` | slow | `id`: string | `{exitCode, data}`: `{status}` (see Reports to the maintainer) | — | -32602, -32001 |
+| `feedback.pending` | fast | — | `{exitCode, data}`: `{items}` | — | -32602 |
+| `feedback.retry` | slow | — | `{exitCode, data}`: `{status, sent, reason?}` | — | -32602 |
+| `feedback.send` | slow | `report`: string | `{exitCode, data}`: `{status, id, reason?}` | — | -32602, -32001 |
+| `feedback.technical` | slow | `app`: string<br>`language`: string (it \| en)<br>`screen`: string<br>`errors`?: json | `{exitCode, data}`: `{status, technical}` | — | -32602, -32001 |
 | `job.cancel` | server | `jobId`: string<br>`force`?: boolean | Job (`cancelRequested: true`) | `job.finished` (`CANCELLED`) | -32602, -32004 |
 | `job.get` | server | `jobId`: string | Job | — | -32602, -32004 |
 | `job.list` | server | `limit`?: integer (1-500) | `{jobs: [Job]}`, the running ones first, then the newest | — | -32602 |

@@ -14,6 +14,7 @@
  */
 import { RpcCode, RpcError } from "../errors";
 import type { Json } from "./fixtures";
+import { addRule, settleCalendars, ruleTakes } from "./mockCalendar";
 import type { MockJobs, QuickOutcome } from "./mockJobs";
 
 type JsonObject = { [key: string]: Json };
@@ -211,7 +212,7 @@ export function onboardingMockHandlers(ctx: OnboardingMockContext): Record<strin
   const connectCalendar = (raw: unknown): QuickOutcome => {
     const file = params(params(raw).source);
     // As prepare_source in capture.py.
-    if (file.importMode !== "all_timed" && !matchesCourses(file)) return { exitCode: 2, data: { status: "FAILED", code: "INVALID_SOURCE", message: "Controlla nome, fuso, periodo e associazioni del calendario.", retryable: false, suggestedAction: "correct_fields" } };
+    if (file.importMode === "mapped" && !matchesCourses(file)) return { exitCode: 2, data: { status: "FAILED", code: "INVALID_SOURCE", message: "Controlla nome, fuso, periodo e associazioni del calendario.", retryable: false, suggestedAction: "correct_fields" } };
     const result = jobs.result("capture.connect", { status: "CONNECTED", sourceID: "timetable" });
     const board = dashboard();
     if (!isObject(result.data) || result.data.status !== "CONNECTED" || !board) return result;
@@ -221,7 +222,8 @@ export function onboardingMockHandlers(ctx: OnboardingMockContext): Record<strin
     const code = course && typeof course.code === "string" ? course.code : null;
     const title = course && typeof course.name === "string" ? course.name : "Lesson";
     const timezone = text(file.timezone) ?? "Europe/Rome";
-    const first = Date.UTC(2026, 11, 1, 8, 0);
+    // Always still to come: from next week on.
+    const first = Math.floor(now().getTime() / 86_400_000 + 5) * 86_400_000 + 8 * 3_600_000;
     const events: JsonObject[] = [];
     for (let index = 0; index < 34; index += 1) {
       const startsAt = new Date(first + Math.floor(index / 2) * 7 * 86_400_000 + (index % 2) * 2 * 86_400_000);
@@ -229,6 +231,7 @@ export function onboardingMockHandlers(ctx: OnboardingMockContext): Record<strin
       const orphan = index >= 31;
       events.push({
         id: `${sourceID}:${index}`,
+        recordingID: `${sourceID}-${index}`,
         sourceID,
         courseCode: orphan ? null : code,
         lessonNumber: orphan ? null : index + 1,
@@ -236,10 +239,10 @@ export function onboardingMockHandlers(ctx: OnboardingMockContext): Record<strin
         startsAt: iso(startsAt),
         endsAt: iso(endsAt),
         timezone,
-        eligibility: index === 9 || index === 20 ? "CONFLICT" : orphan ? "NEEDS_REVIEW" : "SCHEDULED",
+        eligibility: index === 9 || index === 20 ? "CONFLICT" : "SCHEDULED",
         reason: "",
         localChanges: false,
-        recordingEnabled: !orphan,
+        recordingEnabled: true,
         sourceEligibility: "SCHEDULED",
         special: false,
       });
@@ -249,8 +252,9 @@ export function onboardingMockHandlers(ctx: OnboardingMockContext): Record<strin
     board.events = [...existing, ...events];
     board.sources = [
       ...sources,
-      { sourceID, label: text(file.label) ?? "Timetable", host: "calendar", timezone, mappings: [], importMode: "all_timed", summary: result.data.summary ?? null },
+      { sourceID, label: text(file.label) ?? "Timetable", host: "calendar", timezone, mappings: [], importMode: text(file.importMode) ?? "courses", summary: result.data.summary ?? null },
     ];
+    settleCalendars(board);
     board.configured = true;
     emitDashboard();
     return result;
@@ -354,10 +358,14 @@ export function onboardingMockHandlers(ctx: OnboardingMockContext): Record<strin
       if (typeof expectedRevision === "string" && expectedRevision !== revisionOf(row)) {
         throw new RpcError("course.edit", RpcCode.CliError, "Questo corso è cambiato nel frattempo: rileggilo prima di salvare.", { exitCode: 2, code: "COURSE_CONFLICT" });
       }
+      const oldName = text(row.name);
       for (const [key, value] of Object.entries(course)) {
         const before = row[key];
         row[key] = isObject(before) && isObject(value) ? { ...before, ...value } : value;
       }
+      // Like configuration.keep_old_name, simplified: the calendar's events still carry the old name.
+      const aliases = Array.isArray(row.aliases) ? row.aliases : [];
+      if (oldName && row.name !== oldName && !aliases.includes(oldName)) row.aliases = [...aliases, oldName];
       emit("config.changed", current);
       const answer: Json =
         typeof expectedRevision === "string"
@@ -427,10 +435,28 @@ export function onboardingMockHandlers(ctx: OnboardingMockContext): Record<strin
       const board = dashboard();
       const source = board && Array.isArray(board.sources) ? board.sources.filter(isObject).find((item) => item.sourceID === id) : undefined;
       if (!source) throw new RpcError("capture.setImportMode", RpcCode.CliError, "Questo calendario non è più collegato: aggiorna la pagina.");
-      if (mode !== "all_timed" && !matchesCourses(source)) throw new RpcError("capture.setImportMode", RpcCode.CliError, "Provide title-to-course mappings");
-      source.importMode = text(mode);
+      if (mode === "mapped" && !matchesCourses(source)) throw new RpcError("capture.setImportMode", RpcCode.CliError, "Provide title-to-course mappings");
+      const refresh = (source.importMode === "mapped") !== (mode === "mapped");
+      Object.assign(source, { importMode: text(mode), modeChosen: true });
+      if (board) settleCalendars(board);
       emitDashboard();
-      return ok({ status: "SUBSCRIBED", sourceID: text(id) });
+      return ok({ status: "UPDATED", sourceID: text(id), importMode: text(mode), refresh });
+    },
+
+    "capture.excludeTitle": (raw) => {
+      const { source: id, title } = params(raw);
+      const board = dashboard();
+      const source = board && Array.isArray(board.sources) ? board.sources.filter(isObject).find((item) => item.sourceID === id) : undefined;
+      if (!board || !source) throw new RpcError("capture.excludeTitle", RpcCode.CliError, "Questo calendario non è più collegato: aggiorna la pagina.");
+      if (source.importMode === "mapped") throw new RpcError("capture.excludeTitle", RpcCode.CliError, "Rules require a complete calendar source");
+      const rule = { match: text(title) ?? "", courseCode: null, exact: true };
+      addRule(source, rule);
+      for (const event of Array.isArray(board.events) ? board.events.filter(isObject) : []) {
+        if (event.sourceID === id && ruleTakes(rule, text(event.title) ?? "")) Object.assign(event, { courseCode: null, lessonNumber: null });
+      }
+      settleCalendars(board);
+      emitDashboard();
+      return ok({ status: "EXCLUDED", sourceID: text(id), title: rule.match });
     },
 
     "capture.unsubscribe": (raw) => {

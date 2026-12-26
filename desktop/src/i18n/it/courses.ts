@@ -4,7 +4,14 @@ import { plural } from "../plural";
 export const courses: Messages["courses"] = {
   title: "Corsi",
   addCourse: "Aggiungi corso",
-  tabs: { lessons: "Lezioni", notes: "Appunti", style: "Stile", profile: "Profilo", files: "File" },
+  tabs: { lessons: "Lezioni", notes: "Appunti", general: "Generale", style: "Stile", profile: "Profilo", files: "File" },
+  /** The ⋯ next to the name of a course. */
+  menu: {
+    label: (course: string) => `Altro per ${course}`,
+    settings: "Impostazioni del corso",
+    word: "Apri il Word",
+    folder: "Apri la cartella",
+  },
   notesUpdated: (relative: string, lesson: string) => `Appunti aggiornati ${relative} · ${lesson}`,
   nextLesson: (when: string) => `Prossima lezione ${when}`,
   openInWord: "Apri in Word",
@@ -26,6 +33,21 @@ export const courses: Messages["courses"] = {
     sections: (course: string) => `Sezioni di ${course}`,
     notFound: "Questo corso non è ancora configurato.",
     backToCourses: "Tutti i corsi",
+    settings: "Impostazioni del corso",
+    settingsSections: (course: string) => `Impostazioni di ${course}`,
+    backToCourse: "Torna al corso",
+  },
+  general: {
+    name: "Nome del corso",
+    nameError: "Aggiungi il nome del corso.",
+    nameHint: (code: string) => `Se cambi il nome, la sigla (${code}), le cartelle e il Word restano gli stessi. Il calendario continua a riconoscere anche il nome di prima.`,
+    aliases: "Parole che lo riconoscono nel calendario",
+    aliasesHint: (code: string) => `Un evento è di questo corso se nel titolo ha il nome, la sigla (${code}) o una di queste parole. Premi Invio dopo ognuna.`,
+    aliasesPlaceholder: "Aggiungi come lo chiama il calendario",
+    save: "Salva",
+    saved: "Corso salvato.",
+    saveError: "Il corso non è stato salvato. Riprova.",
+    calendarError: "Il corso è salvato, ma il calendario non si è aggiornato. Aggiornalo da Impostazioni → Calendari.",
   },
   lessons: {
     caption: (course: string) => `Lezioni di ${course}`,
@@ -187,8 +209,6 @@ export const courses: Messages["courses"] = {
   },
   profile: {
     intro: "Cosa sa MyNotes di questo corso. Vale dai prossimi appunti.",
-    name: "Nome del corso",
-    nameError: "Aggiungi il nome del corso.",
     lectureLanguage: "Lingua delle lezioni",
     notesLanguage: "Lingua degli appunti",
     languages: { en: "Inglese", it: "Italiano" },

@@ -7,7 +7,6 @@ import { useActions } from "../../state";
 import { useWhy } from "../useWhy";
 import { useOpenFile } from "../lesson/useOpenFile";
 import { courseLessons, fileName, handoutOf, historyEntries, notebookOf, notesSummary, wordRefusal, type HistoryEntry } from "./model";
-import { PublicationMode } from "./PublicationMode";
 import { RestoreWordButton } from "./RestoreWord";
 import { UndoUpdate } from "./UndoUpdate";
 import type { useCoursesInput } from "./useCourses";
@@ -117,7 +116,6 @@ export function NotesTab({ code, name, record, courses }: NotesTabProps) {
             {n.waiting(waiting)}
           </Banner>
         )}
-        <PublicationMode code={code} />
         <div className={styles.cardActions}>
           <RestoreWordButton code={code} show={word.restorable} variant="primary" />
           <Button variant={word.restorable ? "ghost" : "primary"} icon={FileText} disabled={!word.path} onClick={() => openWord(word)}>

@@ -29,6 +29,8 @@ export const refusalsInEnglish: Readonly<Record<string, Words>> = {
   SAVING_ELSEWHERE: "Another MyNotes window is saving: try again in a few seconds.",
   JOB_INTERRUPTED: "The work stopped before the end. What was already saved is intact: try again.",
   ANSWER_TOO_LARGE: "There is too much to show at once. Nothing was lost.",
+  FEEDBACK_INVALID: "MyNotes can't prepare this report, so nothing was sent. Your words are still here: copy them, then try again.",
+  FEEDBACK_PRIVATE: "The technical data have your name, one of your folders or one of your courses in them, so nothing was sent. Turn off “Attach technical data” and send only your words.",
   UNEXPECTED: "MyNotes stopped because of an unexpected error. What was already saved is intact: try again. If it happens again, close and reopen MyNotes.",
 
   // Courses, lessons and the course Word.

@@ -75,7 +75,7 @@ test("settings: sections, a fix button, and a copied report without home folders
   await page.goto("/?lang=en&scenario=workspace&simulate=0#/settings/assistant");
   await expect(page.getByRole("heading", { level: 2, name: "AI assistant" })).toBeVisible();
   await page.getByRole("link", { name: "Check setup" }).click();
-  await expect(page.getByText("Word rendering isn't verified.")).toBeVisible();
+  await expect(page.getByText("MyNotes hasn't tried to make a Word file on this computer yet.")).toBeVisible();
   await page.getByRole("button", { name: "Copy report" }).click();
   await expect(page.getByRole("status").getByText("Report copied. Paste it where you ask for help.")).toBeVisible();
   const report = await page.evaluate(() => navigator.clipboard.readText());

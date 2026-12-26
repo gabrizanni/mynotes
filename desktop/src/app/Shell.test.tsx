@@ -42,6 +42,17 @@ describe("Shell", () => {
     expect(main.scrollTop).toBe(640);
   });
 
+  it("has a ⋯ beside every course of the sidebar, with its settings", async () => {
+    const { app, user } = await open("#/today");
+    const sidebar = screen.getByRole("navigation", { name: "Sections" });
+    await user.click(within(sidebar).getByRole("button", { name: "More for Statistics" }));
+    const menu = screen.getByRole("menu", { name: "More for Statistics" });
+    // Drawn over the window: the sidebar scrolls, and would cut it.
+    expect(sidebar.contains(menu)).toBe(false);
+    await user.click(within(menu).getByRole("menuitem", { name: "Course settings" }));
+    expect(app.store.getState().ui.route).toEqual({ name: "course", code: "STAT", tab: "general" });
+  });
+
   it("does not promise the next lesson while recording is paused", async () => {
     await open("#/calendar", "paused");
     expect(screen.getByText("Recording paused")).toBeTruthy();

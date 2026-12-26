@@ -37,6 +37,10 @@ LABEL = "com.gabrizanni.mynotes-capture"
 RECORDER_BUSY = ("The recorder on this Mac is recording, saving audio or being updated. Nothing was changed. "
                  "Retry when it has finished; to end a recording now, use «Ferma e salva» in the menu of the microphone, at the top of the screen")
 MAX_FEED_BYTES = 10 * 1024 * 1024
+# How a calendar is read. `courses` and `all_timed` take every event with a time, and differ in what is recorded of it:
+# the lessons of the courses, or everything. `mapped` takes only the titles of its rules, each with its first number.
+COMPLETE_MODES = ("courses", "all_timed")
+IMPORT_MODES = ("mapped", *COMPLETE_MODES)
 
 
 class CaptureError(ValueError):
@@ -157,6 +161,7 @@ class CaptureStore:
     def effective(self, events: list[dict], changes: dict, config: dict) -> list[dict]:
         """Calendar events with their lesson's course and number, then the local changes: what recorder and pages show."""
         from .capture_associations import project_events
+        from .capture_calendar import leave_out_what_is_no_lesson
         from .capture_dashboard import apply_local_changes
         from .lesson_registry import project_events as lesson_events
         config["courseCodes"] = sorted(c["code"] for c in self.workspace.configuration_store().load()["courses"])
@@ -168,10 +173,19 @@ class CaptureStore:
                 event["lessonNumber"] = None
         numbers = {event["id"]: lesson_number(event) for event in self.schedule().get("events") or [] if event["eligibility"] != "CANCELLED"}
         # 0.5.0 left one number to two lessons, in conflict: it is of the one that has the audio.
-        recorded = {session["event"]["id"] for session in read_json(self.runtime_path, {}).get("sessions") or [] if session.get("outputPath")}
+        recorded = self.recorded()
         with_audio = {numbers.get(identity) for identity in recorded}
         numbers = {identity: number for identity, number in numbers.items() if identity in recorded or number not in with_audio}
+        now = iso(datetime.now(UTC))
+        by_choice = {identity for identity, change in changes.get("events", {}).items() if change.get("recordingEnabled") is True}
+        # What was recorded stays as it was: it may still be given a course.
+        over = {event["id"] for event in projected if event["id"] in recorded and event["endsAt"] <= now}
+        leave_out_what_is_no_lesson(projected, config, by_choice | over)
         return apply_local_changes(projected, changes, config, numbers)
+
+    def recorded(self) -> set[str]:
+        """The events that have an audio of their own."""
+        return {session["event"]["id"] for session in read_json(self.runtime_path, {}).get("sessions") or [] if session.get("outputPath")}
 
     def save_schedule(self, events: list[dict], config: dict, *, overrides: dict | None = None) -> None:
         from .capture_dashboard import local_changes
@@ -462,10 +476,11 @@ def prepare_source(store: CaptureStore, source: dict) -> dict:
     start, end = timestamp(source["periodStart"], timezone), timestamp(source["periodEnd"], timezone)
     if not start < end or end - start > timedelta(days=550):
         raise CaptureError("Scegli un periodo di lezioni di 18 mesi al massimo, con la fine dopo l’inizio.")
-    mode = source.get("importMode", "mapped")
-    if mode not in {"mapped", "all_timed"}:
+    # Without a word on it: the older way for a calendar that comes with its rules, otherwise the lessons of the courses.
+    mode = source.get("importMode") or ("mapped" if source.get("mappings") else "courses")
+    if mode not in IMPORT_MODES:
         raise CaptureError("Unknown calendar import mode")
-    if mode == "all_timed":
+    if mode in COMPLETE_MODES:
         try:
             require_calendar_recordings(store)
         except CaptureError as error:
@@ -475,7 +490,8 @@ def prepare_source(store: CaptureStore, source: dict) -> dict:
     if not isinstance(mappings, list) or (mode == "mapped" and not mappings):
         raise CaptureError("Provide title-to-course mappings")
     for mapping in mappings:
-        if not isinstance(mapping, dict) or not isinstance(mapping.get("match"), str) or not mapping["match"] or mapping.get("courseCode") not in courses:
+        no_lesson = isinstance(mapping, dict) and mapping.get("exact") is True and mapping.get("courseCode", "") is None
+        if not isinstance(mapping, dict) or not isinstance(mapping.get("match"), str) or not mapping["match"] or not no_lesson and mapping.get("courseCode") not in courses:
             raise CaptureError("Every mapping needs a title match and a configured courseCode")
         if (mode == "mapped" or "firstLesson" in mapping) and (type(mapping.get("firstLesson")) is not int or not 1 <= mapping["firstLesson"] <= 999):
             raise CaptureError("Every mapping needs an explicit firstLesson number")
@@ -533,6 +549,30 @@ def subscribe(store: CaptureStore, source: dict) -> dict:
         return {"status": "SUBSCRIBED", "sourceID": source_id}
 
 
+def set_import_mode(store: CaptureStore, source_id: str, mode: str) -> dict:
+    """What is recorded of a calendar changes at once, also without a network: a complete one is read the same way.
+
+    `refresh` is true when it has to be read again, to or from the older `mapped`: the next refresh does it by itself.
+    """
+    if mode not in IMPORT_MODES:
+        raise CaptureError("Unknown calendar import mode")
+    with store.lock():
+        config = store.config()
+        source = next((s for s in config["sources"] if s["sourceID"] == source_id), None)
+        if source is None:
+            raise CaptureError("Questo calendario non è più collegato: aggiorna la pagina.")
+        before = source.get("importMode", "mapped")
+        if mode == "mapped":
+            prepare_source(store, {**source, "importMode": mode})  # It needs a course and a first number for every rule.
+        elif before == "mapped":
+            require_calendar_recordings(store)
+        # The student has been asked: an `all_timed` calendar that they want is not asked about again.
+        source.update(importMode=mode, modeChosen=True)
+        store.save_schedule(store.source_events(), config)
+        store.save_config(config)
+    return {"status": "UPDATED", "sourceID": source_id, "importMode": mode, "refresh": mode != before and "mapped" in {mode, before}}
+
+
 def recognition_key(details: list[dict]) -> str:
     return hashlib.sha256(json.dumps([
         {key: c.get(key) for key in ("code", "name", "aliases")}
@@ -542,6 +582,8 @@ def recognition_key(details: list[dict]) -> str:
 def projection_key(source: dict, details: list[dict]) -> str:
     """HTTP freshness does not imply that local interpretation is unchanged: a new version reads every calendar again."""
     policy = {key: source.get(key) for key in ("mappings", "importMode", "timezone", "periodStart", "periodEnd")}
+    if policy["importMode"] in COMPLETE_MODES:
+        policy["importMode"] = "all_timed"  # Read the same way: only what is recorded of it differs.
     return hashlib.sha256(json.dumps({"version": 3, "recognition": recognition_key(details), "policy": policy}, sort_keys=True).encode()).hexdigest()
 
 
@@ -581,7 +623,7 @@ def connect(store: CaptureStore, raw: dict) -> dict:
             sources = with_source(config["sources"], source)
             if len(sources) > 10:
                 raise capture_links.CalendarLinkError("INVALID_SOURCE")
-            if source["importMode"] == "all_timed":
+            if source["importMode"] in COMPLETE_MODES:
                 try:
                     require_calendar_recordings(store)
                 except CaptureError as error:
@@ -605,6 +647,10 @@ def connect(store: CaptureStore, raw: dict) -> dict:
             message += f" Eventi che non si possono registrare: {len(left_out)}. {Counter(left_out).most_common(1)[0][0]}"
         elif count == 0:
             message += " Il calendario è valido, ma non contiene lezioni nel periodo scelto."
+        if count and source["importMode"] == "courses":
+            lessons = count - summary["pending"]
+            message += (" Nessuno ha il nome di un tuo corso: per ora non se ne registra nessuno." if lessons == 0
+                        else f" Si registrano solo le lezioni dei tuoi corsi: {lessons}.")
         return {"status": "CONNECTED", "sourceID": source["sourceID"], "summary": summary, "message": message}
     except Exception as error:
         return {"status": "FAILED", **capture_links.diagnostic(error, source["url"] if source else "")}
@@ -652,7 +698,7 @@ def teaching_period(source: dict) -> tuple[datetime, datetime]:
 
 
 def calendar_events(data: bytes, source: dict, old: list[dict], courses: set[str], *, course_details=None, report=None, now=None) -> list[dict]:
-    if source.get("importMode", "mapped") == "all_timed":
+    if source.get("importMode", "mapped") in COMPLETE_MODES:
         from .capture_calendar import all_timed_events
         return all_timed_events(data, source, old, courses, course_details=course_details, report=report, now=now)
     import icalendar
@@ -771,7 +817,7 @@ def sync(store: CaptureStore, *, if_due: bool = False, now: datetime | None = No
             resolved = None
             try:
                 resolved = {**source, "url": capture_links.resolve(source["url"])}
-                if source.get("importMode") == "all_timed":
+                if source.get("importMode") in COMPLETE_MODES:
                     try:
                         require_calendar_recordings(store)
                     except CaptureError as error:
@@ -1017,7 +1063,7 @@ def _save_enabled(store: CaptureStore, enabled: bool) -> None:
 def add_parser(subparsers) -> None:
     capture = subparsers.add_parser("capture", help="configure and control MyNotes Capture")
     commands = capture.add_subparsers(dest="capture_command", required=True)
-    for name in ("configure", "import", "subscribe", "connect", "source", "schedule", "status", "dashboard", "add-lesson", "edit-lesson", "reset-lesson", "unsubscribe", "sync", "pending", "assign", "set-import-mode", "enable", "disable", "pause", "resume", "start", "stop", "test", "recover", "confirm-test"):
+    for name in ("configure", "import", "subscribe", "connect", "source", "schedule", "status", "dashboard", "add-lesson", "edit-lesson", "reset-lesson", "unsubscribe", "sync", "pending", "assign", "exclude-title", "set-import-mode", "enable", "disable", "pause", "resume", "start", "stop", "test", "recover", "confirm-test"):
         command = commands.add_parser(name)
         command.add_argument("--workspace")
         command.add_argument("--json", action="store_true")
@@ -1031,7 +1077,10 @@ def add_parser(subparsers) -> None:
             command.add_argument("--source")
         if name == "set-import-mode":
             command.add_argument("--source", required=True)
-            command.add_argument("--mode", choices=("mapped", "all_timed"), required=True)
+            command.add_argument("--mode", choices=IMPORT_MODES, required=True)
+        if name == "exclude-title":
+            command.add_argument("--source", required=True)
+            command.add_argument("--title", required=True)
         if name in {"edit-lesson", "reset-lesson"}:
             command.add_argument("--event", required=True)
         if name in {"unsubscribe", "source"}:
@@ -1059,9 +1108,11 @@ def run_cli(arguments) -> int:
         elif action == "edit-lesson": output = capture_dashboard.edit_lesson(store, arguments.event, read_json(Path(arguments.file)))
         elif action == "reset-lesson": output = capture_dashboard.reset_lesson(store, arguments.event)
         else: output = capture_dashboard.unsubscribe(store, arguments.source)
-    elif action in {"pending", "assign"}:
+    elif action in {"pending", "assign", "exclude-title"}:
         from . import capture_associations
-        output = capture_associations.pending(store) if action == "pending" else capture_associations.assign(store, read_json(Path(arguments.file)))
+        if action == "pending": output = capture_associations.pending(store)
+        elif action == "assign": output = capture_associations.assign(store, read_json(Path(arguments.file)))
+        else: output = capture_associations.exclude_title(store, arguments.source, arguments.title)
     elif action == "confirm-test":
         from .onboarding import confirm_capture_audio
         output = {"status": "VERIFIED", **confirm_capture_audio(store.workspace, Path(arguments.audio), audible=arguments.audible_confirmed)}
@@ -1079,10 +1130,7 @@ def run_cli(arguments) -> int:
     elif action == "subscribe":
         output = subscribe(store, read_json(Path(arguments.file)))
     elif action == "set-import-mode":
-        source = next((s for s in store.config()["sources"] if s["sourceID"] == arguments.source), None)
-        if source is None:
-            raise CaptureError("Questo calendario non è più collegato: aggiorna la pagina.")
-        output = subscribe(store, {**source, "importMode": arguments.mode})
+        output = set_import_mode(store, arguments.source, arguments.mode)
     elif action == "schedule":
         output = store.schedule()
     elif action == "status":

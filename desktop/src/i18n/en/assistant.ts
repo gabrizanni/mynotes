@@ -18,7 +18,7 @@ export const assistant = {
     },
     other: {
       study: ["What is left for me to do?", "Go over the last lessons with me"],
-      act: ["Prepare the notes of the last lesson", "Set up recordings from my calendar"],
+      act: ["Prepare the notes of the last lesson", "How do I connect my calendar?"],
     },
   },
   composerLabel: "Message",
@@ -33,6 +33,8 @@ export const assistant = {
   restoring: "Opening your last conversation…",
   codeLabel: "Code",
   linkFailed: "The page didn't open in the browser.",
+  /** A button under a reply that goes to a screen of the app. */
+  openScreen: (name: string) => `Open ${name}`,
   tool: {
     show: "Show command",
     hide: "Hide command",

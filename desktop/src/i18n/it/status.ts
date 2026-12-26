@@ -46,7 +46,7 @@ export const status: Messages["status"] = {
   assistant: {
     missing: "Non installato",
     incompatible: "Aggiornamento necessario",
-    signIn: "Accedi",
+    signIn: "Accesso da fare",
     unchecked: "Non verificato",
     ready: "Pronto",
   },
@@ -56,7 +56,7 @@ export const status: Messages["status"] = {
     missing: "Tocca a te",
     optional: "Facoltativo",
     incompatible: "Aggiornamento necessario",
-    signIn: "Accedi",
+    signIn: "Accesso da fare",
   },
   unknown: "Stato sconosciuto",
 };
