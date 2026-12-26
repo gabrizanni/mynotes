@@ -8,6 +8,7 @@ import { capture } from "./capture";
 import { common } from "./common";
 import { courses } from "./courses";
 import { gallery } from "./gallery";
+import { install } from "./install";
 import { lesson } from "./lesson";
 import { library } from "./library";
 import { nav } from "./nav";
@@ -34,4 +35,5 @@ export const it: Messages = {
   capture,
   gallery,
   palette,
+  install,
 };

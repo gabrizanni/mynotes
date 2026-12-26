@@ -9,13 +9,26 @@
 - Un assistente AI, installato come **programma da Terminale** e collegato al tuo account. La sua
   app o il sito non bastano. L'account Claude gratuito non comprende Claude Code.
 
-| Assistente | Guida all'installazione |
-| --- | --- |
-| Codex | [Codex CLI](https://developers.openai.com/codex/cli/) |
-| Antigravity | [Antigravity CLI](https://antigravity.google/docs/cli/) |
-| Claude Code | [Claude Code](https://code.claude.com/docs/en/setup) |
-
 Non servono Python, Homebrew o Xcode.
+
+## Installare l'assistente
+
+MyNotes mostra questi passaggi, con il pulsante **Copia**, quando non trova il programma.
+
+1. Apri la finestra in cui si scrivono i comandi. Mac: premi ⌘ e la barra spaziatrice, scrivi
+   Terminale, premi Invio. Windows: premi il tasto Start, scrivi PowerShell, premi Invio. Linux:
+   premi Ctrl+Alt+T.
+2. Incolla la riga del tuo assistente, premi Invio e aspetta che abbia finito.
+3. Chiudi quella finestra, aprine una nuova, scrivi la parola di **Accesso** e premi Invio.
+
+| Assistente | Mac e Linux | Windows (PowerShell) | Accesso |
+| --- | --- | --- | --- |
+| [Codex](https://learn.chatgpt.com/docs/codex/cli) | `curl -fsSL https://chatgpt.com/codex/install.sh \| sh` | `powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 \| iex"` | `codex`, poi Sign in with ChatGPT |
+| [Antigravity](https://antigravity.google/docs/cli/) | `curl -fsSL https://antigravity.google/cli/install.sh \| bash` | `irm https://antigravity.google/cli/install.ps1 \| iex` | `agy`, poi Google nel browser |
+| [Claude Code](https://code.claude.com/docs/en/setup) | `curl -fsSL https://claude.ai/install.sh \| bash` | `irm https://claude.ai/install.ps1 \| iex` | `claude`, poi il tuo account nel browser |
+
+MyNotes ricontrolla da solo. Se ancora non trova il programma, chiudi del tutto MyNotes (su
+Windows: clic destro sulla sua icona vicino all'orologio, poi **Esci da MyNotes**) e riaprilo.
 
 Su Windows 11 e Linux MyNotes è ancora in prova su computer veri: se una [release](https://github.com/gabrizanni/mynotes/releases) contiene un pacchetto da
 provare, la sua pagina dice come installarlo. [Windows](https://github.com/gabrizanni/mynotes/blob/main/windows/PARITY.md) · [Linux](LINUX.md) (in inglese)

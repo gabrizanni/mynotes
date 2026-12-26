@@ -19,13 +19,6 @@ from .provider_process import run_windows_job
 from .utils import atomic_json_write, file_sha256
 from .workspace import Workspace
 
-INSTALL_URLS = {
-    "codex": "https://developers.openai.com/codex/cli/",
-    "agy": "https://antigravity.google/docs/cli/",
-    "claude": "https://code.claude.com/docs/en/setup",
-}
-
-
 def runtime_home() -> Path:
     return Path(os.environ.get("MYNOTES_HOME", str(default_runtime_home()))).expanduser()
 
@@ -231,16 +224,18 @@ def _provider_probe(command: list[str], *, timeout: float, env: dict[str, str]):
 def provider_check(provider: str | None) -> dict:
     if not provider:
         return {"status": "missing", "action": "Scegli l’assistente AI che scrive gli appunti nelle Impostazioni."}
-    from .providers import provider_executable, provider_environment
+    from .providers import provider_executable, provider_environment, provider_install
+    install = provider_install(provider)
     executable = provider_executable(provider)
     if not executable:
-        return {"status": "missing", "provider": provider, "action": f"Installa {provider}, accedi con il tuo account, poi controlla di nuovo.", "install_url": INSTALL_URLS.get(provider)}
-    result = {"status": "unverified", "provider": provider, "executable": executable,
+        return {"status": "missing", "provider": provider, **install,
+                "action": f"Installa il programma da Terminale di {provider} (l’app o il sito non bastano), accedi con il tuo account, poi controlla di nuovo."}
+    result = {"status": "unverified", "provider": provider, "executable": executable, **install,
               "action": f"Apri {provider} e accedi con il tuo account, poi controlla di nuovo. Il controllo non costa nulla."}
     try:
         version = _provider_probe([executable, "--version"], timeout=10, env=provider_environment())
         if version.returncode:
-            return {**result, "status": "incompatible", "action": f"Aggiorna {provider} dal suo sito, poi controlla di nuovo.", "install_url": INSTALL_URLS.get(provider)}
+            return {**result, "status": "incompatible", "action": f"Aggiorna {provider} dal suo sito, poi controlla di nuovo."}
         result["version"] = (version.stdout or version.stderr).strip()[:200]
         # Help probes verify the interfaces actually used by chat/generation.
         # A successful --version alone establishes neither API compatibility nor auth.
@@ -269,7 +264,7 @@ def provider_check(provider: str | None) -> dict:
                         missing.append(flag)
         if missing:
             return {**result, "status": "incompatible", "missing_capabilities": sorted(set(missing)),
-                    "action": f"Aggiorna {provider} dal suo sito, poi controlla di nuovo.", "install_url": INSTALL_URLS.get(provider)}
+                    "action": f"Aggiorna {provider} dal suo sito, poi controlla di nuovo."}
         result["compatibility_verified"] = True
         command = {"codex": ["login", "status"], "claude": ["auth", "status"]}.get(provider)
         if command:

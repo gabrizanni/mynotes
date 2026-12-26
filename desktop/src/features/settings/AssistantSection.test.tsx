@@ -129,6 +129,34 @@ describe("a computer that is not ready", () => {
   });
 });
 
+describe("an assistant that is not installed", () => {
+  it("has its steps in the settings, and they go once it is found", async () => {
+    let status = "missing";
+    const command = "curl -fsSL https://antigravity.google/cli/install.sh | bash";
+    const { app } = mockApp("default", {
+      now: NOW,
+      answers: {
+        "provider.status": () => ({ exitCode: 0, data: { provider: "claude", status, install_url: "https://code.claude.com/docs/en/setup", install_command: command } }),
+      },
+    });
+    await loadAll(app);
+    render(
+      <StoreProvider value={app}>
+        <I18nProvider lang="it">
+          <SettingsPage route={{ name: "settings", section: "assistant" }} />
+        </I18nProvider>
+      </StoreProvider>,
+    );
+    expect(await screen.findByRole("heading", { name: "Installa Claude Code" })).toBeTruthy();
+    expect(screen.getByText(/Non è l'app né il sito di Claude Code/)).toBeTruthy();
+    expect(screen.getByText(command)).toBeTruthy();
+    status = "login_required";
+    window.dispatchEvent(new Event("focus"));
+    expect(await screen.findByRole("button", { name: "Accedi" })).toBeTruthy();
+    expect(screen.queryByText(command)).toBeNull();
+  });
+});
+
 describe("thinking depth", () => {
   it("states the only level of a model, without a control that cannot change anything", async () => {
     await open("assistant", { status: "unverified" });

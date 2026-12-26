@@ -1,6 +1,8 @@
 {
   "data": {
     "status": "login_required",
-    "version": "2.3.1"
+    "version": "2.3.1",
+    "install_url": "https://code.claude.com/docs/en/setup",
+    "install_command": "curl -fsSL https://claude.ai/install.sh | bash"
   }
 }
