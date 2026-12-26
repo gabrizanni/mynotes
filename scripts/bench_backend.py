@@ -214,7 +214,7 @@ def measure_imports(python: Path, root: Path, environment: dict, runs: int) -> d
 
 def measure_poll_cycle(python: Path, root: Path, workspace: Path, environment: dict, seconds: float, interval: float,
                        reaper: Reaper) -> dict:
-    """Reproduce the native apps' timer: four short CLI processes every interval."""
+    """Reproduce the former polling cycle: four short CLI processes every interval."""
     session = str(uuid.uuid4())
     selected = commands(workspace, session)
     cycle = [selected[name] for name in ("capture dashboard", "queue status", "queue library", "heartbeat")]

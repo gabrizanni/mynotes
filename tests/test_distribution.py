@@ -24,11 +24,12 @@ def test_public_release_allowlist_is_present_and_free_of_private_references() ->
 
 
 @pytest.mark.skipif(not (ROOT / ".git").exists(), reason="needs the Git checkout")
-def test_every_tracked_file_is_read_and_no_app_source_misses_the_installer(monkeypatch) -> None:
+def test_every_tracked_file_is_read_and_no_recorder_source_misses_the_installer(monkeypatch) -> None:
     checker = _public_checker()
     assert checker.validate_tracked(ROOT) == []
-    source = "setup/Sources/MyNotesSetup/App.swift"
-    monkeypatch.setattr(checker, "PUBLIC_FILES", tuple(name for name in checker.PUBLIC_FILES if name != source))
+    source = "capture/Sources/MyNotesCapture/App.swift"
+    paths = checker.public_paths(ROOT)
+    monkeypatch.setattr(checker, "public_paths", lambda root: [path for path in paths if path != root / source])
     assert checker.validate_tracked(ROOT) == [f"source missing from PUBLIC_FILES: {source}"]
 
 

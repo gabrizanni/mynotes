@@ -55,9 +55,9 @@ same candidate commit and both Windows and macOS CI checks are green.
 
 ## The first interface
 
-The first candidates opened a WinUI interface, in `desktop/` beside this file. It is still in the
-repository and CI still tests it, but the installer no longer carries it, and an update removes it
-with its Start menu link. The evidence above about the interface is about that one.
+The first candidates opened a WinUI interface. The WinUI sources and CI job have been retired.
+The installer removes that interface and its Start menu link on upgrade. The first green installer
+run above records the WinUI behavior.
 
 The recorder, its scheduled task and the launcher `mynotes.exe` never depended on it: they are
 installed, paused and removed as before. The app of today does the rest, except for this:
