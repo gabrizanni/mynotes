@@ -722,7 +722,9 @@ and "Physics 2" are two. What the calendar cancelled, or no longer has, is not t
 - `capture.addSearch {source, course, text}`: every event whose title has these words, the last one also only
   begun, is a lesson of the course, now and at every refresh. Words are compared as runs of letters and digits,
   without case. 3 to 80 of them. It answers `{status: "SAVED", sourceID, courseCode, text, records}`, `records`
-  being the events to come that are recorded thanks to it, and replaces the search with the same words. It is in
+  being the events to come that are recorded thanks to it, and replaces the search with the same words. Of two
+  searches that find one event the later one counts, unless the other has longer words; so does the longer name
+  of a course. It is in
   `sources[].mappings` as `{match, courseCode, search: true}`. A name left out with `capture.excludeTitle` stays
   out. `capture.removeSearch {source, text}` answers `{status: "REMOVED", sourceID, text}`.
 - The assistant of the app reads the names of the calendar in `state/chat-calendar.json`, written at every turn

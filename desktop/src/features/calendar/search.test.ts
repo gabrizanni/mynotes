@@ -64,9 +64,14 @@ describe("what they find in a calendar", () => {
     expect(moved("matematica", "MAT", financial)).toEqual(["Matematica"]);
     expect(moved("matematica", "FIN", financial)).toEqual(["Matematica", "Matematica finanziaria"]);
     expect(moved("matematica", null, financial)).toEqual(["Matematica"]);
-    // A word only begun is not in the name of the course, and the whole name says no more than itself.
-    expect(moved("matemat", "MAT", financial)).toEqual(["Matematica", "Matematica finanziaria"]);
+    // A word only begun counts like the whole one, and the whole name says no more than itself.
+    expect(moved("matemat", "MAT", financial)).toEqual(["Matematica"]);
     expect(moved("matematica finanziaria", "MAT", financial)).toEqual(["Matematica finanziaria"]);
+  });
+
+  it("leaves what longer words already kept have found", () => {
+    const narrow = { ...calendar, mappings: [{ match: "matematica finanziaria", courseCode: "FIN", search: true }] } as unknown as CaptureSource;
+    expect(recordedFor(findTitles(narrow, dashboard, courses, "matematica", now), "MAT").map((found) => found.title)).not.toContain("Matematica finanziaria");
   });
 
   it("is kept by the calendar as words and their course, apart from its other rules", () => {

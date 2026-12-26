@@ -49,6 +49,30 @@ def test_a_word_records_every_event_that_has_it_also_those_that_arrive_later(cal
     assert calendar.store.config()["sources"][0]["mappings"] == []
 
 
+def courses_of(store, title):  # noqa: F811
+    return {event["courseCode"] for event in store.schedule()["events"] if event["title"] == title and event["eligibility"] == "SCHEDULED"}
+
+
+def test_a_second_search_corrects_the_first(calendar, capsys):  # noqa: F811
+    calendar(weekly("maths", ANALYSIS))
+    with_course(calendar.store, "CALC", "Calcolo")
+    run(calendar.store, "add-search", "--source", "mine", "--course", "LAW", "--text", "matem")
+    run(calendar.store, "add-search", "--source", "mine", "--course", "CALC", "--text", "matematica")
+    assert courses_of(calendar.store, ANALYSIS) == {"CALC"}
+    run(calendar.store, "remove-search", "--source", "mine", "--text", "matematica")
+    assert courses_of(calendar.store, ANALYSIS) == {"LAW"}
+
+
+@pytest.mark.parametrize("words", ["matemat", "matematica"])
+def test_the_longer_name_of_a_course_keeps_its_events(calendar, words, capsys):  # noqa: F811
+    calendar(weekly("fin", "Matematica finanziaria"), weekly("maths", "Matematica", 1))
+    with_course(calendar.store, "FIN", "Matematica finanziaria")
+    with_course(calendar.store, "CALC", "Calcolo")
+    run(calendar.store, "add-search", "--source", "mine", "--course", "CALC", "--text", words)
+    assert courses_of(calendar.store, "Matematica finanziaria") == {"FIN"}
+    assert courses_of(calendar.store, "Matematica") == {"CALC"}
+
+
 def test_what_the_student_left_out_stays_out_whatever_is_searched(calendar, capsys):  # noqa: F811
     calendar(weekly("law", LAW), weekly("office", "Ricevimento diritto", 0, 14))
     run(calendar.store, "add-search", "--source", "mine", "--course", "LAW", "--text", "diritto")

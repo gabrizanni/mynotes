@@ -158,11 +158,13 @@ def classify(title, source, courses, details):
     real = {title_key(c["name"]) for c in known}
     names = [(c["name"], c["code"]) for c in known]
     names += [(other, c["code"]) for c in known for other in [c["code"], *c.get("aliases", [])] if title_key(other) not in real]
-    found = [phrase for phrase, _, finds in rules if finds(title, phrase)] + [phrase for phrase, _ in names if contains(title, phrase)]
+    found = [(phrase, finds) for phrase, _, finds in rules if finds(title, phrase)] + [(phrase, contains) for phrase, _ in names if contains(title, phrase)]
     # "Economia" says nothing of a title that has the whole "Economia aziendale".
-    whole = {phrase for phrase in found if not any(contains(longer, phrase) and not contains(phrase, longer) for longer in found)}
-    candidates = ({code for phrase, code, finds in rules if phrase in whole and finds(title, phrase)}
-                  or {code for phrase, code in names if phrase in whole})
+    whole = {phrase for phrase, finds in found if not any(finds(longer, phrase) and not finds(phrase, longer) for longer, _ in found)}
+    ruled = [(code, finds) for phrase, code, finds in rules if phrase in whole and finds(title, phrase)]
+    # Of two searches that find the same name the later one counts: that is how a student corrects the first.
+    searched = [code for code, finds in ruled if finds is starts_words]
+    candidates = set(searched[-1:]) or {code for code, _ in ruled} or {code for phrase, code in names if phrase in whole}
     ordered = sorted(candidates & courses)
     return (ordered[0] if len(ordered) == 1 else None), ordered
 

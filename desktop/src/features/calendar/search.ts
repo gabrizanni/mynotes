@@ -66,8 +66,11 @@ export function namesWith(source: CaptureSource, dashboard: CaptureDashboard, co
 
 /** The names that these words find in a calendar. */
 export function findTitles(source: CaptureSource, dashboard: CaptureDashboard, courses: Courses, text: string, now: Date): FoundTitle[] {
-  // "Matematica" says nothing of what has the whole "Matematica finanziaria", when that is a course.
-  const longer = ({ title, courseName }: FoundTitle) => courseName !== null && hasWhole(title, courseName) && hasWhole(courseName, text) && titleKey(courseName) !== titleKey(text);
+  // "Matematica" says nothing of what has the whole "Matematica finanziaria": the name of a course, or words already kept.
+  const saysMore = (words: string) => titleHas(words, text) && !titleHas(text, words);
+  const kept = savedSearches(source, courses).filter(({ courseCode }) => courses.some((course) => course.code === courseCode));
+  const longer = ({ title, courseName }: FoundTitle) =>
+    (courseName !== null && hasWhole(title, courseName) && saysMore(courseName)) || kept.some((search) => titleHas(title, search.text) && saysMore(search.text));
   return namesWith(source, dashboard, courses, now, (title) => titleHas(title, text)).map((row) => (longer(row) ? { ...row, keeps: true } : row));
 }
 
