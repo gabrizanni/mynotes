@@ -14,7 +14,7 @@
  */
 import { RpcCode, RpcError } from "../errors";
 import type { Json } from "./fixtures";
-import { addRule, settleCalendars, ruleTakes } from "./mockCalendar";
+import { addRule, sameSearch, searchAgain, searchTakes, settleCalendars, ruleTakes } from "./mockCalendar";
 import type { MockJobs, QuickOutcome } from "./mockJobs";
 
 type JsonObject = { [key: string]: Json };
@@ -142,6 +142,16 @@ export function onboardingMockHandlers(ctx: OnboardingMockContext): Record<strin
   const emitDashboard = () => {
     const current = dashboard();
     if (current) emit("capture.changed", current);
+  };
+
+  const rowsOf = (value: Json | undefined): JsonObject[] => (Array.isArray(value) ? value.filter(isObject) : []);
+  /** The calendar of a search, or the engine's refusal. */
+  const searchable = (method: string, id: unknown) => {
+    const board = dashboard();
+    const source = rowsOf(board?.sources).find((item) => item.sourceID === id);
+    if (!board || !source) throw new RpcError(method, RpcCode.CliError, "Questo calendario non è più collegato: aggiorna la pagina.");
+    if (source.importMode === "mapped") throw new RpcError(method, RpcCode.CliError, "Rules require a complete calendar source");
+    return { board, source };
   };
 
   const setupSnapshot = (): Json => {
@@ -457,6 +467,28 @@ export function onboardingMockHandlers(ctx: OnboardingMockContext): Record<strin
       settleCalendars(board);
       emitDashboard();
       return ok({ status: "EXCLUDED", sourceID: text(id), title: rule.match });
+    },
+
+    "capture.addSearch": (raw) => {
+      const { source: id, course, text: words } = params(raw);
+      const { board, source } = searchable("capture.addSearch", id);
+      if (!rowsOf(board.courses).some((row) => row.code === course)) throw new RpcError("capture.addSearch", RpcCode.CliError, "Questo corso non c’è più: aggiorna la pagina.");
+      const rule = { match: text(words) ?? "", courseCode: text(course), search: true };
+      source.mappings = [...rowsOf(source.mappings).filter((mapping) => !sameSearch(mapping, rule.match)), rule];
+      searchAgain(board, source, rule, now());
+      emitDashboard();
+      const records = rowsOf(board.events).filter((event) => event.sourceID === id && event.courseCode === course && event.eligibility === "SCHEDULED" && Date.parse(text(event.startsAt) ?? "") > now().getTime() && searchTakes(rule, text(event.title) ?? "")).length;
+      return ok({ status: "SAVED", sourceID: text(id), courseCode: text(course), text: rule.match, records });
+    },
+
+    "capture.removeSearch": (raw) => {
+      const { source: id, text: words } = params(raw);
+      const { board, source } = searchable("capture.removeSearch", id);
+      const rule = rowsOf(source.mappings).find((mapping) => sameSearch(mapping, text(words) ?? ""));
+      source.mappings = rowsOf(source.mappings).filter((mapping) => mapping !== rule);
+      if (rule) searchAgain(board, source, rule, now());
+      emitDashboard();
+      return ok({ status: "REMOVED", sourceID: text(id), text: text(words) });
     },
 
     "capture.unsubscribe": (raw) => {

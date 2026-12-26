@@ -45,6 +45,8 @@ const PARAMS: Partial<Record<CommandMethod, unknown>> = {
   "capture.unsubscribe": { source: "timetable" },
   "capture.setImportMode": { source: "timetable", mode: "courses" },
   "capture.excludeTitle": { source: "timetable", title: "Gym" },
+  "capture.addSearch": { source: "timetable", course: "STAT", text: "stat" },
+  "capture.removeSearch": { source: "timetable", text: "stat" },
   "capture.addLesson": { lesson: { startsAt: "2026-11-26T08:00:00Z", endsAt: "2026-11-26T09:30:00Z", timezone: "Europe/Rome" } },
   "capture.editLesson": { event: "timetable:1", patch: {} },
   "capture.resetLesson": { event: "timetable:1" },

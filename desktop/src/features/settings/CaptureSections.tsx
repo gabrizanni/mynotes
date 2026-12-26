@@ -424,8 +424,8 @@ export function CalendarsSection() {
   const [error, setError] = useState<string | null>(null);
   const [datesError, setDatesError] = useState(false);
   const [focusAdd, setFocusAdd] = useState(0);
-  // Back from adding the course of a name in one of them.
-  const [waiting] = useState(() => consumeWaiting("title"));
+  // Back from adding the course of a name, or of a search, in one of them.
+  const [waiting] = useState(() => consumeWaiting("title", "search"));
 
   useEffect(() => {
     if (focusAdd > 0) document.getElementById("settings-calendar-url")?.focus();

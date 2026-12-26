@@ -1,3 +1,5 @@
+import { plural } from "../plural";
+
 const lessonWord = (lessons: string) => (/[,–-]/.test(lessons) ? `lessons ${lessons}` : `lesson ${lessons}`);
 
 export const assistant = {
@@ -35,6 +37,21 @@ export const assistant = {
   linkFailed: "The page didn't open in the browser.",
   /** A button under a reply that goes to a screen of the app. */
   openScreen: (name: string) => `Open ${name}`,
+  /** A change to what a calendar records, that a reply proposes: the button says all of what it does. */
+  proposal: {
+    record: (n: number, text: string, course: string) => plural("en", n, { one: `Record 1 event with “${text}” in ${course}`, other: `Record ${n} events with “${text}” in ${course}` }),
+    skip: (n: number, title: string) => plural("en", n, { one: `Don't record “${title}” (1 event)`, other: `Don't record “${title}” (${n} events)` }),
+    /** `course`: the one they are in now. */
+    name: (title: string, n: number, course: string | null) => `${title} (${n}${course ? `, now in ${course}` : ""})`,
+    names: (names: readonly string[], more: number) => `${names.join(", ")}${more > 0 ? ` ${plural("en", more, { one: "and 1 more name", other: `and ${more} more names` })}` : ""}. The next ones too.`,
+    skipMeans: "All those with this name, the next ones too.",
+    calendar: (label: string) => `Calendar: ${label}.`,
+    noneWith: (text: string) => `No upcoming event has “${text}” in its title.`,
+    noneCalled: (title: string) => `No upcoming event is called “${title}”.`,
+    kept: "They have a course of their own, or you said they aren't lessons: they stay as they are.",
+    settled: "It's so already: there is nothing to do.",
+    changeMind: "To change it: Settings, Calendars.",
+  },
   tool: {
     show: "Show command",
     hide: "Hide command",

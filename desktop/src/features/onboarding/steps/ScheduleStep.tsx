@@ -38,7 +38,7 @@ export function ScheduleStep() {
   const [problem, setProblem] = useState<{ code: CalendarCode; fix: CalendarFix } | null>(null);
   const [removing, setRemoving] = useState(false);
   const [removeFailed, setRemoveFailed] = useState(false);
-  const [waiting] = useState(() => consumeWaiting("title"));
+  const [waiting] = useState(() => consumeWaiting("title", "search"));
 
   // Removed since in Calendar: there is nothing to keep, and another one can be connected.
   const connected = record.calendar && (busy || !sources || sources.some((source) => source.sourceID === record.calendar?.sourceID)) ? record.calendar : null;

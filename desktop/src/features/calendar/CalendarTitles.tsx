@@ -12,18 +12,20 @@ import { PlacedError } from "../PlacedError";
 import { usePlacedError } from "../usePlacedError";
 import { useWhy } from "../useWhy";
 import { EverythingQuestion } from "./CalendarQuestions";
+import { CalendarSearch } from "./CalendarSearch";
+import { TitleGroup } from "./TitleGroup";
 import { calendarTitles, unasked, type TitleRow } from "./titles";
 import styles from "./CalendarTitles.module.css";
-
-/** A personal calendar can have dozens of names: the most frequent come first, and lessons are among those. */
-const SHOWN = 6;
 
 export interface CalendarTitlesProps {
   source: CaptureSource;
   now: Date;
-  /** The name that was being given a course, before leaving to add one. */
-  waiting?: Extract<Waiting, { kind: "title" }> | null;
+  /** The name or the words that were being given a course, before leaving to add one. */
+  waiting?: Extract<Waiting, { kind: "title" | "search" }> | null;
 }
+
+/** Saves a choice and says how it went. `done`: what to say, or null for a refusal that is already said. False when it was not made. */
+export type Change = <T>(key: string, work: Promise<ActionResult<T>>, done: (value: T) => string | null, failure?: string) => Promise<boolean>;
 
 /** What a calendar records and what it does not, by name, and the way to change it: the same in the first setup and in Settings. */
 export function CalendarTitles({ source, now, waiting = null }: CalendarTitlesProps) {
@@ -32,7 +34,7 @@ export function CalendarTitles({ source, now, waiting = null }: CalendarTitlesPr
   const actions = useActions();
   const why = useWhy();
   const { dashboard, config, route } = useAppState((state) => ({ dashboard: state.capture.dashboard, config: state.config.config, route: state.ui.route }), shallowEqual);
-  const [asking, setAsking] = useState(() => (waiting?.source === source.sourceID ? { title: waiting.title, course: waiting.course ?? "", missing: false } : null));
+  const [asking, setAsking] = useState(() => (waiting?.kind === "title" && waiting.source === source.sourceID ? { title: waiting.title, course: waiting.course ?? "", missing: false } : null));
   const [busy, setBusy] = useState<string | null>(null);
   const [failed, place] = usePlacedError();
   const section = useRef<HTMLDivElement>(null);
@@ -42,19 +44,22 @@ export function CalendarTitles({ source, now, waiting = null }: CalendarTitlesPr
   const titles = calendarTitles(source, dashboard, courses, now);
   const events = unasked(source);
 
-  /** `done`: what to say, or null for a refusal that is already said. */
-  const change = async <T,>(key: string, work: Promise<ActionResult<T>>, done: (value: T) => string | null, failure = words.failed) => {
+  const change: Change = async (key, work, done, failure = words.failed) => {
     place(null);
     setBusy(key);
     const result = await work;
     setBusy(null);
-    if (!result.ok) return place(why(result, failure));
+    if (!result.ok) {
+      place(why(result, failure));
+      return false;
+    }
     const message = done(result.value);
-    if (message === null) return;
+    if (message === null) return false;
     setAsking(null);
     actions.ui.toast({ message, tone: "success" });
     // The button that was pressed is gone with its row.
     section.current?.focus({ preventScroll: true });
+    return true;
   };
 
   const assign = (row: TitleRow) => {
@@ -70,7 +75,7 @@ export function CalendarTitles({ source, now, waiting = null }: CalendarTitlesPr
 
   const group = (heading: string, rows: readonly TitleRow[]) =>
     rows.length > 0 && (
-      <Group
+      <TitleGroup
         heading={heading}
         rows={rows}
         asked={asking?.title ?? null}
@@ -126,31 +131,9 @@ export function CalendarTitles({ source, now, waiting = null }: CalendarTitlesPr
       )}
       {titles && titles.recorded.length + titles.others.length === 0 && !source.code && !source.error && <p className={styles.line}>{words.empty}</p>}
       <PlacedError>{failed}</PlacedError>
+      <CalendarSearch source={source} dashboard={dashboard} courses={courses} now={now} busy={busy} waiting={waiting?.kind === "search" ? waiting : null} change={change} />
       {titles && group(words.recorded, titles.recorded)}
       {titles && group(words.others, titles.others)}
-    </div>
-  );
-}
-
-function Group({ heading, rows, asked, render }: { heading: string; rows: readonly TitleRow[]; asked: string | null; render: (row: TitleRow) => React.ReactNode }) {
-  const { t } = useI18n();
-  const id = useId();
-  // The one that a course was just added for can be far down.
-  const [all, setAll] = useState(() => rows.findIndex((row) => row.title === asked) >= SHOWN);
-  const hidden = all ? 0 : Math.max(0, rows.length - SHOWN);
-  return (
-    <div>
-      <p id={id} className={styles.heading}>
-        {heading}
-      </p>
-      <ul role="list" aria-labelledby={id} className={styles.list}>
-        {rows.slice(0, rows.length - hidden).map(render)}
-      </ul>
-      {hidden > 0 && (
-        <Button size="sm" variant="ghost" onClick={() => setAll(true)}>
-          {t.calendar.titles.more(hidden)}
-        </Button>
-      )}
     </div>
   );
 }

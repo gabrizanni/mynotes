@@ -75,6 +75,8 @@ const NOT_CALLED: Partial<Record<MethodName, string>> = {
   "capture.unsubscribe": "needs a connected calendar",
   "capture.setImportMode": "needs a connected calendar",
   "capture.excludeTitle": "needs a connected calendar",
+  "capture.addSearch": "needs a connected calendar",
+  "capture.removeSearch": "needs a connected calendar",
   "models.refresh": "asks the provider over the network",
   "transcription.run": "starts speech recognition",
   "speech.installModel": "downloads the speech model",

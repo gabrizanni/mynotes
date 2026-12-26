@@ -132,8 +132,11 @@ export const captureSourceSchema = z.looseObject({
   message: optStr,
   retryable: optBool,
   suggestedAction: optStr,
-  /** `exact`: said of a whole name; without a course, what has that name is not a lesson. */
-  mappings: z.array(z.looseObject({ match: str, courseCode: str.nullable(), firstLesson: optNum, exact: optBool })),
+  /**
+   * `exact`: said of a whole name; without a course, what has that name is not a lesson.
+   * `search`: words looked for in the titles (`capture.addSearch`): what has them is of the course.
+   */
+  mappings: z.array(z.looseObject({ match: str, courseCode: str.nullable(), firstLesson: optNum, exact: optBool, search: optBool })),
   importMode: optStr,
   /** The student said what is recorded of it. */
   modeChosen: optBool,
@@ -1176,6 +1179,9 @@ export const methods = {
   "capture.setImportMode": { params: z.object({ source: str, mode: z.enum(["mapped", "courses", "all_timed"]) }), result: cli(z.looseObject({ status: str, refresh: optBool })) },
   /** What has this name in this calendar is not a lesson, now and at every refresh. */
   "capture.excludeTitle": { params: z.object({ source: str, title: str }), result: cli(okSchema) },
+  /** What has these words in its title is of this course, now and at every refresh. `records`: how many still to come are recorded for them. */
+  "capture.addSearch": { params: z.object({ source: str, course: str, text: str }), result: cli(z.looseObject({ status: str, records: optNum })) },
+  "capture.removeSearch": { params: z.object({ source: str, text: str }), result: cli(okSchema) },
   /** Job lane, like `capture.connect`, `.enable` and `.disable` (network, OS services). */
   "capture.sync": { params: z.object({ ifDue: z.boolean().optional(), source: str.optional() }).optional(), result: jobRefSchema },
   "capture.enable": { params: none, result: jobRefSchema },

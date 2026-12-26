@@ -82,6 +82,8 @@ export const outcomes: Readonly<Record<CommandMethod, Outcome>> = {
   "capture.unsubscribe": { done: ["UNSUBSCRIBED"] },
   "capture.setImportMode": { done: ["UPDATED"] },
   "capture.excludeTitle": { done: ["EXCLUDED"] },
+  "capture.addSearch": { done: ["SAVED"] },
+  "capture.removeSearch": { done: ["REMOVED"] },
   "capture.sync": { done: ["SYNCED"] },
   "capture.enable": { done: ["ENABLED"] },
   "capture.disable": { done: ["DISABLED"] },

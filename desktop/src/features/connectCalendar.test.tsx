@@ -1,12 +1,12 @@
 /** Connecting a calendar, in the first setup and in Settings: what is asked for, and what is said of the events left out. */
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { loadAll, mockApp, type MockAppOptions } from "../../tests/unit/helpers";
 import { I18nProvider } from "../i18n";
 import { StoreProvider } from "../state";
-import type { CaptureDashboard, CaptureSource } from "../rpc";
+import { RpcCode, RpcError, type CaptureDashboard, type CaptureSource } from "../rpc";
 import { calendarQuestions } from "./calendar/titles";
 import { OnboardingProvider } from "./onboarding/controller";
 import { closeNewCourse, consumeWaiting, suggestedName } from "./onboarding/newCourse";
@@ -178,6 +178,114 @@ describe("in the first setup", () => {
     await userEvent.click(dialog.getByRole("button", { name: "Rimuovi" }));
     await waitFor(() => expect(asked("capture.unsubscribe")).toEqual([{ source: "timetable" }]));
     expect(await screen.findByRole("textbox", { name: "Link del calendario" })).toBeTruthy();
+  });
+});
+
+describe("a search in the calendar", () => {
+  const NOW = new Date("2026-11-26T09:42:00Z");
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  const field = () => screen.getByRole<HTMLInputElement>("searchbox", { name: /^(Find the lessons|Cerca le lezioni)/ });
+  const found = (heading: string) => within(screen.getByRole("list", { name: heading })).getAllByRole("listitem").map((item) => item.textContent);
+
+  it("shows the events that have the words, and records them all in the course", async () => {
+    const { asked, event } = await open("settings", "it", { scenario: "calendar-nothing" });
+    const words = field();
+    await userEvent.type(words, "st");
+    expect(screen.getByText("Scrivi almeno 3 lettere.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Registra/ })).toBeNull();
+    await userEvent.type(words, "atistica");
+    expect(found("3 eventi con «statistica»")).toEqual([expect.stringMatching(/^STATISTICA I - AULA 43 eventi, il prossimo .* · Senza corso$/)]);
+    // Nothing is chosen for the student, nor saved without a course.
+    await userEvent.click(screen.getByRole("button", { name: "Registra 3 eventi" }));
+    expect(screen.getByRole("combobox", { name: /Corso/ }).getAttribute("aria-invalid")).toBe("true");
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: /Corso/ }), "Statistics");
+    expect(asked("capture.addSearch")).toEqual([]);
+    await userEvent.click(screen.getByRole("button", { name: "Registra 3 eventi in Statistics" }));
+    expect(await screen.findByText("«statistica» in Statistics")).toBeTruthy();
+    expect(asked("capture.addSearch")).toEqual([{ source: "personal", course: "STAT", text: "statistica" }]);
+    expect(event("STATISTICA I - AULA 4")).toMatchObject({ courseCode: "STAT", eligibility: "SCHEDULED" });
+    expect(field().value).toBe("");
+
+    await userEvent.click(screen.getByRole("button", { name: "Togli «statistica» in Statistics" }));
+    await waitFor(() => expect(screen.queryByText("«statistica» in Statistics")).toBeNull());
+    expect(asked("capture.removeSearch")).toEqual([{ source: "personal", text: "statistica" }]);
+    expect(event("STATISTICA I - AULA 4")).toMatchObject({ courseCode: null, reasonCode: "NOT_A_LESSON" });
+  });
+
+  it("says how many are recorded as the engine counted them, and which course they were in", async () => {
+    const { app } = await open("settings", "en", { scenario: "calendar-mixed", answers: { "capture.addSearch": () => ({ exitCode: 0, data: { status: "SAVED", records: 1 } }) } });
+    await userEvent.type(field(), "micro");
+    expect(found("3 events with “micro”")).toEqual([expect.stringMatching(/Now in Microeconomics$/)]);
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: /Course/ }), "Statistics");
+    await userEvent.click(screen.getByRole("button", { name: "Record 3 events in Statistics" }));
+    await waitFor(() => expect(app.store.getState().ui.toasts.map((toast) => toast.message)).toEqual(["1 event with “micro” is recorded in Statistics."]));
+  });
+
+  it("leaves a course what its name says better", async () => {
+    await open("settings", "it", { scenario: "calendar-mixed" });
+    await userEvent.type(field(), "diritto");
+    expect(found("2 eventi con «diritto»")).toEqual([expect.stringMatching(/Resta in Diritto commerciale$/)]);
+    expect(screen.queryByRole("button", { name: /^Registra/ })).toBeNull();
+  });
+
+  it("does not take back what is not a lesson for the student", async () => {
+    await open("settings", "en", { scenario: "calendar-old" });
+    await userEvent.click(row("Recorded", "Yoga").getByRole("button", { name: /^Not a lesson/ }));
+    await screen.findByRole("list", { name: "Not recorded" });
+    await userEvent.type(field(), "yoga");
+    expect(found("3 events with “yoga”")).toEqual([expect.stringMatching(/You said it isn't a lesson: it stays out$/)]);
+    expect(screen.queryByRole("button", { name: /^Record / })).toBeNull();
+    await userEvent.clear(field());
+    await userEvent.type(field(), "exam");
+    expect(screen.getByText(/^No upcoming event has “exam” in its title\./)).toBeTruthy();
+  });
+
+  it("keeps the words when it was not saved, and says why", async () => {
+    const answers = {
+      "capture.addSearch": () => {
+        throw new RpcError("capture.addSearch", RpcCode.CliError, "Un’altra finestra di MyNotes sta salvando: riprova tra qualche secondo.", { code: "SAVING_ELSEWHERE" });
+      },
+    };
+    await open("settings", "en", { scenario: "calendar-mixed", answers });
+    await userEvent.type(field(), "yoga");
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: /Course/ }), "Statistics");
+    await userEvent.click(screen.getByRole("button", { name: "Record 3 events in Statistics" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Another MyNotes window is saving: try again in a few seconds.");
+    expect(field().value).toBe("yoga");
+  });
+
+  it("goes to the pages of a new course and back, with its words", async () => {
+    const { app } = await open("settings", "en", { scenario: "calendar-mixed" });
+    await userEvent.type(field(), "volley");
+    await userEvent.click(screen.getByRole("button", { name: "Add course" }));
+    expect(suggestedName()).toBe("Volley");
+    cleanup();
+    act(() => closeNewCourse(app.actions, "MICRO"));
+    render(
+      <StoreProvider value={app}>
+        <SettingsPage route={{ name: "settings", section: "calendars" }} />
+      </StoreProvider>,
+    );
+    expect(field().value).toBe("volley");
+    expect(screen.getByRole("button", { name: "Record 2 events in Microeconomics" })).toBeTruthy();
+  });
+
+  it("is in the first setup too, and not for a calendar with rules of its own", async () => {
+    await open("setup");
+    await connect("setup");
+    await screen.findByRole("list", { name: "Recorded" });
+    await userEvent.type(field(), "office");
+    expect(screen.getByRole("list", { name: "3 events with “office”" })).toBeTruthy();
+    cleanup();
+    await open("settings");
+    expect(screen.getByRole("heading", { level: 3, name: "University timetable" })).toBeTruthy();
+    expect(screen.queryByRole("searchbox")).toBeNull();
   });
 });
 

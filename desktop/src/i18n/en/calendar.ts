@@ -125,8 +125,27 @@ export const calendar = {
     later: "One of these lessons is being recorded: try again when it ends.",
     failed: "Your choice wasn't saved. Try again.",
     more: (n: number) => plural("en", n, { one: "Show 1 more", other: `Show ${n} more` }),
+    /** One word for all the lessons of a course, whatever their titles are. */
+    search: {
+      label: "Find the lessons by a word in their title",
+      hint: "For example “maths”: every event with it is recorded, the next ones too.",
+      short: "Type at least 3 letters.",
+      none: (text: string) => `No upcoming event has “${text}” in its title. Try one word alone, or only its beginning.`,
+      found: (n: number, text: string) => plural("en", n, { one: `1 event with “${text}”`, other: `${n} events with “${text}”` }),
+      inCourse: (course: string) => `Now in ${course}`,
+      staysIn: (course: string) => `Stays in ${course}`,
+      leftOut: "You said it isn't a lesson: it stays out",
+      submit: (n: number, course: string | null) => `${plural("en", n, { one: "Record 1 event", other: `Record ${n} events` })}${course ? ` in ${course}` : ""}`,
+      /** `n`: how many are recorded, as the engine counted them. */
+      done: (n: number, text: string, course: string) =>
+        n === 0 ? `Saved. For now no event with “${text}” is recorded in ${course}.` : plural("en", n, { one: `1 event with “${text}” is recorded in ${course}.`, other: `${n} events with “${text}” are recorded in ${course}.` }),
+      saved: "Words you chose",
+      savedIn: (text: string, course: string) => `“${text}” in ${course}`,
+      remove: "Remove",
+      removed: (text: string) => `“${text}” removed: MyNotes doesn't look for it any more.`,
+    },
     nothing: "No event has the name of one of your courses: nothing is recorded for now.",
-    nothingHint: "Look at the list below and choose “It's a lesson” for the ones to record.",
+    nothingHint: "Look for a word of their titles here below, or choose “It's a lesson” in the list.",
     nothingAction: "Choose the lessons",
     empty: "This calendar has nothing planned from today on.",
     everything: (n: number, calendar: string) =>
