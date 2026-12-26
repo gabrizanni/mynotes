@@ -1,22 +1,24 @@
 # Privacy
 
-**On your computer:** audio, transcription, your notebook, the Word files, courses, calendar links and
-settings. MyNotes has no account and no statistics. It has one small service, which only receives the
-reports you choose to send. What your assistant reads is the other exception, below.
+**On your computer, always:** audio, transcription, the files of your notebook, the Word files,
+calendar links and settings. MyNotes has no account and no statistics. It has one small service, which
+only receives the reports you choose to send. What your assistant reads is the other exception, below.
 
 **Sent to the assistant you chose, only when you ask for notes or write in its chat:** the transcript,
-the selected slides and pages of your notebook about that lesson, the relevant images, the notes of
-the earlier lessons of the course and what you told MyNotes about your studies and preferences. Your
+the selected slides, the pages of your notebook about that lesson (all of it, if it has no headings
+such as "Lesson 3"), the relevant images, the notes of the earlier lessons of the course, the name of
+the course with its modules and teachers, and what you wrote about the course, your studies and your
+preferences. In the chat, also what you write and the files the assistant opens to answer. Your
 account, its terms, its retention rules and its possible costs apply. MyNotes is therefore not an
 offline AI.
 
-**The assistant in the chat reads files to answer you, and what it reads goes to its company.** In the
-app's panel, Claude Code can only read files and run `mynotes` commands, Antigravity can only read, and
-Codex can also run other commands: the app warns you. Claude Code and Antigravity are told not to open
-the files with your calendar links, nor the usual folders of keys and sign-ins; for Antigravity this has
-not yet been tried in a real reply. **Codex has no such block: it can read any file that you can, your
-calendar links included.** `mynotes chat` in a terminal works with that program's own permissions. The
-exact limits are in [SERVE.md](SERVE.md#what-the-agent-can-do).
+**The assistant in the chat can do more than write, and what it reads goes to its company.** Claude
+Code can only read files and run `mynotes` commands. Antigravity can only read and answer. Codex can
+also run other commands in the MyNotes folder, deleting files included: the app warns you. Claude Code
+and Antigravity are told not to open the files with your calendar links, nor the usual folders of keys
+and sign-ins; for Antigravity this has not yet been tried in a real reply. **Codex has no such block: it
+can read any file that you can, your calendar links included.** `mynotes chat` in a terminal works with
+that program's own permissions. The exact limits are in [SERVE.md](SERVE.md#what-the-agent-can-do).
 
 **Sent to the person who makes MyNotes, only when you press Send in Feedback:** your words, your email
 if you write it to get an answer and, unless you turn them off, some technical data:
