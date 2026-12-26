@@ -7,7 +7,10 @@
   "ignoreCommand": "[ -n \"$VERCEL_GIT_PREVIOUS_SHA\" ] && git diff --quiet \"$VERCEL_GIT_PREVIOUS_SHA\" HEAD -- . || exit 1",
   "cleanUrls": true,
   "trailingSlash": true,
-  "rewrites": [{ "source": "/download/:os/", "destination": "/api/release/?os=:os" }],
+  "rewrites": [
+    { "source": "/download/:os/", "destination": "/api/release/?os=:os" },
+    { "source": "/privacy/full/", "destination": "/api/release/?os=privacy" }
+  ],
   "headers": [
     {
       "source": "/(.*)",

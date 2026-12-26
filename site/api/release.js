@@ -1,5 +1,6 @@
 // The downloads follow GitHub. /download/<system>/ leads to the newest file of that system and /api/release/ says which
-// release that is: publishing a release is enough, the site needs no change. The repository is public, no key is used.
+// release that is: publishing a release is enough, the site needs no change. /privacy/full/ leads to the privacy
+// note of that same release. The repository is public, no key is used.
 const REPOSITORY = 'gabrizanni/mynotes';
 const RELEASES = `https://github.com/${REPOSITORY}/releases`;
 const ENDINGS = {
@@ -89,7 +90,8 @@ async function latest() {
 module.exports = async function handler(request, response) {
   // Asked as /download/<system>/, rewritten to /api/release/?os=<system> (vercel.json).
   const address = new URL(request.url, 'https://site.invalid');
-  const system = request.query?.os ?? address.searchParams.get('os') ?? address.pathname.match(/^\/download\/([a-z]+)/)?.[1] ?? null;
+  const system = request.query?.os ?? address.searchParams.get('os') ?? address.pathname.match(/^\/download\/([a-z]+)/)?.[1]
+    ?? (address.pathname.startsWith('/privacy/full') ? 'privacy' : null);
   let release = null;
   try {
     release = await latest();
@@ -98,8 +100,9 @@ module.exports = async function handler(request, response) {
   }
   response.setHeader('Cache-Control', release ? 'public, max-age=0, s-maxage=300, stale-while-revalidate=86400' : 'no-store');
   if (system !== null) {
+    const privacy = `https://github.com/${REPOSITORY}/blob/${release ? `v${release.version}` : 'main'}/docs/PRIVACY.md`;
     response.statusCode = 302;
-    response.setHeader('Location', release?.files[system]?.url ?? RELEASES);
+    response.setHeader('Location', system === 'privacy' ? privacy : release?.files[system]?.url ?? RELEASES);
     return response.end();
   }
   response.statusCode = release ? 200 : 503;

@@ -100,6 +100,8 @@ def test_every_link_inside_the_site_leads_somewhere(name: str) -> None:
         parts = urlsplit(address)
         if parts.scheme or parts.netloc or parts.path.startswith("/assets/") or parts.path == "/favicon.ico":
             continue
+        if parts.path == "/privacy/full/":  # answered by the function: see vercel.json
+            continue
         if parts.path.startswith("/download/"):
             assert parts.path.split("/")[2] in SYSTEMS and parts.path.endswith("/"), address
             continue
@@ -136,7 +138,10 @@ def test_vercel_publishes_the_pages_with_a_strict_policy() -> None:
     assert headers["X-Content-Type-Options"] == "nosniff"
     skip = settings["ignoreCommand"]
     assert "git diff --quiet" in skip and len(skip) <= 256, "the limit of Vercel"
-    assert settings["rewrites"] == [{"source": "/download/:os/", "destination": "/api/release/?os=:os"}]
+    assert settings["rewrites"] == [
+        {"source": "/download/:os/", "destination": "/api/release/?os=:os"},
+        {"source": "/privacy/full/", "destination": "/api/release/?os=privacy"},
+    ]
     css = (SITE / "assets/site.css").read_text(encoding="utf-8")
     for address in re.findall(r"url\(\"?([^)\"]+)", css):
         assert (SITE / "assets" / address).is_file(), address
@@ -204,6 +209,11 @@ def test_the_downloads_lead_to_the_newest_file_of_each_system() -> None:
     assert about["status"] == 200 and "s-maxage=300" in about["headers"]["Cache-Control"]
     body = json.loads(about["body"])
     assert body["version"] == "1.0.1" and set(body["files"]) == SYSTEMS
+
+
+def test_the_full_privacy_note_is_the_one_of_the_release_offered() -> None:
+    [note] = _ask([_release("1.0.1", 2, ENDINGS)], "/privacy/full/")
+    assert note["headers"]["Location"] == "https://github.com/gabrizanni/mynotes/blob/v1.0.1/docs/PRIVACY.md"
 
 
 def test_when_the_api_refuses_the_release_feed_still_gives_the_files() -> None:
