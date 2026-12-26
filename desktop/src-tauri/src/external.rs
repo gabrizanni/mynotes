@@ -14,8 +14,9 @@ use std::path::PathBuf;
 
 use crate::backend::locate::{find_on_path, Platform};
 
-/// Hosts the onboarding links to (`GUIDES` in `src/features/onboarding/platform.ts`).
-pub const ALLOWED_HOSTS: &[&str] = &["docs.claude.com", "github.com", "antigravity.google"];
+/// Hosts of the agents' install pages, as the engine gives them (`PROVIDER_INSTALL` in `providers.py`).
+pub const ALLOWED_HOSTS: &[&str] =
+    &["docs.claude.com", "github.com", "antigravity.google", "code.claude.com", "learn.chatgpt.com"];
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ExternalError {
@@ -119,6 +120,9 @@ mod tests {
             "https://docs.claude.com/en/docs/claude-code/setup",
             "https://github.com/openai/codex",
             "https://antigravity.google",
+            "https://antigravity.google/docs/cli/",
+            "https://code.claude.com/docs/en/setup",
+            "https://learn.chatgpt.com/docs/codex/cli",
         ] {
             assert!(check_link(allowed).is_ok(), "{allowed}");
         }

@@ -1049,6 +1049,14 @@ in the assistant panel, as `2030-03-01T08:09:10Z`, or `null` when MyNotes has no
 record of one. It does not change `status`: `agy` stays `unverified`, and the app
 can say when it last worked instead of only "not verified".
 
+The same three carry `install_url` and `install_command`: the official page of the
+agent's command-line program and the line that installs it on this system (PowerShell
+on Windows, a terminal elsewhere), from the one table `providers.PROVIDER_INSTALL`.
+The app shows the line to copy and never runs it; while `status` is `missing` or
+`incompatible` it asks again every few seconds. The check costs nothing. On Windows
+each check reads the user's and the computer's `PATH` from the registry again, so a
+program installed after MyNotes started is found.
+
 `message` says what to do in plain words. `reason: "terminal_required"` means
 the agent signs in only from a terminal window (`agy`), so it was not started:
 show the message, which has the command to type. What the agent prints, such as

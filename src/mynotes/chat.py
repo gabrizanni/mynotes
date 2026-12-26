@@ -14,7 +14,7 @@ from .provider_limits import CommandSizeError, validate_command_size
 from .provider_process import run_windows_job
 from .refusals import NO_AGENT
 from .workspace import Workspace
-from .providers import PROVIDER_INSTALL_URLS, RequestedModel, provider_environment, provider_executable, provider_override_flags
+from .providers import RequestedModel, provider_environment, provider_executable, provider_install, provider_override_flags
 
 
 class ChatError(RuntimeError):
@@ -22,7 +22,11 @@ class ChatError(RuntimeError):
 
 
 def not_installed(provider: str) -> str:
-    return f"{provider} non è installato su questo computer: installalo da {PROVIDER_INSTALL_URLS[provider]}, accedi con il tuo account, poi riprova."
+    install = provider_install(provider)
+    window = "in PowerShell" if os.name == "nt" else "nel Terminale"
+    return (f"{provider} non è installato su questo computer: serve il programma da Terminale, non l’app o il sito. "
+            f"Per installarlo incolla {window} «{install['install_command']}» e premi Invio, accedi con il tuo account, "
+            f"poi riprova. Guida: {install['install_url']}")
 
 
 def login_provider(provider: str, *, terminal: bool = True) -> dict[str, str]:

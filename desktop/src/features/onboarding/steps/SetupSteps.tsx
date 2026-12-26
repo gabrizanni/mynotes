@@ -4,22 +4,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Banner, Card, ChoiceCards, Icon, Segmented, StatusChip } from "../../../components";
 import { useT, type Lang } from "../../../i18n";
 import { useActions, useAppState, useRpc } from "../../../state";
+import { AssistantGuide } from "../../AssistantGuide";
+import { useRecheck } from "../../useRecheck";
 import { useOnboarding } from "../controller";
 import { AUTO_ADVANCE_MS, commandReady, LOGIN_POLL_MS, LOGIN_TIMEOUT_MS, PROVIDERS, signInPhase, type Provider } from "../model";
 import styles from "../Onboarding.module.css";
-import { GUIDES } from "../platform";
 import { jobOutcome, untilJobFinished } from "../../../rpc/jobs";
-import { isTauriRuntime } from "../../../rpc/transports/tauri";
+import type { ProviderStatus } from "../../../rpc/schema";
 import { StepLayout } from "../StepLayout";
-
-/** In the app, Rust opens the guide in the browser (https, known hosts); the preview uses a tab. */
-function openGuide(url: string) {
-  if (!isTauriRuntime()) {
-    window.open(url, "_blank", "noopener,noreferrer");
-    return;
-  }
-  void import("../../../rpc/native").then(({ openExternal }) => openExternal(url)).catch(() => undefined);
-}
 
 /** 1 · Language: defaults to the OS language and switches the window at once. */
 export function LanguageStep() {
@@ -122,31 +114,37 @@ export function SignInStep() {
   const installed = commandReady(setup);
   const s = t.onboarding.signIn;
   const provider: Provider = chosen ?? "claude";
-  const [status, setStatus] = useState<string | null>(null);
+  const [answer, setAnswer] = useState<ProviderStatus | null>(null);
+  const status = answer?.status ?? null;
   const [loginAt, setLoginAt] = useState<number | null>(null);
   const [failed, setFailed] = useState(false);
   const [unfinished, setUnfinished] = useState(false);
   const [checking, setChecking] = useState(false);
   const arrivedReady = useRef<boolean | null>(null);
 
+  const look = useCallback(async () => {
+    const { data } = await rpc.call("provider.status", { provider });
+    setAnswer(data);
+    setFailed(false);
+  }, [rpc, provider]);
   const check = useCallback(async () => {
     setChecking(true);
     try {
-      const answer = await rpc.call("provider.status", { provider });
-      setStatus(answer.data.status);
-      setFailed(false);
+      await look();
     } catch {
       setFailed(true);
     } finally {
       setChecking(false);
     }
-  }, [rpc, provider]);
+  }, [look]);
+  // Not there yet: look on without a spinner, so that nothing on the page moves until it is found.
+  useRecheck(installed && (status === "missing" || status === "incompatible"), look);
 
   useEffect(() => {
     if (!installed) return undefined;
     void check();
     return rpc.on("provider.authChanged", (event) => {
-      if (event.provider === provider) setStatus(event.status.status);
+      if (event.provider === provider) setAnswer(event.status);
     });
   }, [check, rpc, provider, installed]);
 
@@ -185,7 +183,7 @@ export function SignInStep() {
   };
 
   let primary: { label: string; onSelect: () => void; loading?: boolean } = { label: s.action, onSelect: () => void login() };
-  let message: { tone: "info" | "warning" | "danger" | "success"; text: string; action?: { label: string; onSelect: () => void } } | null = null;
+  let message: { tone: "info" | "warning" | "danger" | "success"; text: string } | null = null;
   switch (phase) {
     case "installing":
       primary = { label: s.goOn, onSelect: () => skip("sign-in") };
@@ -194,17 +192,16 @@ export function SignInStep() {
       primary = { label: s.action, onSelect: () => undefined, loading: true };
       break;
     case "missing":
-      message = { tone: "danger", text: s.missing(providerName), action: { label: s.installGuide, onSelect: () => openGuide(GUIDES[provider]) } };
+      message = { tone: "danger", text: s.missing(providerName) };
       primary = { label: s.checkAgain, onSelect: () => void check(), loading: checking };
       break;
     case "incompatible":
-      message = { tone: "warning", text: s.incompatible(providerName), action: { label: s.updateGuide, onSelect: () => openGuide(GUIDES[provider]) } };
+      message = { tone: "warning", text: s.incompatible(providerName) };
       primary = { label: s.checkAgain, onSelect: () => void check(), loading: checking };
       break;
     case "unverified":
       if (provider === "agy") {
-        // Its sign-in is a full-screen terminal program: no app can open it, and nothing can check it.
-        message = { tone: "info", text: s.byHand("agy") };
+        // Its sign-in is a full-screen terminal program: no app can open it, and nothing can check it. The steps are below.
         primary = { label: s.confirm, onSelect: () => complete("sign-in") };
       } else {
         message = { tone: "info", text: s.unverified(providerName) };
@@ -233,9 +230,12 @@ export function SignInStep() {
       break;
   }
 
+  const guide = phase === "missing" ? "install" : phase === "incompatible" ? "update" : phase === "unverified" && provider === "agy" ? "signIn" : null;
+  const title = phase === "missing" ? t.install.title(providerName) : phase === "incompatible" ? t.install.updateTitle(providerName) : s.title(providerName);
+
   return (
     <StepLayout
-      title={s.title(providerName)}
+      title={title}
       lede={phase === "installing" ? s.ledeInstalling : phase === "ready" ? s.ledeReady : phase === "missing" || phase === "incompatible" ? s.ledeGet : provider === "agy" ? s.ledeByHand : s.lede}
       primary={primary}
       secondary={phase === "ready" || phase === "installing" ? [] : [{ label: s.later, onSelect: () => skip("sign-in") }]}
@@ -264,13 +264,15 @@ export function SignInStep() {
               {s.ready(providerName)}
             </p>
           )}
-          {message && (
-            <Banner tone={message.tone} action={message.action}>
-              {message.text}
-            </Banner>
-          )}
+          {message && <Banner tone={message.tone}>{message.text}</Banner>}
+          {provider !== "agy" && (phase === "login_required" || phase === "waiting") && <p className={styles.note}>{t.install.inBrowser[provider]}</p>}
         </div>
       </Card>
+      {guide && (
+        <Card padding="lg">
+          <AssistantGuide provider={provider} name={providerName} task={guide} url={answer?.install_url} command={answer?.install_command} />
+        </Card>
+      )}
     </StepLayout>
   );
 }

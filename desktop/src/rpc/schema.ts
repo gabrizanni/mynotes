@@ -372,6 +372,9 @@ export const providerStatusSchema = z.looseObject({
   version: optStr,
   /** Its last good answer, in any app. Null: none on record. Absent: an older engine. */
   last_success_at: optStr,
+  /** The official page of its command-line program, and the line that installs it on this system. */
+  install_url: optStr,
+  install_command: optStr,
 });
 
 export const setupStatusSchema = z.looseObject({
@@ -1326,6 +1329,7 @@ export type NotificationName = keyof typeof notifications;
 export type NotificationParams<N extends NotificationName> = z.output<(typeof notifications)[N]>;
 
 // Convenience types for slices and features.
+export type ProviderStatus = z.output<typeof providerStatusSchema>;
 export type CaptureDashboard = z.output<typeof captureDashboardSchema>;
 export type CaptureEvent = z.output<typeof captureEventSchema>;
 export type CaptureSession = z.output<typeof captureSessionSchema>;

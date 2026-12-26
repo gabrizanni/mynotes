@@ -1,8 +1,8 @@
 import { KeyRound, RefreshCw, RotateCw } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { UnsavedChanges } from "../../app/UnsavedChanges";
-import { Banner, Button, Card, Segmented, Select, StatusChip, Toggle } from "../../components";
+import { Banner, Button, Card, Disclosure, Segmented, Select, StatusChip, Toggle } from "../../components";
 import { useI18n, useT } from "../../i18n";
 import type { ModelCatalog, ModelSelection } from "../../rpc";
 import { backendDate } from "../../rpc/lessons";
@@ -11,10 +11,16 @@ import { PlacedError } from "../PlacedError";
 import { usePlacedError } from "../usePlacedError";
 import { useWhy } from "../useWhy";
 import { chosenModel, proposedModel } from "../../state/slices/settings";
+import { AssistantGuide } from "../AssistantGuide";
+import { isProvider } from "../onboarding/model";
+import { useRecheck } from "../useRecheck";
 import { LastAnswer, lastAnswer } from "./LastAnswer";
 import styles from "./Settings.module.css";
 
 export const PROVIDERS = ["claude", "codex", "agy"] as const;
+
+/** Its program is not there, or is too old: there is something to install. */
+const toInstall = (status: string | undefined) => status === "missing" || status === "incompatible";
 
 interface Choice {
   provider: string;
@@ -154,6 +160,17 @@ export function AssistantSection() {
     }
   }, [actions, mainProvider, notesProvider]);
 
+  // The assistants in use that are still to install: looked for again until they are there.
+  const absent = [...new Set([mainProvider, notesProvider])].filter((provider) => provider !== null && toInstall(providers[provider]?.status)).join(",");
+  const lookAgain = useCallback(async () => {
+    for (const provider of absent.split(",")) {
+      const result = await actions.settings.checkProvider(provider);
+      // Found now: its models can be read, too.
+      if (result.ok && !toInstall(result.value.status)) void actions.settings.loadCatalog(provider);
+    }
+  }, [actions, absent]);
+  useRecheck(absent !== "", lookAgain);
+
   if (!draft || !saved) {
     return preferences.load.status === "error" ? (
       <Banner tone="danger" action={{ label: t.common.retry, onSelect: () => void actions.settings.loadPreferences() }}>
@@ -175,6 +192,7 @@ export function AssistantSection() {
     const result = await actions.settings.checkProvider(draft.main.provider);
     setBusy(null);
     if (!result.ok) actions.ui.toast({ message: why(result, a.statusFailed), tone: "danger" });
+    else if (toInstall(status ?? undefined) && !toInstall(result.value.status)) void actions.settings.loadCatalog(draft.main.provider);
   };
   const signIn = async () => {
     setBusy("signin");
@@ -221,7 +239,15 @@ export function AssistantSection() {
               </Button>
             )}
           </div>
-          {draft.main.provider === "agy" && status === "unverified" && !answeredAt && <p className={styles.muted}>{a.byHand("agy")}</p>}
+          {draft.main.provider === "agy" && status === "unverified" && !answeredAt && (
+            <>
+              <p className={styles.muted}>{t.install.signInUnchecked}</p>
+              <Disclosure label={t.install.howToSignIn}>
+                <AssistantGuide provider="agy" name={providerName} task="signIn" />
+              </Disclosure>
+            </>
+          )}
+          {isProvider(draft.main.provider) && draft.main.provider !== "agy" && status === "login_required" && <p className={styles.muted}>{t.install.inBrowser[draft.main.provider]}</p>}
           <ChoiceFields idPrefix="main" value={draft.main} catalog={mainCatalog?.value ?? null} onChange={(main) => setDraft({ ...draft, main })} />
           <div className={styles.inlineNote}>
             {catalogNote() && <span className={styles.muted}>{catalogNote()}</span>}
@@ -237,6 +263,18 @@ export function AssistantSection() {
           </div>
         </div>
       </Card>
+
+      {absent.split(",").filter(isProvider).map((provider) => (
+        <Card key={provider} title={providers[provider]?.status === "missing" ? t.install.title(a.providers[provider] ?? provider) : t.install.updateTitle(a.providers[provider] ?? provider)}>
+          <AssistantGuide
+            provider={provider}
+            name={a.providers[provider] ?? provider}
+            task={providers[provider]?.status === "missing" ? "install" : "update"}
+            url={providers[provider]?.installUrl}
+            command={providers[provider]?.installCommand}
+          />
+        </Card>
+      ))}
 
       <Card>
         <div className={styles.cardStack}>

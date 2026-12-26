@@ -88,10 +88,3 @@ export function osFamily(): OsFamily {
   if (/Win/.test(source)) return "windows";
   return "linux";
 }
-
-/** Official install guides; the browser opens them, never the app's webview. */
-export const GUIDES = {
-  claude: "https://docs.claude.com/en/docs/claude-code/setup",
-  codex: "https://github.com/openai/codex",
-  agy: "https://antigravity.google",
-} as const;

@@ -32,7 +32,6 @@ export const settings: Messages["settings"] = {
     companies: { claude: "Anthropic", codex: "OpenAI", agy: "Google" },
     status: "Stato",
     signIn: "Accedi",
-    byHand: (command: string) => `L'accesso si fa dal terminale: aprilo, scrivi ${command} e premi Invio. MyNotes non può controllarlo: lo vedi al primo messaggio.`,
     answeredToday: (time: string) => `Ha risposto oggi alle ${time}`,
     answeredOn: (day: string, time: string) => `Ultima risposta ${day} alle ${time}`,
     signingIn: "Completa l'accesso nel browser, poi verifica di nuovo.",

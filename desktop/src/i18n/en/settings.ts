@@ -30,7 +30,6 @@ export const settings = {
     companies: { claude: "Anthropic", codex: "OpenAI", agy: "Google" } as Record<string, string>,
     status: "Status",
     signIn: "Sign in",
-    byHand: (command: string) => `Sign in from a terminal: open one, type ${command} and press Return. MyNotes can't check it: the first message will tell.`,
     answeredToday: (time: string) => `Answered today at ${time}`,
     answeredOn: (day: string, time: string) => `Last answer ${day} at ${time}`,
     signingIn: "Finish signing in in your browser, then check again.",
