@@ -6,7 +6,11 @@
  * it in `app/Routes.tsx`. The switch there is exhaustive, so `tsc` points at every gap.
  */
 
-export const COURSE_TABS = ["lessons", "notes", "style", "profile", "files"] as const;
+/** What the page of a course shows. */
+export const COURSE_PAGE_TABS = ["lessons", "notes"] as const;
+/** The settings of a course, a section of their own behind the ⋯ next to its name. */
+export const COURSE_SETTINGS_TABS = ["general", "style", "profile", "files"] as const;
+export const COURSE_TABS = [...COURSE_PAGE_TABS, ...COURSE_SETTINGS_TABS] as const;
 export type CourseTab = (typeof COURSE_TABS)[number];
 
 export const SETTINGS_SECTIONS = ["assistant", "transcription", "recording", "calendars", "general", "profile", "diagnostics"] as const;

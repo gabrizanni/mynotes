@@ -351,6 +351,8 @@ export const configSchema = z.looseObject({
     .optional(),
   /** By course code, computed on every read: what `course.edit` takes as `expectedRevision`. */
   courseRevisions: z.record(str, str).optional(),
+  /** By course code: whether the folder of the course (`folders.materials`) is there, as of this read. */
+  courseFolderExists: z.record(str, z.boolean()).optional(),
   /** By course code: false while the linked Word is only a name, before the first notes. */
   courseWordExists: z.record(str, z.boolean()).optional(),
   /** By course code: Word or LibreOffice has the linked Word open, as of this read. */

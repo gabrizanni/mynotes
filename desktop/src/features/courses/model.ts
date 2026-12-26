@@ -3,7 +3,7 @@
  * - `courseCards`: the course list (next lesson, "Notes updated 2 days ago · Lesson 6");
  * - `courseLessons`: the Lessons table rows with their three chips;
  * - `historyEntries` / `notesSummary`: `notes.history` backups in plain terms;
- * - `courseRecord` / `profileDraft` / `styleDraft`: the Profile and Style forms;
+ * - `courseRecord` / `generalDraft` / `profileDraft` / `styleDraft`: the General, Profile and Style forms;
  * - `linkPreview`: `course.link --dry-run` in one sentence of counts.
  */
 import type { CaptureDashboard, Config, CourseLink, Job, Library, NotesBackup, QueueStatus, StyleProfile } from "../../rpc";
@@ -269,7 +269,7 @@ export function courseLessons(code: string, input: CoursesInput): LessonRow[] {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Profile and style forms
+// General, profile and style forms
 // ---------------------------------------------------------------------------------------------
 
 /** Backend kinds (configuration.COURSE_KINDS), in the order the form shows them. */
@@ -279,7 +279,6 @@ export type CourseKind = (typeof COURSE_KINDS)[number];
 export const NOTE_LANGUAGES = ["en", "it"] as const;
 
 export interface ProfileDraft {
-  name: string;
   lectureLanguage: string;
   notesLanguage: string;
   kind: CourseKind;
@@ -293,6 +292,7 @@ type CourseRecord = Record<string, unknown>;
 
 const text = (value: unknown, fallback = ""): string => (typeof value === "string" ? value : fallback);
 const record = (value: unknown): Record<string, unknown> => (typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {});
+const texts = (value: unknown): string[] => (Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : []);
 
 /** The full course record from `config.get` (loose objects keep every backend field). */
 export function courseRecord(config: Config | null, code: string): CourseRecord | null {
@@ -305,26 +305,18 @@ export function profileDraft(course: CourseRecord): ProfileDraft {
   const kind = COURSE_KINDS.find((candidate) => candidate === course.kind) ?? "mixed";
   const assessment = text(course.assessment);
   return {
-    name: text(course.name),
     lectureLanguage: text(languages.lesson, text(course.notes_language, "en")),
     notesLanguage: text(languages.notes, text(course.notes_language, "en")),
     kind,
     assessment,
     examUnknown: assessment === "",
-    difficultTopics: Array.isArray(course.difficult_topics) ? course.difficult_topics.filter((item): item is string => typeof item === "string") : [],
+    difficultTopics: texts(course.difficult_topics),
     context: text(course.context),
   };
 }
 
-export type ProfileError = "nameRequired";
-
-export function validateProfile(draft: ProfileDraft): ProfileError | null {
-  return draft.name.trim() ? null : "nameRequired";
-}
-
 /** One entry per question of the form; the exam is one question with two controls. */
 const PROFILE_FIELDS = {
-  name: ["name"],
   lectureLanguage: ["lectureLanguage"],
   notesLanguage: ["notesLanguage"],
   kind: ["kind"],
@@ -368,7 +360,6 @@ export function rebaseProfile({ base, draft, clashes }: ProfileForm, saved: Prof
 export function applyProfile(course: CourseRecord, draft: ProfileDraft): CourseRecord {
   return {
     ...course,
-    name: draft.name.trim(),
     kind: draft.kind,
     languages: { ...record(course.languages), lesson: draft.lectureLanguage, notes: draft.notesLanguage },
     notes_language: draft.notesLanguage,
@@ -376,6 +367,47 @@ export function applyProfile(course: CourseRecord, draft: ProfileDraft): CourseR
     difficult_topics: draft.difficultTopics,
     context: draft.context.trim(),
   };
+}
+
+/** The General tab: what the course is called, and what else its calendar may call it. */
+export interface GeneralDraft {
+  name: string;
+  aliases: string[];
+}
+
+export type GeneralField = keyof GeneralDraft;
+
+export function generalDraft(course: CourseRecord): GeneralDraft {
+  return { name: text(course.name), aliases: texts(course.aliases) };
+}
+
+/** The form being filled in, as `ProfileForm`. */
+export interface GeneralForm {
+  readonly base: GeneralDraft;
+  readonly draft: GeneralDraft;
+  readonly clashes: readonly GeneralField[];
+}
+
+/** The engine keeps the name without the spaces around it. */
+const sameGeneral = (a: GeneralDraft, b: GeneralDraft, field: GeneralField) => (field === "name" ? a.name.trim() === b.name.trim() : JSON.stringify(a.aliases) === JSON.stringify(b.aliases));
+
+const generalFields = (a: GeneralDraft, b: GeneralDraft): GeneralField[] => (["name", "aliases"] as const).filter((field) => !sameGeneral(a, b, field));
+
+export function takeGeneral(draft: GeneralDraft, source: GeneralDraft, fields: readonly GeneralField[]): GeneralDraft {
+  return { ...draft, ...Object.fromEntries(fields.map((field) => [field, source[field]])) };
+}
+
+/** The course was read again: take its new answers, but never over one the student is changing. */
+export function rebaseGeneral({ base, draft, clashes }: GeneralForm, saved: GeneralDraft): GeneralForm {
+  const kept = generalFields(base, draft);
+  const moved = generalFields(base, saved);
+  const next = takeGeneral(saved, draft, kept);
+  return { base: saved, draft: next, clashes: kept.filter((field) => (moved.includes(field) || clashes.includes(field)) && !sameGeneral(next, saved, field)) };
+}
+
+/** What `course.edit` changes: only the answers that differ. With a new name the engine keeps the old one among the aliases. */
+export function generalEdit(base: GeneralDraft, draft: GeneralDraft): Record<string, unknown> {
+  return Object.fromEntries(generalFields(base, draft).map((field) => [field, field === "name" ? draft.name.trim() : draft.aliases]));
 }
 
 export function reviewFirst(course: CourseRecord | null): boolean {
@@ -536,6 +568,12 @@ export function linkedFolders(course: CourseRecord | null): LinkedFolder[] {
     const path = text(folders[role]);
     return path ? [{ role, path }] : [];
   });
+}
+
+/** The folder of the course, unless the engine says that it is gone. */
+export function courseFolder(config: Config | null, code: string): string | null {
+  if (config?.courseFolderExists?.[code] === false) return null;
+  return linkedFolders(courseRecord(config, code)).find((item) => item.role === "materials")?.path ?? null;
 }
 
 /** What the student can point at, one at a time; the names are those of `course.link`, but for the folder itself. */

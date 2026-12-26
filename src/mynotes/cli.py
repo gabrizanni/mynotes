@@ -21,6 +21,7 @@ from .configuration import (
     course_template,
     effective_style,
     check_new_code,
+    keep_old_name,
     merge_course,
     merge_group_answers,
     normalize_style_profile,
@@ -699,6 +700,8 @@ def _course(arguments: argparse.Namespace) -> int:
             twin = named(current, after["name"]) if after["name"] != before["name"] else None
             if twin and twin["code"] != code:
                 raise ConfigurationError(f"Hai già il corso «{twin['name']}» ({twin['code']}): scegli un altro nome. Non ho cambiato nulla.")
+            if after["name"] != before["name"]:
+                keep_old_name(after, before["name"], [item for i, item in enumerate(current["courses"]) if i != positions[0]])
             current["courses"][positions[0]] = after
             edited["position"] = positions[0]
         return current

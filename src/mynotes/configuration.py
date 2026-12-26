@@ -371,6 +371,16 @@ def merge_course(existing: dict[str, Any], patch: dict[str, Any]) -> dict[str, A
     return normalize_course(merged)
 
 
+def keep_old_name(course: dict[str, Any], old: str, others: list[dict[str, Any]]) -> None:
+    """A renamed course goes on answering to its old name: the events of the calendar still carry it.
+
+    Never a name that the course has already, nor a code or an alias of any course: the settings refuse one twice."""
+    key = lambda value: " ".join(value.casefold().split())  # noqa: E731
+    taken = {key(course["name"]), *(key(value) for item in [course, *others] for value in [item["code"], *item["aliases"]])}
+    if key(old) not in taken:
+        course["aliases"] = [*course["aliases"], old]
+
+
 def validate_configuration(raw: dict[str, Any]) -> dict[str, Any]:
     """Return a normalized copy or fail before anything is written."""
     if not isinstance(raw, dict):

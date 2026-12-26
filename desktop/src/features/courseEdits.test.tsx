@@ -52,10 +52,10 @@ describe("the course profile", () => {
   it("keeps what is being typed when the settings are read again", async () => {
     const { user, hear, elsewhere } = await openProfile();
     await user.type(field(/^What is the course like/), " And tables.");
-    await elsewhere({ name: "Statistics II" });
+    await elsewhere({ assessment: "Oral exam" });
     await hear();
     expect(field(/^What is the course like/).value).toBe("Exercises matter more than proofs. And tables.");
-    expect(field(/^Course name/).value).toBe("Statistics II"); // Not touched here: the new name shows.
+    expect(field(/^Exam format/).value).toBe("Oral exam"); // Not touched here: the new answer shows.
     expect(screen.queryByText(/changed somewhere else/)).toBeNull();
   });
 
@@ -85,17 +85,41 @@ describe("the course profile", () => {
 
   it("names an answer changed in both places and can take the other one", async () => {
     const { user, elsewhere, hear } = await openProfile();
-    await user.clear(field(/^Course name/));
-    await user.type(field(/^Course name/), "Stats");
+    await user.clear(field(/^Exam format/));
+    await user.type(field(/^Exam format/), "Written");
     await user.type(field(/^What is the course like/), " And tables.");
-    await elsewhere({ name: "Statistics II" });
+    await elsewhere({ assessment: "Oral exam" });
     await hear();
-    expect(screen.getByText(/Changed there too: Course name\. Saving keeps your version\./)).toBeTruthy();
-    expect(field(/^Course name/).value).toBe("Stats");
+    expect(screen.getByText(/Changed there too: Exam format\. Saving keeps your version\./)).toBeTruthy();
+    expect(field(/^Exam format/).value).toBe("Written");
     await user.click(screen.getByRole("button", { name: "Use the other version" }));
-    expect(field(/^Course name/).value).toBe("Statistics II");
+    expect(field(/^Exam format/).value).toBe("Oral exam");
     expect(field(/^What is the course like/).value).toMatch(/And tables\.$/);
     expect(screen.queryByText(/Changed there too/)).toBeNull();
+  });
+});
+
+describe("the general settings of a course", () => {
+  const openGeneral = () => open(<CoursePage route={{ name: "course", code: "STAT", tab: "general" }} />);
+  const field = (label: RegExp) => screen.getByLabelText<HTMLInputElement>(label);
+  const save = () => screen.getByRole("button", { name: "Save" });
+
+  it("does not undo a change made elsewhere: says so, names it, and saves on top", async () => {
+    const { user, elsewhere, stored, toasts } = await openGeneral();
+    await user.clear(field(/^Course name/));
+    await user.type(field(/^Course name/), "Stats");
+    await elsewhere({ name: "Statistics II", context: "Bring a calculator." });
+    await user.click(save());
+    expect(await screen.findByText(/^This course changed somewhere else\..*Changed there too: Course name\./)).toBeTruthy();
+    expect((await stored())?.name).toBe("Statistics II");
+    expect(field(/^Course name/).value).toBe("Stats");
+    expect(toasts()).toEqual([]);
+
+    await user.click(save());
+    await waitFor(() => expect(toasts()).toContain("Course saved."));
+    // Only the name was sent: what the other window wrote stays.
+    expect(await stored()).toMatchObject({ name: "Stats", context: "Bring a calculator." });
+    expect(screen.queryByText(/changed somewhere else/)).toBeNull();
   });
 });
 
@@ -173,7 +197,7 @@ describe("the style of a course", () => {
 
 describe.each([
   ["the Generate sheet", () => <GenerateSheet open onClose={vi.fn()} courseCode="STAT" lectureIds={["STAT-L07"]} initialJobId={null} />],
-  ["the Notes tab of the course", () => <CoursePage route={{ name: "course", code: "STAT", tab: "notes" }} />],
+  ["the General settings of the course", () => <CoursePage route={{ name: "course", code: "STAT", tab: "general" }} />],
 ])("when new notes go in the Word, on %s", (_name, page) => {
   const now = () => screen.findByRole<HTMLInputElement>("radio", { name: /^Add them to the Word right away/ });
   const first = () => screen.findByRole<HTMLInputElement>("radio", { name: /^Let me read them first/ });

@@ -1082,14 +1082,17 @@ describe("mynotes serve contract (protocol 1)", () => {
       expect(there.revision).toBe(here.revision);
       const typed = { ...profileDraft(here.record), examUnknown: false, assessment: "Oral exam" };
 
-      expect(await saveCourse(second, courseCode, applyProfile(there.record, { ...profileDraft(there.record), name: "Renamed elsewhere" }), there.revision)).toBe("saved");
+      // What the General tab sends: the new name alone.
+      expect(await saveCourse(second, courseCode, { name: "Renamed elsewhere" }, there.revision)).toBe("saved");
       expect(await saveCourse(rpc, courseCode, applyProfile(here.record, typed), here.revision)).toBe("changed");
       const now = await read(rpc);
       expect(now.record).toMatchObject({ name: "Renamed elsewhere", assessment: here.record.assessment });
+      // The calendar goes on with the old name: the course still answers to it.
+      expect(now.record.aliases).toContain(here.record.name);
 
       // What the Profile tab does with the refusal: the new answers, under what was typed.
       const form = rebaseProfile({ base: profileDraft(here.record), draft: typed, clashes: [] }, profileDraft(now.record));
-      expect(form).toMatchObject({ draft: { name: "Renamed elsewhere", assessment: "Oral exam" }, clashes: [] });
+      expect(form).toMatchObject({ draft: { assessment: "Oral exam" }, clashes: [] });
       expect(await saveCourse(rpc, courseCode, applyProfile(now.record, form.draft), now.revision)).toBe("saved");
       expect((await read(second)).record).toMatchObject({ name: "Renamed elsewhere", assessment: "Oral exam" });
     });

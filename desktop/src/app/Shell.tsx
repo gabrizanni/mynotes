@@ -4,6 +4,7 @@ import { useEffect, useId, useRef } from "react";
 import logo from "../assets/brand/mynotes-logo-256.png";
 import { Sidebar, ToastRegion, type SidebarItem } from "../components";
 import { AssistantPanel } from "../features/assistant";
+import { CourseMenu } from "../features/courses/CourseMenu";
 import { useCourseList } from "../features/courses/useCourseList";
 import { CommandPalette } from "../features/palette"; // ⌘/Ctrl K
 import { useT } from "../i18n";
@@ -60,6 +61,7 @@ export function Shell() {
         label: course.name,
         href: routeToHash({ name: "course", code: course.code, tab: "lessons" }),
         current: route.name === "course" && route.code === course.code,
+        menu: <CourseMenu code={course.code} name={course.name} size="sm" />,
       })),
     },
     { id: "library", label: t.nav.library, icon: LibraryBig, href: routeToHash(routeForSection("library")), shortcut: shortcutLabel("4") },

@@ -10,6 +10,7 @@ const ROUTES: Route[] = [
   { name: "courses" },
   { name: "new-course", step: "files" },
   { name: "course", code: "STAT", tab: "notes" },
+  { name: "course", code: "STAT", tab: "general" },
   { name: "library", course: "MICRO", q: "elasticity", unassigned: true },
   { name: "activity" },
   { name: "lesson", id: "STAT-L07" },
