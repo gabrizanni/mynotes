@@ -1,0 +1,42 @@
+{
+  "ffmpeg": {
+    "version": "8.0.4",
+    "commit": "254f19d922331abe208bd4f0b7df0fb0d493fd4a",
+    "folder": "ffmpeg-8.0.4",
+    "license": "LGPL version 2.1 or later",
+    "url": "https://ffmpeg.org/releases/ffmpeg-8.0.4.tar.xz",
+    "sha256": "4ac09a40b68b0d5328c195b264ed92021d821bfc26dfba80c3be25c47aec2e3a",
+    "configure": [
+      "--toolchain=msvc",
+      "--arch=x86_64",
+      "--enable-shared",
+      "--disable-static",
+      "--disable-autodetect",
+      "--enable-w32threads",
+      "--disable-network",
+      "--disable-indevs",
+      "--disable-outdevs",
+      "--disable-filters",
+      "--enable-filter=aformat,aresample",
+      "--disable-programs",
+      "--disable-doc",
+      "--disable-debug",
+      "--extra-cflags=-MD",
+      "--extra-ldflags=-Brepro"
+    ]
+  },
+  "pyav": {
+    "version": "16.1.0",
+    "commit": "bae50fa636afc1e5fd4ede2961c824aaa9a5a81d",
+    "folder": "PyAV-16.1.0",
+    "url": "https://github.com/PyAV-Org/PyAV/archive/refs/tags/v16.1.0.tar.gz",
+    "sha256": "9a73e1955c1d0e6d1228f3f566326f58be4303614b04e4549c2c1a93a0c9ee58",
+    "build": "1lgpl"
+  },
+  "tools": [
+    "cython==3.2.4 --hash=sha256:767b143704bdd08a563153448955935844e53b852e54afdc552b43902ed1e235",
+    "setuptools==80.9.0 --hash=sha256:062d34222ad13e0cc312a4c02d73f059e86a4acbfbdea8f8f76b28c99f306922",
+    "delvewheel==1.13.4 --hash=sha256:30bf2b6397e33a2523abf0a318eeb2bfa4960d3ce543c7bf65097fa8c981010f",
+    "pefile==2024.8.26 --hash=sha256:76f8b485dcd3b1bb8166f1128d395fa3d87af26360c2358fb75b80019b957c6f"
+  ]
+}

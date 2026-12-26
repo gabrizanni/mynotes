@@ -1,0 +1,63 @@
+name: PyAV for the Windows installer
+
+# The wheel that the installer carries, compiled here from pinned sources with an FFmpeg that has no GPL part
+# (windows/setup/build_pyav.py). It stays in the cache until its recipe changes. It is then tried on every kind of
+# recording, made by the PyAV of uv.lock, which has the encoders of a phone and of a recorder.
+
+on:
+  workflow_call:
+  push:  # A wheel made on these branches is in the cache of every other one.
+    branches: [develop, main, "test/pyav-wheel*"]
+    paths: ['windows/setup/pyav.json', 'windows/setup/build_pyav.py', '.github/workflows/pyav-windows.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  wheel:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Install uv and Python
+        uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4
+        with:
+          version: "0.12.15"
+          python-version: "3.12.14"
+
+      - name: Look for a wheel of this recipe
+        id: kept
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ runner.temp }}/pyav-wheel
+          key: pyav-windows-${{ hashFiles('windows/setup/pyav.json', 'windows/setup/build_pyav.py') }}
+
+      - name: Compile FFmpeg and PyAV
+        if: steps.kept.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          C:\msys64\usr\bin\pacman.exe -Sy --noconfirm --needed make nasm diffutils
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          uv run --no-project python windows/setup/build_pyav.py --work "$env:RUNNER_TEMP\pyav" --output "$env:RUNNER_TEMP\pyav-wheel"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Keep the wheel
+        if: steps.kept.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ runner.temp }}/pyav-wheel
+          key: ${{ steps.kept.outputs.cache-primary-key }}
+
+      - name: Upload the wheel
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: pyav-windows-wheel
+          path: ${{ runner.temp }}/pyav-wheel
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
