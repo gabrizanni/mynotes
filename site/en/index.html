@@ -46,8 +46,8 @@
   ],
   "applicationCategory": "EducationalApplication",
   "operatingSystem": "macOS 14 or later (Apple Silicon), Windows 11 x64, Linux x86-64",
-  "softwareVersion": "0.5.3",
-  "downloadUrl": "https://github.com/gabrizanni/mynotes/releases/tag/v0.5.3",
+  "softwareVersion": "0.5.4",
+  "downloadUrl": "https://github.com/gabrizanni/mynotes/releases/tag/v0.5.4",
   "softwareRequirements": "Subscription to Codex, Antigravity or Claude Code, with its command-line program",
   "license": "https://github.com/gabrizanni/mynotes/blob/main/LICENSE",
   "isAccessibleForFree": true,
@@ -89,7 +89,7 @@
       <a class="btn by-phone" href="#how-it-works"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v15m-6-6 6 6 6-6"/></svg>See how it works</a>
       <p>For Mac. Trial packages for Windows and Linux.</p>
     </div>
-    <p class="pre"><span data-release="version">0.5.3</span> is a pre-release. You need a subscription to Codex, Antigravity or Claude Code. The notes can be wrong: check them against the slides.</p>
+    <p class="pre"><span data-release="version">0.5.4</span> is a pre-release. You need a subscription to Codex, Antigravity or Claude Code. The notes can be wrong: check them against the slides.</p>
     <ol class="talk" aria-label="Sample transcript">
         <li><time>00:00</time><span>Good morning. Today we move from estimation to hypothesis testing, which is the second half of inference.</span></li>
         <li><time>00:21</time><span>Last week we built confidence intervals. A test asks a sharper question: is the data compatible with one specific value?</span></li>
@@ -126,7 +126,7 @@
       <ol class="steps">
         <li>
           <div class="say"><h3>Calendar</h3>
-            <div class="more"><div><p>Connect it with its iCal link. If you turn on automatic recording, the lectures record by themselves.</p><p>Even with the app closed. The computer must be on, awake, with the lid open.</p></div></div></div>
+            <div class="more"><div><p>Connect it with its iCal link. Automatic recording starts only for the lectures of your courses.</p><p>Even with the app closed. The computer must be on, awake, with the lid open.</p></div></div></div>
           <figure class="shot s1"><div class="view"><picture><source media="(max-width: 40rem) and (prefers-color-scheme: dark)" srcset="../assets/shots/calendario-stretto-en-dark-960.webp 960w, ../assets/shots/calendario-stretto-en-dark.webp 1920w" sizes="215vw" width="1920" height="1652"><source media="(max-width: 40rem)" srcset="../assets/shots/calendario-stretto-en-light-960.webp 960w, ../assets/shots/calendario-stretto-en-light.webp 1920w" sizes="215vw" width="1920" height="1652"><source media="(prefers-color-scheme: dark)" srcset="../assets/shots/calendario-en-dark-1200.webp 1200w, ../assets/shots/calendario-en-dark.webp 2400w" sizes="(max-width: 62rem) 180vw, 106vw"><img src="../assets/shots/calendario-en-light-1200.webp" srcset="../assets/shots/calendario-en-light-1200.webp 1200w, ../assets/shots/calendario-en-light.webp 2400w" sizes="(max-width: 62rem) 180vw, 106vw" width="2400" height="1600" loading="lazy" decoding="async" alt="The MyNotes weekly calendar with the lectures of four courses; a line marks 9:57 on Thursday, during Statistics 7."></picture></div></figure>
         </li>
         <li>
@@ -224,6 +224,7 @@
       <div><dt>Interruptions</dt><dd>If something stops halfway, what was paid for is kept, and MyNotes says what going on costs.</dd></div>
       <div><dt>NOTA AI</dt><dd>Write “NOTA AI: clarify this step” in your own notes and the next notes explain it.</dd></div>
       <div><dt>Several lectures at once</dt><dd>Pick as many as you want. They are written one at a time, and each knows the ones before.</dd></div>
+      <div><dt>Feedback</dt><dd>A problem or an idea, from every screen. It leaves only when you press Send.</dd></div>
       <div><dt>Style</dt><dd>For each course: more or less detail, text or lists, how many images, recap and review questions.</dd></div>
       <div><dt>Time</dt><dd>Writing a lecture is meant to take about ten minutes and stops at twenty. Transcription comes on top.</dd></div>
     </dl>
@@ -244,27 +245,27 @@
       <summary>Files for Mac, Windows and Linux</summary>
       <ol class="toc">
         <li data-os="mac">
-          <div class="row"><h3>Mac</h3><span class="dots" aria-hidden="true"></span><a class="btn" data-release="mac-url" href="https://github.com/gabrizanni/mynotes/releases/download/v0.5.3/MyNotes-0.5.3-macOS-arm64.dmg"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5"/><path d="M5 20h14"/></svg>Download the .dmg</a></div>
+          <div class="row"><h3>Mac</h3><span class="dots" aria-hidden="true"></span><a class="btn" data-release="mac-url" href="https://github.com/gabrizanni/mynotes/releases/download/v0.5.4/MyNotes-0.5.4-macOS-arm64.dmg"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5"/><path d="M5 20h14"/></svg>Download the .dmg</a></div>
           <p><strong>Main version.</strong> Apple Silicon (M1 or newer), macOS 14 or later, about 5 GB free. <span data-release="mac-size">37 MB</span>, then about 1 GB at the first launch.</p>
-          <details class="check"><summary>Check the downloaded file</summary><p>This command must answer with the same code.</p><code>shasum -a 256 <span data-release="mac-file">MyNotes-0.5.3-macOS-arm64.dmg</span></code><p>SHA-256</p><code data-release="mac-sha256">cd5573636318332e654e0850ee2e64c76bc2473a09603090a973041d2e7dd961</code></details>
+          <details class="check"><summary>Check the downloaded file</summary><p>This command must answer with the same code.</p><code>shasum -a 256 <span data-release="mac-file">MyNotes-0.5.4-macOS-arm64.dmg</span></code><p>SHA-256</p><code data-release="mac-sha256">9a9835c1c1c30265fea1436ccc93434fe3829e68d66e0ad65f1089611fa75cb8</code></details>
         </li>
         <li data-os="windows">
-          <div class="row"><h3>Windows 11</h3><span class="dots" aria-hidden="true"></span><a class="btn" data-release="windows-url" href="https://github.com/gabrizanni/mynotes/releases/download/v0.5.3/MyNotes-0.5.3-Windows-x64-trial.exe"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5"/><path d="M5 20h14"/></svg>Download the .exe installer</a></div>
-          <p><strong>Trial package</strong>, x64, unsigned installer. Tried on a first real PC up to the course page; recording from the microphone is not verified. <span data-release="windows-size">629 MB</span>, then the speech model (1.6 GB) at the first launch.</p>
-          <details class="check"><summary>Check the downloaded file</summary><p>In PowerShell, this command must answer with the same code.</p><code>Get-FileHash <span data-release="windows-file">MyNotes-0.5.3-Windows-x64-trial.exe</span></code><p>SHA-256</p><code data-release="windows-sha256">ffb093cb6f20e5fb9eceb88e5cc723a1cbb4737088457880eb046e5b8ccc1c0a</code></details>
+          <div class="row"><h3>Windows 11</h3><span class="dots" aria-hidden="true"></span><a class="btn" data-release="windows-url" href="https://github.com/gabrizanni/mynotes/releases/download/v0.5.4/MyNotes-0.5.4-Windows-x64-trial.exe"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5"/><path d="M5 20h14"/></svg>Download the .exe installer</a></div>
+          <p><strong>Trial package</strong>, x64, unsigned installer. Tried on GitHub’s computers from first launch to Word; on a real PC only the previous version, up to the course page. Never tried with a real microphone. <span data-release="windows-size">629 MB</span>, then the speech model (1.6 GB) at the first launch.</p>
+          <details class="check"><summary>Check the downloaded file</summary><p>In PowerShell, this command must answer with the same code.</p><code>Get-FileHash <span data-release="windows-file">MyNotes-0.5.4-Windows-x64-trial.exe</span></code><p>SHA-256</p><code data-release="windows-sha256">f53466cdb3207821acb5163e47eca769644d71e87a29dbb318bd0c0d1ab42535</code></details>
         </li>
         <li data-os="linux">
-          <div class="row"><h3>Ubuntu and Debian</h3><span class="dots" aria-hidden="true"></span><a class="btn" data-release="deb-url" href="https://github.com/gabrizanni/mynotes/releases/download/v0.5.3/MyNotes-0.5.3-Linux-amd64-trial.deb"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5"/><path d="M5 20h14"/></svg>Download the .deb</a></div>
+          <div class="row"><h3>Ubuntu and Debian</h3><span class="dots" aria-hidden="true"></span><a class="btn" data-release="deb-url" href="https://github.com/gabrizanni/mynotes/releases/download/v0.5.4/MyNotes-0.5.4-Linux-amd64-trial.deb"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5"/><path d="M5 20h14"/></svg>Download the .deb</a></div>
           <p><strong>Trial package</strong>, x86-64. Tried on Ubuntu 24.04, not yet on a real PC. <span data-release="deb-size">34 MB</span>, then the speech model (1.6 GB) and other components at the first launch.</p>
-          <details class="check"><summary>Check the downloaded file</summary><p>This command must answer with the same code.</p><code>sha256sum <span data-release="deb-file">MyNotes-0.5.3-Linux-amd64-trial.deb</span></code><p>SHA-256</p><code data-release="deb-sha256">ef64a4c690711b6e21d99d72d0e91c1a04468be69d53ba01efa0c4964fe3a63b</code></details>
+          <details class="check"><summary>Check the downloaded file</summary><p>This command must answer with the same code.</p><code>sha256sum <span data-release="deb-file">MyNotes-0.5.4-Linux-amd64-trial.deb</span></code><p>SHA-256</p><code data-release="deb-sha256">daf3924e2ca210d5bd360b30f65977c5730f0b2ccbb681f46f54876943cb5b17</code></details>
         </li>
         <li data-os="linux">
-          <div class="row"><h3>Other Linux</h3><span class="dots" aria-hidden="true"></span><a class="btn" data-release="appimage-url" href="https://github.com/gabrizanni/mynotes/releases/download/v0.5.3/MyNotes-0.5.3-Linux-x86_64-trial.AppImage"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5"/><path d="M5 20h14"/></svg>Download the AppImage</a></div>
+          <div class="row"><h3>Other Linux</h3><span class="dots" aria-hidden="true"></span><a class="btn" data-release="appimage-url" href="https://github.com/gabrizanni/mynotes/releases/download/v0.5.4/MyNotes-0.5.4-Linux-x86_64-trial.AppImage"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5"/><path d="M5 20h14"/></svg>Download the AppImage</a></div>
           <p><strong>Trial package</strong>, x86-64. Tried only on Ubuntu 24.04, not yet on a real PC. It takes a few seconds before playing a recording. <span data-release="appimage-size">120 MB</span>, then the speech model (1.6 GB) and other components at the first launch.</p>
-          <details class="check"><summary>Check the downloaded file</summary><p>This command must answer with the same code.</p><code>sha256sum <span data-release="appimage-file">MyNotes-0.5.3-Linux-x86_64-trial.AppImage</span></code><p>SHA-256</p><code data-release="appimage-sha256">740e58d9ced98ec1d7e4d33941add9826c85484528d5efdbbbc636da847b458a</code></details>
+          <details class="check"><summary>Check the downloaded file</summary><p>This command must answer with the same code.</p><code>sha256sum <span data-release="appimage-file">MyNotes-0.5.4-Linux-x86_64-trial.AppImage</span></code><p>SHA-256</p><code data-release="appimage-sha256">46a832ed3f80f79239e4d5809484146d52fd0c5f0442c7299f61152f785baf7a</code></details>
         </li>
       </ol>
-      <p class="ver">Version <span data-release="version">0.5.3</span>, pre-release. The files come from <a data-release="page-url" href="https://github.com/gabrizanni/mynotes/releases/tag/v0.5.3">GitHub</a>.</p>
+      <p class="ver">Version <span data-release="version">0.5.4</span>, pre-release. The files come from <a data-release="page-url" href="https://github.com/gabrizanni/mynotes/releases/tag/v0.5.4">GitHub</a>.</p>
 
       <h2 id="assistant">Install the assistant</h2>
       <p class="bots-lead">One is enough: the one you already use. If its program is already in your terminal, skip this step. First open the terminal:</p>
@@ -273,7 +274,7 @@
         <li data-os="windows"><strong>Windows.</strong> Open the Start menu, type “PowerShell”, press Enter.</li>
         <li data-os="linux"><strong>Linux.</strong> Press Ctrl + Alt + T.</li>
       </ul>
-      <p class="bots-lead">Copy the line of your assistant, paste it into that window and press Enter. When it has finished, close the window and open a new one.</p>
+      <p class="bots-lead">Copy the line of your assistant, paste it into that window and press Enter. When it has finished, close the window and open a new one. If the program is missing, MyNotes also shows you the line at the first launch and checks again by itself.</p>
       <div class="bots">
         <section>
           <h3>Codex</h3>
@@ -312,7 +313,7 @@
           <p><a href="https://code.claude.com/docs/en/setup">Official Claude Code guide</a></p>
         </section>
       </div>
-      <p class="ver"><a data-release="install-url" href="https://github.com/gabrizanni/mynotes/blob/v0.5.3/docs/INSTALL.md">Full installation guide</a></p>
+      <p class="ver"><a data-release="install-url" href="https://github.com/gabrizanni/mynotes/blob/v0.5.4/docs/INSTALL.md">Full installation guide</a></p>
 
       <h2 id="first-launch">First launch</h2>
       <div class="start">
@@ -338,7 +339,7 @@
         <section data-os="linux">
           <h3>Linux</h3>
           <ol>
-            <li><div>On Ubuntu and Debian, from the folder of the file: <code>sudo apt install ./<span data-release="deb-file">MyNotes-0.5.3-Linux-amd64-trial.deb</span></code></div></li>
+            <li><div>On Ubuntu and Debian, from the folder of the file: <code>sudo apt install ./<span data-release="deb-file">MyNotes-0.5.4-Linux-amd64-trial.deb</span></code></div></li>
             <li>The first setup downloads the speech model (1.6 GB) and the other components.</li>
             <li>If LibreOffice is missing, it downloads that too (213 MB), with no administrator password.</li>
           </ol>
@@ -354,15 +355,18 @@
     <div class="stay">
       <h3>Stays on your computer</h3>
       <ul><li>the audio, and the work of transcribing it</li><li>your notebook file</li><li>the Word files</li><li>calendar links and settings</li></ul>
-      <p>MyNotes has no account and no statistics. It never sees the assistant’s password and stores no keys.</p>
+      <p>MyNotes has no account and no statistics: it only has a small service that receives the reports you choose to send. It never sees the assistant’s password and stores no keys.</p>
       <p>It also uses the network to download its components (Python and packages, speech model, LibreOffice) and to read the calendars you connect.</p>
     </div>
     <div class="goes">
       <h3>Goes to the assistant, when you ask for notes or write in the chat</h3>
       <ul><li>the transcript</li><li>the selected slides and relevant images</li><li>your own notes on that lecture, or the whole file if it has no headings such as “Lesson 3”</li><li>the notes of earlier lectures of the course</li><li>the name of the course and what you wrote about it, your studies and your preferences</li><li>in the chat, what you write and the files the assistant opens to answer you</li></ul>
       <p>Your account, its terms, data retention and possible costs apply. So MyNotes is not an offline AI.</p>
-      <p>In the chat, Claude Code can only read files and run MyNotes commands; Antigravity can only read and answer. Codex can also run other commands in the MyNotes folder, deleting files included: the app warns you.</p>
-      <p><a data-release="privacy-url" href="https://github.com/gabrizanni/mynotes/blob/v0.5.3/docs/PRIVACY.md">Privacy in the documents</a></p>
+      <p>In the chat, Claude Code can only read files and run MyNotes commands; Antigravity can only read and answer. Codex can also run other commands in the MyNotes folder, deleting files included, and can read any file that you can, your private calendar links included.</p>
+      <h3>Goes to who makes MyNotes, only when you press Send in Feedback</h3>
+      <ul><li>your words, as you write them</li><li>your email, if you want an answer</li><li>unless you turn them off, technical data: versions, system, language and page, checks, recorder and microphone, assistant and models, recent error codes and errors</li></ul>
+      <p>The technical data never include audio, transcripts, notes, course names, calendar links, folders or your user name. You see everything before sending. The report goes to a service on Vercel, which keeps it as a private file and can send a copy by email through Resend; MyNotes does not save your IP address. It is kept until it is deleted: to ask for that, send another one with the code you were given.</p>
+      <p><a data-release="privacy-url" href="https://github.com/gabrizanni/mynotes/blob/v0.5.4/docs/PRIVACY.md">Privacy in the documents</a></p>
     </div>
   </section>
 
@@ -375,12 +379,13 @@
         <tr><td data-l="Tried">Notes of nine real lectures from four courses, read by another model beside transcript and slides</td><td data-l="Not tried yet">A student reading them to say what is missing; how much they change if a lecture is written again</td></tr>
         <tr><td data-l="Tried">The installed app on GitHub’s Windows Server 2025 and Ubuntu 24.04 computers, from first launch to Word, with a fake assistant</td><td data-l="Not tried yet">A real PC with Linux. On Ubuntu 22.04, Debian 12 and Fedora: the window and the recorder</td></tr>
         <tr><td data-l="Tried">Recorders with a virtual microphone, interrupted midway</td><td data-l="Not tried yet">A real microphone, after the latest recorder changes</td></tr>
-        <tr><td data-l="Tried">On a first real Windows PC: installation and use up to the course page</td><td data-l="Not tried yet">On that PC, recording from the microphone and the notes in Word</td></tr>
+        <tr><td data-l="Tried">On a first real Windows PC, with the previous version: installation and use up to the course page</td><td data-l="Not tried yet">The new screens on a real PC; there, the microphone and the notes in Word</td></tr>
+        <tr><td data-l="Tried">The feedback service, with a test report</td><td data-l="Not tried yet">The install commands of the assistants, run by a person</td></tr>
       </tbody>
     </table>
     <details class="known">
-      <summary>Three known issues</summary>
-      <ul><li>Final questions sometimes ask about something the notes already explained.</li><li>If you move the MyNotes folder, you have to put it back.</li><li>Two overlapping calendar events become one recording, unless they belong to two of your courses: then you choose.</li></ul>
+      <summary>Four known issues</summary>
+      <ul><li>With Codex, the assistant in the chat can read any file that you can, your private calendar links included.</li><li>Final questions sometimes ask about something the notes already explained.</li><li>If you move the MyNotes folder, you have to put it back.</li><li>Two overlapping calendar events become one recording, unless they belong to two of your courses: then you choose.</li></ul>
     </details>
   </section>
 

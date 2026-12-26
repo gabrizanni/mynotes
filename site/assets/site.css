@@ -359,6 +359,8 @@ summary:hover{text-decoration:underline;text-underline-offset:.2em;color:var(--p
 .ver{margin-top:1.4rem;color:var(--page-soft)}
 
 .files h2{margin:clamp(3rem,4.5vw,4.25rem) 0 clamp(1.5rem,2.5vw,2.25rem)}
+.goes p+h3{margin-top:2.25rem}
+
 /* The assistant: the lines to paste, one column each */
 .bots-lead{max-width:44rem;color:var(--page-soft)}
 .how{list-style:none;display:grid;gap:.35rem;margin:.9rem 0 1.6rem;color:var(--page-soft)}

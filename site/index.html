@@ -46,8 +46,8 @@
   ],
   "applicationCategory": "EducationalApplication",
   "operatingSystem": "macOS 14 or later (Apple Silicon), Windows 11 x64, Linux x86-64",
-  "softwareVersion": "0.5.3",
-  "downloadUrl": "https://github.com/gabrizanni/mynotes/releases/tag/v0.5.3",
+  "softwareVersion": "0.5.4",
+  "downloadUrl": "https://github.com/gabrizanni/mynotes/releases/tag/v0.5.4",
   "softwareRequirements": "Abbonamento a Codex, Antigravity o Claude Code, con il suo programma da Terminale",
   "license": "https://github.com/gabrizanni/mynotes/blob/main/LICENSE",
   "isAccessibleForFree": true,
@@ -89,7 +89,7 @@
       <a class="btn by-phone" href="#percorso"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v15m-6-6 6 6 6-6"/></svg>Guarda come funziona</a>
       <p>Per Mac. Pacchetti di prova per Windows e Linux.</p>
     </div>
-    <p class="pre">La <span data-release="version">0.5.3</span> è una pre-release. Serve l’abbonamento a Codex, Antigravity o Claude Code. Gli appunti possono sbagliare: confrontali con le slide.</p>
+    <p class="pre">La <span data-release="version">0.5.4</span> è una pre-release. Serve l’abbonamento a Codex, Antigravity o Claude Code. Gli appunti possono sbagliare: confrontali con le slide.</p>
     <ol class="talk" aria-label="Trascrizione di esempio">
         <li><time>00:00</time><span>Buongiorno. Oggi passiamo dalla stima al test di ipotesi, la seconda metà dell’inferenza.</span></li>
         <li><time>00:21</time><span>La volta scorsa abbiamo costruito gli intervalli di confidenza. Un test fa una domanda più precisa: i dati sono compatibili con un certo valore?</span></li>
@@ -126,7 +126,7 @@
       <ol class="steps">
         <li>
           <div class="say"><h3>Calendario</h3>
-            <div class="more"><div><p>Lo colleghi con il suo link iCal. Se attivi la registrazione automatica, le lezioni si registrano da sole.</p><p>Anche ad app chiusa. Il computer deve essere acceso, sveglio e con il coperchio aperto.</p></div></div></div>
+            <div class="more"><div><p>Lo colleghi con il suo link iCal. La registrazione automatica parte solo per le lezioni dei tuoi corsi.</p><p>Anche ad app chiusa. Il computer deve essere acceso, sveglio e con il coperchio aperto.</p></div></div></div>
           <figure class="shot s1"><div class="view"><picture><source media="(max-width: 40rem) and (prefers-color-scheme: dark)" srcset="assets/shots/calendario-stretto-it-dark-960.webp 960w, assets/shots/calendario-stretto-it-dark.webp 1920w" sizes="215vw" width="1920" height="1652"><source media="(max-width: 40rem)" srcset="assets/shots/calendario-stretto-it-light-960.webp 960w, assets/shots/calendario-stretto-it-light.webp 1920w" sizes="215vw" width="1920" height="1652"><source media="(prefers-color-scheme: dark)" srcset="assets/shots/calendario-it-dark-1200.webp 1200w, assets/shots/calendario-it-dark.webp 2400w" sizes="(max-width: 62rem) 180vw, 106vw"><img src="assets/shots/calendario-it-light-1200.webp" srcset="assets/shots/calendario-it-light-1200.webp 1200w, assets/shots/calendario-it-light.webp 2400w" sizes="(max-width: 62rem) 180vw, 106vw" width="2400" height="1600" loading="lazy" decoding="async" alt="Il calendario settimanale di MyNotes con le lezioni di quattro corsi; una linea segna le 9:57 di giovedì, durante la lezione 7 di Statistica."></picture></div></figure>
         </li>
         <li>
@@ -224,6 +224,7 @@
       <div><dt>Interruzioni</dt><dd>Se qualcosa si ferma a metà, ciò che è già pagato resta, e MyNotes dice quanto costa continuare.</dd></div>
       <div><dt>NOTA AI</dt><dd>Scrivi «NOTA AI: chiarisci questo passaggio» nei tuoi appunti: i prossimi appunti lo spiegano.</dd></div>
       <div><dt>Più lezioni insieme</dt><dd>Ne scegli quante vuoi. Sono scritte una alla volta, e ognuna conosce quelle prima.</dd></div>
+      <div><dt>Segnala</dt><dd>Un problema o un’idea, da ogni schermata. Parte solo quando premi Invia.</dd></div>
       <div><dt>Stile</dt><dd>Per ogni corso: più o meno dettaglio, testo o elenchi, quante immagini, riepilogo e domande di ripasso.</dd></div>
       <div><dt>Tempi</dt><dd>Scrivere una lezione dovrebbe richiedere circa dieci minuti e si ferma a venti. La trascrizione è a parte.</dd></div>
     </dl>
@@ -244,27 +245,27 @@
       <summary>File per Mac, Windows e Linux</summary>
       <ol class="toc">
         <li data-os="mac">
-          <div class="row"><h3>Mac</h3><span class="dots" aria-hidden="true"></span><a class="btn" data-release="mac-url" href="https://github.com/gabrizanni/mynotes/releases/download/v0.5.3/MyNotes-0.5.3-macOS-arm64.dmg"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5"/><path d="M5 20h14"/></svg>Scarica il .dmg</a></div>
+          <div class="row"><h3>Mac</h3><span class="dots" aria-hidden="true"></span><a class="btn" data-release="mac-url" href="https://github.com/gabrizanni/mynotes/releases/download/v0.5.4/MyNotes-0.5.4-macOS-arm64.dmg"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5"/><path d="M5 20h14"/></svg>Scarica il .dmg</a></div>
           <p><strong>Versione principale.</strong> Apple Silicon (M1 o successivo), macOS 14 o successivo, circa 5 GB liberi. <span data-release="mac-size">37 MB</span>, poi circa 1 GB al primo avvio.</p>
-          <details class="check"><summary>Controlla il file scaricato</summary><p>Questo comando deve rispondere con lo stesso codice.</p><code>shasum -a 256 <span data-release="mac-file">MyNotes-0.5.3-macOS-arm64.dmg</span></code><p>SHA-256</p><code data-release="mac-sha256">cd5573636318332e654e0850ee2e64c76bc2473a09603090a973041d2e7dd961</code></details>
+          <details class="check"><summary>Controlla il file scaricato</summary><p>Questo comando deve rispondere con lo stesso codice.</p><code>shasum -a 256 <span data-release="mac-file">MyNotes-0.5.4-macOS-arm64.dmg</span></code><p>SHA-256</p><code data-release="mac-sha256">9a9835c1c1c30265fea1436ccc93434fe3829e68d66e0ad65f1089611fa75cb8</code></details>
         </li>
         <li data-os="windows">
-          <div class="row"><h3>Windows 11</h3><span class="dots" aria-hidden="true"></span><a class="btn" data-release="windows-url" href="https://github.com/gabrizanni/mynotes/releases/download/v0.5.3/MyNotes-0.5.3-Windows-x64-trial.exe"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5"/><path d="M5 20h14"/></svg>Scarica l’installer .exe</a></div>
-          <p><strong>Pacchetto di prova</strong>, x64, installer non firmato. Provato su un primo PC vero fino alla pagina del corso; la registrazione dal microfono non è verificata. <span data-release="windows-size">629 MB</span>, poi il modello vocale (1,6 GB) al primo avvio.</p>
-          <details class="check"><summary>Controlla il file scaricato</summary><p>In PowerShell, questo comando deve rispondere con lo stesso codice.</p><code>Get-FileHash <span data-release="windows-file">MyNotes-0.5.3-Windows-x64-trial.exe</span></code><p>SHA-256</p><code data-release="windows-sha256">ffb093cb6f20e5fb9eceb88e5cc723a1cbb4737088457880eb046e5b8ccc1c0a</code></details>
+          <div class="row"><h3>Windows 11</h3><span class="dots" aria-hidden="true"></span><a class="btn" data-release="windows-url" href="https://github.com/gabrizanni/mynotes/releases/download/v0.5.4/MyNotes-0.5.4-Windows-x64-trial.exe"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5"/><path d="M5 20h14"/></svg>Scarica l’installer .exe</a></div>
+          <p><strong>Pacchetto di prova</strong>, x64, installer non firmato. Provato su computer di GitHub dal primo avvio al Word; su un PC vero solo la versione precedente, fino alla pagina del corso. Microfono vero mai provato. <span data-release="windows-size">629 MB</span>, poi il modello vocale (1,6 GB) al primo avvio.</p>
+          <details class="check"><summary>Controlla il file scaricato</summary><p>In PowerShell, questo comando deve rispondere con lo stesso codice.</p><code>Get-FileHash <span data-release="windows-file">MyNotes-0.5.4-Windows-x64-trial.exe</span></code><p>SHA-256</p><code data-release="windows-sha256">f53466cdb3207821acb5163e47eca769644d71e87a29dbb318bd0c0d1ab42535</code></details>
         </li>
         <li data-os="linux">
-          <div class="row"><h3>Ubuntu e Debian</h3><span class="dots" aria-hidden="true"></span><a class="btn" data-release="deb-url" href="https://github.com/gabrizanni/mynotes/releases/download/v0.5.3/MyNotes-0.5.3-Linux-amd64-trial.deb"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5"/><path d="M5 20h14"/></svg>Scarica il .deb</a></div>
+          <div class="row"><h3>Ubuntu e Debian</h3><span class="dots" aria-hidden="true"></span><a class="btn" data-release="deb-url" href="https://github.com/gabrizanni/mynotes/releases/download/v0.5.4/MyNotes-0.5.4-Linux-amd64-trial.deb"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5"/><path d="M5 20h14"/></svg>Scarica il .deb</a></div>
           <p><strong>Pacchetto di prova</strong>, x86-64. Provato su Ubuntu 24.04, non ancora su un PC vero. <span data-release="deb-size">34 MB</span>, poi il modello vocale (1,6 GB) e altri componenti al primo avvio.</p>
-          <details class="check"><summary>Controlla il file scaricato</summary><p>Questo comando deve rispondere con lo stesso codice.</p><code>sha256sum <span data-release="deb-file">MyNotes-0.5.3-Linux-amd64-trial.deb</span></code><p>SHA-256</p><code data-release="deb-sha256">ef64a4c690711b6e21d99d72d0e91c1a04468be69d53ba01efa0c4964fe3a63b</code></details>
+          <details class="check"><summary>Controlla il file scaricato</summary><p>Questo comando deve rispondere con lo stesso codice.</p><code>sha256sum <span data-release="deb-file">MyNotes-0.5.4-Linux-amd64-trial.deb</span></code><p>SHA-256</p><code data-release="deb-sha256">daf3924e2ca210d5bd360b30f65977c5730f0b2ccbb681f46f54876943cb5b17</code></details>
         </li>
         <li data-os="linux">
-          <div class="row"><h3>Altre Linux</h3><span class="dots" aria-hidden="true"></span><a class="btn" data-release="appimage-url" href="https://github.com/gabrizanni/mynotes/releases/download/v0.5.3/MyNotes-0.5.3-Linux-x86_64-trial.AppImage"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5"/><path d="M5 20h14"/></svg>Scarica l’AppImage</a></div>
+          <div class="row"><h3>Altre Linux</h3><span class="dots" aria-hidden="true"></span><a class="btn" data-release="appimage-url" href="https://github.com/gabrizanni/mynotes/releases/download/v0.5.4/MyNotes-0.5.4-Linux-x86_64-trial.AppImage"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5"/><path d="M5 20h14"/></svg>Scarica l’AppImage</a></div>
           <p><strong>Pacchetto di prova</strong>, x86-64. Provato solo su Ubuntu 24.04, non ancora su un PC vero. Prima di riprodurre una registrazione passa qualche secondo. <span data-release="appimage-size">120 MB</span>, poi il modello vocale (1,6 GB) e altri componenti al primo avvio.</p>
-          <details class="check"><summary>Controlla il file scaricato</summary><p>Questo comando deve rispondere con lo stesso codice.</p><code>sha256sum <span data-release="appimage-file">MyNotes-0.5.3-Linux-x86_64-trial.AppImage</span></code><p>SHA-256</p><code data-release="appimage-sha256">740e58d9ced98ec1d7e4d33941add9826c85484528d5efdbbbc636da847b458a</code></details>
+          <details class="check"><summary>Controlla il file scaricato</summary><p>Questo comando deve rispondere con lo stesso codice.</p><code>sha256sum <span data-release="appimage-file">MyNotes-0.5.4-Linux-x86_64-trial.AppImage</span></code><p>SHA-256</p><code data-release="appimage-sha256">46a832ed3f80f79239e4d5809484146d52fd0c5f0442c7299f61152f785baf7a</code></details>
         </li>
       </ol>
-      <p class="ver">Versione <span data-release="version">0.5.3</span>, pre-release. I file arrivano da <a data-release="page-url" href="https://github.com/gabrizanni/mynotes/releases/tag/v0.5.3">GitHub</a>.</p>
+      <p class="ver">Versione <span data-release="version">0.5.4</span>, pre-release. I file arrivano da <a data-release="page-url" href="https://github.com/gabrizanni/mynotes/releases/tag/v0.5.4">GitHub</a>.</p>
 
       <h2 id="assistente">Installa l’assistente</h2>
       <p class="bots-lead">Ne basta uno, quello che usi già. Se il suo programma è già nel Terminale, salta questo passo. Prima apri il Terminale:</p>
@@ -273,7 +274,7 @@
         <li data-os="windows"><strong>Windows.</strong> Apri il menu Start, scrivi «PowerShell», premi Invio.</li>
         <li data-os="linux"><strong>Linux.</strong> Premi Ctrl + Alt + T.</li>
       </ul>
-      <p class="bots-lead">Copia la riga del tuo assistente, incollala in quella finestra e premi Invio. Quando ha finito, chiudi la finestra e aprine una nuova.</p>
+      <p class="bots-lead">Copia la riga del tuo assistente, incollala in quella finestra e premi Invio. Quando ha finito, chiudi la finestra e aprine una nuova. Se il programma manca, MyNotes ti mostra la riga anche al primo avvio e ricontrolla da solo.</p>
       <div class="bots">
         <section>
           <h3>Codex</h3>
@@ -312,7 +313,7 @@
           <p><a href="https://code.claude.com/docs/en/setup">Guida ufficiale di Claude Code</a></p>
         </section>
       </div>
-      <p class="ver"><a data-release="install-url" href="https://github.com/gabrizanni/mynotes/blob/v0.5.3/docs/INSTALL.it.md">Guida completa di installazione</a></p>
+      <p class="ver"><a data-release="install-url" href="https://github.com/gabrizanni/mynotes/blob/v0.5.4/docs/INSTALL.it.md">Guida completa di installazione</a></p>
 
       <h2 id="avvio">Il primo avvio</h2>
       <div class="start">
@@ -338,7 +339,7 @@
         <section data-os="linux">
           <h3>Linux</h3>
           <ol>
-            <li><div>Su Ubuntu e Debian, dalla cartella del file: <code>sudo apt install ./<span data-release="deb-file">MyNotes-0.5.3-Linux-amd64-trial.deb</span></code></div></li>
+            <li><div>Su Ubuntu e Debian, dalla cartella del file: <code>sudo apt install ./<span data-release="deb-file">MyNotes-0.5.4-Linux-amd64-trial.deb</span></code></div></li>
             <li>Al primo avvio MyNotes scarica il modello vocale (1,6 GB) e gli altri componenti.</li>
             <li>Se manca LibreOffice, scarica anche quello (213 MB), senza password di amministratore.</li>
           </ol>
@@ -354,15 +355,18 @@
     <div class="stay">
       <h3>Resta sul computer</h3>
       <ul><li>l’audio, e il lavoro di trascriverlo</li><li>il file dei tuoi appunti</li><li>i Word</li><li>i link dei calendari e le impostazioni</li></ul>
-      <p>MyNotes non ha account né statistiche. La password dell’assistente non la vede, e non salva chiavi.</p>
+      <p>MyNotes non ha account né statistiche: ha solo un piccolo servizio che riceve le segnalazioni che scegli di inviare. La password dell’assistente non la vede, e non salva chiavi.</p>
       <p>Usa la rete anche per scaricare i componenti (Python e pacchetti, modello vocale, LibreOffice) e per leggere i calendari che colleghi.</p>
     </div>
     <div class="goes">
       <h3>Va all’assistente, quando chiedi gli appunti o scrivi nella chat</h3>
       <ul><li>la trascrizione</li><li>le slide scelte e le immagini pertinenti</li><li>i tuoi appunti di quella lezione, o tutto il file se non ha titoli come «Lezione 3»</li><li>gli appunti delle lezioni precedenti del corso</li><li>il nome del corso e ciò che hai scritto sul corso, sui tuoi studi e sulle tue preferenze</li><li>nella chat, ciò che scrivi e i file che l’assistente apre per risponderti</li></ul>
       <p>Valgono il tuo account, le sue condizioni, la sua conservazione dei dati e i suoi eventuali costi. MyNotes quindi non è un’AI offline.</p>
-      <p>Nella chat Claude Code può solo leggere file ed eseguire comandi di MyNotes; Antigravity può solo leggere e rispondere. Codex può eseguire anche altri comandi nella cartella di MyNotes, compreso eliminare file: l’app ti avvisa.</p>
-      <p><a data-release="privacy-url" href="https://github.com/gabrizanni/mynotes/blob/v0.5.3/docs/PRIVACY.md">La privacy nei documenti (in inglese)</a></p>
+      <p>Nella chat Claude Code può solo leggere file ed eseguire comandi di MyNotes; Antigravity può solo leggere e rispondere. Codex può eseguire anche altri comandi nella cartella di MyNotes, compreso eliminare file, e può leggere qualsiasi file del tuo utente, compresi i link privati dei calendari.</p>
+      <h3>Va a chi fa MyNotes, solo quando premi Invia in «Segnala»</h3>
+      <ul><li>le tue parole, come le scrivi</li><li>l’email, se vuoi una risposta</li><li>se non li togli, dati tecnici: versioni, sistema, lingua e schermata, controlli, registratore e microfono, assistente e modelli, codici ed errori recenti</li></ul>
+      <p>Nei dati tecnici mai audio, trascrizioni, appunti, nomi di corsi, link dei calendari, cartelle o il tuo nome utente. Prima di inviare vedi tutto. La segnalazione va a un servizio su Vercel, che la conserva come file privato e può mandarne copia per email con Resend; MyNotes non salva il tuo indirizzo IP. Resta finché non viene cancellata: per chiederlo, inviane un’altra con il codice che hai ricevuto.</p>
+      <p><a data-release="privacy-url" href="https://github.com/gabrizanni/mynotes/blob/v0.5.4/docs/PRIVACY.md">La privacy nei documenti (in inglese)</a></p>
     </div>
   </section>
 
@@ -375,12 +379,13 @@
         <tr><td data-l="Provato">Appunti di nove lezioni vere di quattro corsi, letti da un altro modello accanto a trascrizione e slide</td><td data-l="Non ancora provato">Uno studente che li legge e dice cosa manca; quanto cambiano se la lezione viene riscritta</td></tr>
         <tr><td data-l="Provato">L’app installata su Windows Server 2025 e Ubuntu 24.04 di GitHub, dal primo avvio al Word, con un finto assistente</td><td data-l="Non ancora provato">Un PC vero con Linux. Su Ubuntu 22.04, Debian 12 e Fedora: la finestra e il registratore</td></tr>
         <tr><td data-l="Provato">Registratori con microfono virtuale, interrotti a metà</td><td data-l="Non ancora provato">Un microfono vero, dopo le ultime modifiche al registratore</td></tr>
-        <tr><td data-l="Provato">Su un primo PC Windows vero: installazione e uso fino alla pagina del corso</td><td data-l="Non ancora provato">Su quel PC, la registrazione dal microfono e gli appunti nel Word</td></tr>
+        <tr><td data-l="Provato">Su un primo PC Windows vero, con la versione precedente: installazione e uso fino alla pagina del corso</td><td data-l="Non ancora provato">Le schermate nuove su un PC vero; lì, il microfono e gli appunti nel Word</td></tr>
+        <tr><td data-l="Provato">Il servizio delle segnalazioni, con una segnalazione di prova</td><td data-l="Non ancora provato">I comandi d’installazione degli assistenti, eseguiti da una persona</td></tr>
       </tbody>
     </table>
     <details class="known">
-      <summary>Tre difetti noti</summary>
-      <ul><li>Le domande finali a volte chiedono qualcosa che gli appunti hanno già spiegato.</li><li>Se sposti la cartella di MyNotes, devi rimetterla al suo posto.</li><li>Due eventi del calendario sovrapposti diventano una registrazione sola, a meno che siano di due tuoi corsi: lì scegli tu.</li></ul>
+      <summary>Quattro difetti noti</summary>
+      <ul><li>Con Codex, l’assistente nella chat può leggere qualsiasi file del tuo utente, compresi i link privati dei calendari.</li><li>Le domande finali a volte chiedono qualcosa che gli appunti hanno già spiegato.</li><li>Se sposti la cartella di MyNotes, devi rimetterla al suo posto.</li><li>Due eventi del calendario sovrapposti diventano una registrazione sola, a meno che siano di due tuoi corsi: lì scegli tu.</li></ul>
     </details>
   </section>
 
