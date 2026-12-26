@@ -141,20 +141,28 @@ def contains(title, phrase):
     return bool(needle) and f" {needle} " in f" {haystack} "
 
 
+def starts_words(title, text):
+    """What a search of the student finds: the words typed, the last one also only begun."""
+    haystack, needle = title_key(title), title_key(text)
+    return bool(needle) and f" {needle}" in f" {haystack}"
+
+
 def classify(title, source, courses, details):
     said = named_rule(source, title)
     if said and (said["courseCode"] is None or said["courseCode"] in courses):
         return said["courseCode"], [said["courseCode"]] if said["courseCode"] else []
-    rules = [(m["match"], m["courseCode"]) for m in source.get("mappings", []) if not m.get("exact") and m["courseCode"] in courses]
+    rules = [(m["match"], m["courseCode"], starts_words if m.get("search") else contains)
+             for m in source.get("mappings", []) if not m.get("exact") and m["courseCode"] in courses]
     known = details or [{"code": c, "name": c} for c in courses]
     # The name of a course is only its own, also when it is still the code of one that had it before.
     real = {title_key(c["name"]) for c in known}
     names = [(c["name"], c["code"]) for c in known]
     names += [(other, c["code"]) for c in known for other in [c["code"], *c.get("aliases", [])] if title_key(other) not in real]
-    found = [phrase for phrase, _ in rules + names if contains(title, phrase)]
+    found = [phrase for phrase, _, finds in rules if finds(title, phrase)] + [phrase for phrase, _ in names if contains(title, phrase)]
     # "Economia" says nothing of a title that has the whole "Economia aziendale".
     whole = {phrase for phrase in found if not any(contains(longer, phrase) and not contains(phrase, longer) for longer in found)}
-    candidates = {code for phrase, code in rules if phrase in whole} or {code for phrase, code in names if phrase in whole}
+    candidates = ({code for phrase, code, finds in rules if phrase in whole and finds(title, phrase)}
+                  or {code for phrase, code in names if phrase in whole})
     ordered = sorted(candidates & courses)
     return (ordered[0] if len(ordered) == 1 else None), ordered
 

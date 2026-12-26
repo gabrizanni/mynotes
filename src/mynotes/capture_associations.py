@@ -297,6 +297,64 @@ def exclude_title(store, source_id, title):
     return {'status': 'EXCLUDED', 'sourceID': source_id, 'title': title.strip()}
 
 
+def add_search(store, source_id, course, text):
+    """The student looks for a word in the names of a calendar: what has it, now and at every refresh, is a lesson of the course."""
+    from .capture_calendar import starts_words, title_key
+    text = _searched(text)
+    courses = store.workspace.configuration_store().load()['courses']
+    if course not in {c['code'] for c in courses}:
+        raise capture.CaptureError('Questo corso non c’è più: aggiorna la pagina e scegline un altro.')
+    with store.lock():
+        config, source = _with_rules(store, source_id)
+        kept = [m for m in source.get('mappings', []) if not (m.get('search') and title_key(m['match']) == title_key(text))]
+        source['mappings'] = [*kept, {'match': text, 'courseCode': course, 'search': True}]
+        now = _read_again(store, config, source, courses)
+        records = sum(event['sourceID'] == source_id and event['startsAt'] > now and event['eligibility'] == 'SCHEDULED'
+                      and event['courseCode'] == course and starts_words(event['title'], text) for event in store.schedule()['events'])
+    return {'status': 'SAVED', 'sourceID': source_id, 'courseCode': course, 'text': text, 'records': records}
+
+
+def remove_search(store, source_id, text):
+    """What was recorded only for this word is not recorded any more."""
+    from .capture_calendar import title_key
+    text = _searched(text)
+    courses = store.workspace.configuration_store().load()['courses']
+    with store.lock():
+        config, source = _with_rules(store, source_id)
+        source['mappings'] = [m for m in source.get('mappings', []) if not (m.get('search') and title_key(m['match']) == title_key(text))]
+        _read_again(store, config, source, courses)
+    return {'status': 'REMOVED', 'sourceID': source_id, 'text': text}
+
+
+def _searched(text):
+    from .capture_calendar import title_key
+    text = text.strip() if isinstance(text, str) else ''
+    if not 3 <= len(title_key(text).replace(' ', '')) or len(text) > 80:
+        raise capture.CaptureError('Scrivi da 3 a 80 lettere o numeri presenti nel titolo degli eventi.')
+    return text
+
+
+def _with_rules(store, source_id):
+    """The configuration and the calendar in it that takes a rule on its names."""
+    config = store.config()
+    source = next((s for s in config['sources'] if s['sourceID'] == source_id), None)
+    if source is None:
+        raise capture.CaptureError('Questo calendario non è più collegato: aggiorna la pagina.')
+    if source.get('importMode', 'mapped') not in capture.COMPLETE_MODES:
+        raise capture.CaptureError('Questo calendario usa ancora le vecchie regole: collegalo di nuovo per cercare nei titoli.')
+    return config, source
+
+
+def _read_again(store, config, source, courses):
+    """The lessons to come take the new rules at once, without a network; returns the moment from which they count."""
+    from .capture_calendar import recognize_again
+    events, now = store.source_events(), capture.iso(datetime.now(UTC))
+    recognize_again(events, source, courses, now)
+    store.save_schedule(events, config)
+    store.save_config(config)
+    return now
+
+
 def linked_recording(workspace, lecture_id):
     from .transcription_queue import library
     candidates=[r for r in library(workspace) if r.get('lecture_id')==lecture_id]

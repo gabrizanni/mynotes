@@ -719,6 +719,15 @@ and "Physics 2" are two. What the calendar cancelled, or no longer has, is not t
 - `capture.excludeTitle {source, title}`: what has this name is not a lesson, now and at every refresh, also with
   the words of a course in it. It answers `{status: "EXCLUDED", sourceID, title}`. `capture.assign` with a
   `rule` for the same name undoes it. A lesson already begun keeps its course.
+- `capture.addSearch {source, course, text}`: every event whose title has these words, the last one also only
+  begun, is a lesson of the course, now and at every refresh. Words are compared as runs of letters and digits,
+  without case. 3 to 80 of them. It answers `{status: "SAVED", sourceID, courseCode, text, records}`, `records`
+  being the events to come that are recorded thanks to it, and replaces the search with the same words. It is in
+  `sources[].mappings` as `{match, courseCode, search: true}`. A name left out with `capture.excludeTitle` stays
+  out. `capture.removeSearch {source, text}` answers `{status: "REMOVED", sourceID, text}`.
+- The assistant of the app reads the names of the calendar in `state/chat-calendar.json`, written at every turn
+  and without any link. It cannot change them: it writes `mynotes:/calendar/record?source=&course=&text=` or
+  `mynotes:/calendar/skip?source=&title=`, which the app shows as a button that says what it will do.
 - `modeChosen` of a source is `true` after `capture.setImportMode`. While it is `false`, nobody was asked whether the
   events without a course of an `all_timed` calendar are lessons: ask, and send the answer, `courses` or `all_timed`.
 
@@ -1253,6 +1262,7 @@ The address of the service is `ENDPOINT` in `src/mynotes/feedback.py` and nowher
 | `assistant.list` | fast | `limit`?: integer (1-200) | `{sessions: [{id, title, provider, model, effort, resume, createdAt, updatedAt, turns, state, running, restrictedToMyNotes, answersOnly}]}` | — | -32602 |
 | `assistant.send` | job | `sessionId`: string<br>`message`: string<br>`context`?: json | `{sessionId, turnId}` | `assistant.delta`, `assistant.tool`, `assistant.done`, `assistant.error` | -32602, -32007, -32008 |
 | `assistant.start` | job | `message`: string<br>`provider`?: string (codex \| agy \| claude)<br>`model`?: string<br>`effort`?: string<br>`context`?: json | `{sessionId, turnId, session}`; `session` is a row of `assistant.list`, with `restrictedToMyNotes`; the chat role's agent and model unless given | `assistant.delta`, `assistant.tool`, `assistant.done`, `assistant.error` | -32602, -32001, -32008 |
+| `capture.addSearch` | slow | `source`: string<br>`course`: string<br>`text`: string | `{exitCode, data}` of `mynotes capture add-search` | — | -32602, -32001 |
 | `capture.addLesson` | slow | `lesson`: json | `{exitCode, data}` of `mynotes capture add-lesson` | — | -32602, -32001 |
 | `capture.assign` | slow | `assignments`: json | `{exitCode, data}` of `mynotes capture assign` | — | -32602, -32001 |
 | `capture.configure` | slow | `config`?: json | `{exitCode, data}` of `mynotes capture configure` | — | -32602, -32001 |
@@ -1267,6 +1277,7 @@ The address of the service is `ENDPOINT` in `src/mynotes/feedback.py` and nowher
 | `capture.pause` | slow | — | `{exitCode, data}` of `mynotes capture pause` | — | -32602, -32001 |
 | `capture.pending` | fast | — | `{exitCode, data}` of `mynotes capture pending` | — | -32602, -32001 |
 | `capture.recover` | slow | `session`?: string | `{exitCode, data}` of `mynotes capture recover --wait-seconds 0` | `capture.requestCompleted` | -32602, -32001 |
+| `capture.removeSearch` | slow | `source`: string<br>`text`: string | `{exitCode, data}` of `mynotes capture remove-search` | — | -32602, -32001 |
 | `capture.resetLesson` | slow | `event`: string | `{exitCode, data}` of `mynotes capture reset-lesson` | — | -32602, -32001 |
 | `capture.resume` | slow | — | `{exitCode, data}` of `mynotes capture resume` | — | -32602, -32001 |
 | `capture.schedule` | fast | — | `{exitCode, data}` of `mynotes capture schedule` | — | -32602, -32001 |

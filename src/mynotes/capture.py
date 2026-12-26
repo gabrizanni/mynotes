@@ -1063,7 +1063,7 @@ def _save_enabled(store: CaptureStore, enabled: bool) -> None:
 def add_parser(subparsers) -> None:
     capture = subparsers.add_parser("capture", help="configure and control MyNotes Capture")
     commands = capture.add_subparsers(dest="capture_command", required=True)
-    for name in ("configure", "import", "subscribe", "connect", "source", "schedule", "status", "dashboard", "add-lesson", "edit-lesson", "reset-lesson", "unsubscribe", "sync", "pending", "assign", "exclude-title", "set-import-mode", "enable", "disable", "pause", "resume", "start", "stop", "test", "recover", "confirm-test"):
+    for name in ("configure", "import", "subscribe", "connect", "source", "schedule", "status", "dashboard", "add-lesson", "edit-lesson", "reset-lesson", "unsubscribe", "sync", "pending", "assign", "exclude-title", "add-search", "remove-search", "set-import-mode", "enable", "disable", "pause", "resume", "start", "stop", "test", "recover", "confirm-test"):
         command = commands.add_parser(name)
         command.add_argument("--workspace")
         command.add_argument("--json", action="store_true")
@@ -1078,6 +1078,11 @@ def add_parser(subparsers) -> None:
         if name == "set-import-mode":
             command.add_argument("--source", required=True)
             command.add_argument("--mode", choices=IMPORT_MODES, required=True)
+        if name in {"add-search", "remove-search"}:
+            command.add_argument("--source", required=True)
+            command.add_argument("--text", required=True)
+        if name == "add-search":
+            command.add_argument("--course", required=True)
         if name == "exclude-title":
             command.add_argument("--source", required=True)
             command.add_argument("--title", required=True)
@@ -1108,10 +1113,14 @@ def run_cli(arguments) -> int:
         elif action == "edit-lesson": output = capture_dashboard.edit_lesson(store, arguments.event, read_json(Path(arguments.file)))
         elif action == "reset-lesson": output = capture_dashboard.reset_lesson(store, arguments.event)
         else: output = capture_dashboard.unsubscribe(store, arguments.source)
-    elif action in {"pending", "assign", "exclude-title"}:
+    elif action in {"pending", "assign", "exclude-title", "add-search", "remove-search"}:
         from . import capture_associations
+        if action.endswith("-search") and os.environ.get("MYNOTES_ASSISTANT_PANEL"):
+            raise CaptureError("Da questo pannello la ricerca si propone soltanto: la conferma lo studente con il pulsante.")
         if action == "pending": output = capture_associations.pending(store)
         elif action == "assign": output = capture_associations.assign(store, read_json(Path(arguments.file)))
+        elif action == "add-search": output = capture_associations.add_search(store, arguments.source, arguments.course, arguments.text)
+        elif action == "remove-search": output = capture_associations.remove_search(store, arguments.source, arguments.text)
         else: output = capture_associations.exclude_title(store, arguments.source, arguments.title)
     elif action == "confirm-test":
         from .onboarding import confirm_capture_audio

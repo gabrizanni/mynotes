@@ -8,7 +8,9 @@ only receives the reports you choose to send. What your assistant reads is the o
 the selected slides, the pages of your notebook about that lesson (all of it, if it has no headings
 such as "Lesson 3"), the relevant images, the notes of the earlier lessons of the course, the name of
 the course with its modules and teachers, and what you wrote about the course, your studies and your
-preferences. In the chat, also what you write and the files the assistant opens to answer. Your
+preferences. In the chat, also what you write and the files the assistant opens to answer. Among these, when you ask about your
+calendar, the names of the events to come and the date of the next one of each, personal ones included,
+never the calendar link. Your
 account, its terms, its retention rules and its possible costs apply. MyNotes is therefore not an
 offline AI.
 

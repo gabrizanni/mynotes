@@ -127,11 +127,17 @@ MB each. Refreshes require no AI runtime.
 mynotes capture dashboard --json    # sources[].titles: what is recorded, by name
 mynotes capture set-import-mode --source ID --mode courses
 mynotes capture exclude-title --source ID --title "Office hours"
+mynotes capture add-search --source ID --course CODE --text "analysis"
+mynotes capture remove-search --source ID --text "analysis"
 ```
 
 `set-import-mode` counts at once, without a network. `exclude-title` says that a name is not a lesson, whatever its
 words. The opposite is `capture assign` with `"rule": {"match": "NAME", "exact": true}`. Both last through every
 refresh. A calendar connected as `all_timed` before `courses` was there stays as it is, until somebody chooses.
+
+`add-search` records in a course every event whose title has the words, also when the last one is only begun
+("analys" finds "Analysis 2560"), now and at every refresh. It says how many it records. A name left out with
+`exclude-title` stays out.
 
 Malformed events and recurrence groups are isolated
 so unrelated valid lessons can still be scheduled. A cancellation needs only its
