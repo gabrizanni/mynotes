@@ -4,7 +4,7 @@ The student installs one MyNotes. The installer (`setup/MyNotes.iss`) puts the a
 [`desktop/`](../desktop/README.md) beside its engine and its recorder, and the Start menu opens that
 app. Its interface is the one of the Mac.
 
-Reference build is macOS v0.5.3. For each row record the tested commit,
+Reference build is macOS v0.5.4. For each row record the tested commit,
 Windows build and architecture, test run or manual evidence, and outcome.
 A row is accepted only after every listed behavior has passed.
 
