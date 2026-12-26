@@ -359,6 +359,20 @@ summary:hover{text-decoration:underline;text-underline-offset:.2em;color:var(--p
 .ver{margin-top:1.4rem;color:var(--page-soft)}
 
 .files h2{margin:clamp(3rem,4.5vw,4.25rem) 0 clamp(1.5rem,2.5vw,2.25rem)}
+/* The assistant: the lines to paste, one column each */
+.bots-lead{max-width:44rem;color:var(--page-soft)}
+.how{list-style:none;display:grid;gap:.35rem;margin:.9rem 0 1.6rem;color:var(--page-soft)}
+.how strong,.bots strong{color:var(--page-ink);font-weight:650}
+.bots{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2.5rem clamp(1.5rem,3vw,3rem);margin-top:1.8rem}
+.bots section{display:flex;flex-direction:column;align-items:flex-start;border-top:1px solid var(--page-line);padding-top:1.1rem;color:var(--page-soft)}
+.bots h3{font-size:clamp(1.6rem,2.2vw,2rem);line-height:1.05;letter-spacing:-.015em;margin-bottom:.6rem;color:var(--page-ink)}
+.bots code{align-self:stretch;color:var(--page-ink);margin-bottom:.5rem}
+.bots .os{margin-top:.9rem;font-weight:650;color:var(--page-ink)}
+.bots .then{margin:1rem 0 .4rem}
+.bots a{display:inline-flex;align-items:center;min-height:2.75rem;color:var(--page-ink);font-weight:600}
+.copy{font:600 .875rem var(--sans);min-height:2.75rem;padding:.35rem 1.1rem;border:1px solid var(--page-line);border-radius:6px;background:transparent;color:var(--page-ink);cursor:pointer}
+.copy:hover{background:var(--tint)}
+kbd{font:600 .875em ui-monospace,Menlo,Consolas,monospace;background:var(--tint);border-radius:4px;padding:.1em .4em;color:var(--page-ink)}
 .start{display:grid;grid-template-columns:var(--axis);grid-template-rows:auto auto 1fr;row-gap:2.25rem;align-items:start}
 /* Mac on one page, Windows and Linux on the other: the visitor's own on the left */
 @media (min-width:62.01rem){
@@ -524,7 +538,7 @@ footer li a:hover{text-decoration:underline}
   .plate{display:flex;flex-direction:column;align-items:stretch}
   .plate .app{overflow:hidden;border-radius:14px 0 0 14px}
   .plate img{width:44rem;max-width:none}
-  .index,.need,.start,.faq dl>div{grid-template-columns:minmax(0,1fr)}
+  .index,.need,.start,.bots,.faq dl>div{grid-template-columns:minmax(0,1fr)}
   .need{row-gap:.8rem}
   .need h3{padding:0}
   .start{display:flex;flex-direction:column;align-items:stretch}

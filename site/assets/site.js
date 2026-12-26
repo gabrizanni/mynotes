@@ -153,7 +153,25 @@
     all('[data-os="' + name + '"]', toc).reverse().forEach(function (li) { toc.prepend(li); });
     all('[data-os="' + name + '"]', start).forEach(function (s) { start.prepend(s); });
     toc.firstElementChild.classList.add('here');
+    var how = $('.how');
+    all('[data-os="' + name + '"]', how).forEach(function (li) { how.prepend(li); });
   }
+
+  /* ---- The install lines: one click copies the whole command, where the browser allows it. */
+  if (navigator.clipboard) all('[data-copy]').forEach(function (button) {
+    var line = button.previousElementSibling, label = button.textContent;
+    button.hidden = false;
+    button.addEventListener('click', function () {
+      navigator.clipboard.writeText(line.textContent).then(function () {
+        button.textContent = button.dataset.copy;
+        setTimeout(function () { button.textContent = label; }, 2000);
+      });
+    });
+  });
+  /* On a phone the files are closed: a link to the install steps inside them opens them first. */
+  all('[data-steps]').forEach(function (link) {
+    link.addEventListener('click', function () { $('.files').open = true; });
+  });
 
   system();
   setFilm();

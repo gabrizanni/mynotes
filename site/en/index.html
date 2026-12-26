@@ -233,7 +233,7 @@
     <h2 id="scarica-t">Download</h2>
     <div class="need">
       <h3>Before you download: you need Codex, Antigravity or Claude Code on the command line.</h3>
-      <p>It is the program that writes the notes, signed in to your account. The assistant’s app or website is not enough, and a free Claude account does not include Claude Code. <a data-release="install-url" href="https://github.com/gabrizanni/mynotes/blob/v0.5.3/docs/INSTALL.md">How to install it</a></p>
+      <p>It is the program that writes the notes, signed in to your account. The assistant’s app or website is not enough, and a free Claude account does not include Claude Code. <a href="#assistant" data-steps>How to install it, step by step</a></p>
     </div>
     <div class="phone">
       <p>MyNotes installs on Mac, Windows or Linux, not on a phone. Open this page on your computer.</p>
@@ -250,7 +250,7 @@
         </li>
         <li data-os="windows">
           <div class="row"><h3>Windows 11</h3><span class="dots" aria-hidden="true"></span><a class="btn" data-release="windows-url" href="https://github.com/gabrizanni/mynotes/releases/download/v0.5.3/MyNotes-0.5.3-Windows-x64-trial.exe"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5"/><path d="M5 20h14"/></svg>Download the .exe installer</a></div>
-          <p><strong>Trial package</strong>, x64, unsigned installer. Not yet tried on a real PC. <span data-release="windows-size">629 MB</span>, then the speech model (1.6 GB) at the first launch.</p>
+          <p><strong>Trial package</strong>, x64, unsigned installer. Tried on a first real PC up to the course page; recording from the microphone is not verified. <span data-release="windows-size">629 MB</span>, then the speech model (1.6 GB) at the first launch.</p>
           <details class="check"><summary>Check the downloaded file</summary><p>In PowerShell, this command must answer with the same code.</p><code>Get-FileHash <span data-release="windows-file">MyNotes-0.5.3-Windows-x64-trial.exe</span></code><p>SHA-256</p><code data-release="windows-sha256">ffb093cb6f20e5fb9eceb88e5cc723a1cbb4737088457880eb046e5b8ccc1c0a</code></details>
         </li>
         <li data-os="linux">
@@ -265,6 +265,54 @@
         </li>
       </ol>
       <p class="ver">Version <span data-release="version">0.5.3</span>, pre-release. The files come from <a data-release="page-url" href="https://github.com/gabrizanni/mynotes/releases/tag/v0.5.3">GitHub</a>.</p>
+
+      <h2 id="assistant">Install the assistant</h2>
+      <p class="bots-lead">One is enough: the one you already use. If its program is already in your terminal, skip this step. First open the terminal:</p>
+      <ul class="how">
+        <li data-os="mac"><strong>Mac.</strong> Press ⌘ and the space bar, type “Terminal”, press Return.</li>
+        <li data-os="windows"><strong>Windows.</strong> Open the Start menu, type “PowerShell”, press Enter.</li>
+        <li data-os="linux"><strong>Linux.</strong> Press Ctrl + Alt + T.</li>
+      </ul>
+      <p class="bots-lead">Copy the line of your assistant, paste it into that window and press Enter. When it has finished, close the window and open a new one.</p>
+      <div class="bots">
+        <section>
+          <h3>Codex</h3>
+          <p>You sign in with your ChatGPT account.</p>
+          <p class="os">Mac and Linux</p>
+          <code>curl -fsSL https://chatgpt.com/codex/install.sh | sh</code>
+          <button class="copy" type="button" data-copy="Copied" aria-live="polite" hidden>Copy</button>
+          <p class="os">Windows</p>
+          <code>powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex"</code>
+          <button class="copy" type="button" data-copy="Copied" aria-live="polite" hidden>Copy</button>
+          <p class="then">Then type <kbd>codex</kbd>, press Enter and choose “Sign in with ChatGPT”.</p>
+          <p><a href="https://learn.chatgpt.com/docs/codex/cli">Official Codex guide</a></p>
+        </section>
+        <section>
+          <h3>Antigravity</h3>
+          <p><strong>Not the Antigravity app:</strong> you need the terminal program. You sign in with your Google account.</p>
+          <p class="os">Mac and Linux</p>
+          <code>curl -fsSL https://antigravity.google/cli/install.sh | bash</code>
+          <button class="copy" type="button" data-copy="Copied" aria-live="polite" hidden>Copy</button>
+          <p class="os">Windows</p>
+          <code>irm https://antigravity.google/cli/install.ps1 | iex</code>
+          <button class="copy" type="button" data-copy="Copied" aria-live="polite" hidden>Copy</button>
+          <p class="then">Then type <kbd>agy</kbd>, press Enter and choose “Continue with Google”.</p>
+          <p><a href="https://antigravity.google/docs/cli/">Official Antigravity CLI guide</a></p>
+        </section>
+        <section>
+          <h3>Claude Code</h3>
+          <p>You need a paid Claude plan: the free account does not include it.</p>
+          <p class="os">Mac and Linux</p>
+          <code>curl -fsSL https://claude.ai/install.sh | bash</code>
+          <button class="copy" type="button" data-copy="Copied" aria-live="polite" hidden>Copy</button>
+          <p class="os">Windows</p>
+          <code>irm https://claude.ai/install.ps1 | iex</code>
+          <button class="copy" type="button" data-copy="Copied" aria-live="polite" hidden>Copy</button>
+          <p class="then">Then type <kbd>claude</kbd>, press Enter and sign in from the browser.</p>
+          <p><a href="https://code.claude.com/docs/en/setup">Official Claude Code guide</a></p>
+        </section>
+      </div>
+      <p class="ver"><a data-release="install-url" href="https://github.com/gabrizanni/mynotes/blob/v0.5.3/docs/INSTALL.md">Full installation guide</a></p>
 
       <h2 id="first-launch">First launch</h2>
       <div class="start">
@@ -306,7 +354,7 @@
     <div class="stay">
       <h3>Stays on your computer</h3>
       <ul><li>the audio, and the work of transcribing it</li><li>your notebook file</li><li>the Word files</li><li>calendar links and settings</li></ul>
-      <p>MyNotes has no account, no server and no statistics. It never sees the assistant’s password and stores no keys.</p>
+      <p>MyNotes has no account and no statistics. It never sees the assistant’s password and stores no keys.</p>
       <p>It also uses the network to download its components (Python and packages, speech model, LibreOffice) and to read the calendars you connect.</p>
     </div>
     <div class="goes">
@@ -325,8 +373,9 @@
       <tbody>
         <tr><td data-l="Tried">Over 5,000 automatic tests of engine and app, on Mac, Linux and Windows</td><td data-l="Not tried yet">A whole lecture recorded in a classroom with this version</td></tr>
         <tr><td data-l="Tried">Notes of nine real lectures from four courses, read by another model beside transcript and slides</td><td data-l="Not tried yet">A student reading them to say what is missing; how much they change if a lecture is written again</td></tr>
-        <tr><td data-l="Tried">The installed app on GitHub’s Windows Server 2025 and Ubuntu 24.04 computers, from first launch to Word, with a fake assistant</td><td data-l="Not tried yet">A real PC with Windows 11 or Linux. On Ubuntu 22.04, Debian 12 and Fedora: the window and the recorder</td></tr>
+        <tr><td data-l="Tried">The installed app on GitHub’s Windows Server 2025 and Ubuntu 24.04 computers, from first launch to Word, with a fake assistant</td><td data-l="Not tried yet">A real PC with Linux. On Ubuntu 22.04, Debian 12 and Fedora: the window and the recorder</td></tr>
         <tr><td data-l="Tried">Recorders with a virtual microphone, interrupted midway</td><td data-l="Not tried yet">A real microphone, after the latest recorder changes</td></tr>
+        <tr><td data-l="Tried">On a first real Windows PC: installation and use up to the course page</td><td data-l="Not tried yet">On that PC, recording from the microphone and the notes in Word</td></tr>
       </tbody>
     </table>
     <details class="known">

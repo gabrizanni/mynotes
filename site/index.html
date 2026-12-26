@@ -233,7 +233,7 @@
     <h2 id="scarica-t">Scarica</h2>
     <div class="need">
       <h3>Prima di scaricare: ti serve Codex, Antigravity o Claude Code da Terminale.</h3>
-      <p>È il programma che scrive gli appunti, collegato al tuo account. L’app o il sito dell’assistente non bastano, e l’account Claude gratuito non comprende Claude Code. <a data-release="install-url" href="https://github.com/gabrizanni/mynotes/blob/v0.5.3/docs/INSTALL.it.md">Come si installa</a></p>
+      <p>È il programma che scrive gli appunti, collegato al tuo account. L’app o il sito dell’assistente non bastano, e l’account Claude gratuito non comprende Claude Code. <a href="#assistente" data-steps>Come si installa, passo per passo</a></p>
     </div>
     <div class="phone">
       <p>MyNotes si installa su Mac, Windows o Linux, non sul telefono. Apri questa pagina dal computer.</p>
@@ -250,7 +250,7 @@
         </li>
         <li data-os="windows">
           <div class="row"><h3>Windows 11</h3><span class="dots" aria-hidden="true"></span><a class="btn" data-release="windows-url" href="https://github.com/gabrizanni/mynotes/releases/download/v0.5.3/MyNotes-0.5.3-Windows-x64-trial.exe"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5"/><path d="M5 20h14"/></svg>Scarica l’installer .exe</a></div>
-          <p><strong>Pacchetto di prova</strong>, x64, installer non firmato. Non ancora provato su un PC vero. <span data-release="windows-size">629 MB</span>, poi il modello vocale (1,6 GB) al primo avvio.</p>
+          <p><strong>Pacchetto di prova</strong>, x64, installer non firmato. Provato su un primo PC vero fino alla pagina del corso; la registrazione dal microfono non è verificata. <span data-release="windows-size">629 MB</span>, poi il modello vocale (1,6 GB) al primo avvio.</p>
           <details class="check"><summary>Controlla il file scaricato</summary><p>In PowerShell, questo comando deve rispondere con lo stesso codice.</p><code>Get-FileHash <span data-release="windows-file">MyNotes-0.5.3-Windows-x64-trial.exe</span></code><p>SHA-256</p><code data-release="windows-sha256">ffb093cb6f20e5fb9eceb88e5cc723a1cbb4737088457880eb046e5b8ccc1c0a</code></details>
         </li>
         <li data-os="linux">
@@ -265,6 +265,54 @@
         </li>
       </ol>
       <p class="ver">Versione <span data-release="version">0.5.3</span>, pre-release. I file arrivano da <a data-release="page-url" href="https://github.com/gabrizanni/mynotes/releases/tag/v0.5.3">GitHub</a>.</p>
+
+      <h2 id="assistente">Installa l’assistente</h2>
+      <p class="bots-lead">Ne basta uno, quello che usi già. Se il suo programma è già nel Terminale, salta questo passo. Prima apri il Terminale:</p>
+      <ul class="how">
+        <li data-os="mac"><strong>Mac.</strong> Premi ⌘ e la barra spaziatrice, scrivi «Terminale», premi Invio.</li>
+        <li data-os="windows"><strong>Windows.</strong> Apri il menu Start, scrivi «PowerShell», premi Invio.</li>
+        <li data-os="linux"><strong>Linux.</strong> Premi Ctrl + Alt + T.</li>
+      </ul>
+      <p class="bots-lead">Copia la riga del tuo assistente, incollala in quella finestra e premi Invio. Quando ha finito, chiudi la finestra e aprine una nuova.</p>
+      <div class="bots">
+        <section>
+          <h3>Codex</h3>
+          <p>Si accede con il tuo account ChatGPT.</p>
+          <p class="os">Mac e Linux</p>
+          <code>curl -fsSL https://chatgpt.com/codex/install.sh | sh</code>
+          <button class="copy" type="button" data-copy="Copiato" aria-live="polite" hidden>Copia</button>
+          <p class="os">Windows</p>
+          <code>powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex"</code>
+          <button class="copy" type="button" data-copy="Copiato" aria-live="polite" hidden>Copia</button>
+          <p class="then">Poi scrivi <kbd>codex</kbd>, premi Invio e scegli «Sign in with ChatGPT».</p>
+          <p><a href="https://learn.chatgpt.com/docs/codex/cli">Guida ufficiale di Codex</a></p>
+        </section>
+        <section>
+          <h3>Antigravity</h3>
+          <p><strong>Non l’app Antigravity:</strong> serve il programma da Terminale. Si accede con il tuo account Google.</p>
+          <p class="os">Mac e Linux</p>
+          <code>curl -fsSL https://antigravity.google/cli/install.sh | bash</code>
+          <button class="copy" type="button" data-copy="Copiato" aria-live="polite" hidden>Copia</button>
+          <p class="os">Windows</p>
+          <code>irm https://antigravity.google/cli/install.ps1 | iex</code>
+          <button class="copy" type="button" data-copy="Copiato" aria-live="polite" hidden>Copia</button>
+          <p class="then">Poi scrivi <kbd>agy</kbd>, premi Invio e scegli «Continue with Google».</p>
+          <p><a href="https://antigravity.google/docs/cli/">Guida ufficiale di Antigravity CLI</a></p>
+        </section>
+        <section>
+          <h3>Claude Code</h3>
+          <p>Serve un piano Claude a pagamento: l’account gratuito non lo comprende.</p>
+          <p class="os">Mac e Linux</p>
+          <code>curl -fsSL https://claude.ai/install.sh | bash</code>
+          <button class="copy" type="button" data-copy="Copiato" aria-live="polite" hidden>Copia</button>
+          <p class="os">Windows</p>
+          <code>irm https://claude.ai/install.ps1 | iex</code>
+          <button class="copy" type="button" data-copy="Copiato" aria-live="polite" hidden>Copia</button>
+          <p class="then">Poi scrivi <kbd>claude</kbd>, premi Invio e accedi dal browser.</p>
+          <p><a href="https://code.claude.com/docs/en/setup">Guida ufficiale di Claude Code</a></p>
+        </section>
+      </div>
+      <p class="ver"><a data-release="install-url" href="https://github.com/gabrizanni/mynotes/blob/v0.5.3/docs/INSTALL.it.md">Guida completa di installazione</a></p>
 
       <h2 id="avvio">Il primo avvio</h2>
       <div class="start">
@@ -306,7 +354,7 @@
     <div class="stay">
       <h3>Resta sul computer</h3>
       <ul><li>l’audio, e il lavoro di trascriverlo</li><li>il file dei tuoi appunti</li><li>i Word</li><li>i link dei calendari e le impostazioni</li></ul>
-      <p>MyNotes non ha account, server né statistiche. La password dell’assistente non la vede, e non salva chiavi.</p>
+      <p>MyNotes non ha account né statistiche. La password dell’assistente non la vede, e non salva chiavi.</p>
       <p>Usa la rete anche per scaricare i componenti (Python e pacchetti, modello vocale, LibreOffice) e per leggere i calendari che colleghi.</p>
     </div>
     <div class="goes">
@@ -325,8 +373,9 @@
       <tbody>
         <tr><td data-l="Provato">Oltre 5.000 prove automatiche tra motore e app, su Mac, Linux e Windows</td><td data-l="Non ancora provato">Una lezione intera registrata in aula con questa versione</td></tr>
         <tr><td data-l="Provato">Appunti di nove lezioni vere di quattro corsi, letti da un altro modello accanto a trascrizione e slide</td><td data-l="Non ancora provato">Uno studente che li legge e dice cosa manca; quanto cambiano se la lezione viene riscritta</td></tr>
-        <tr><td data-l="Provato">L’app installata su Windows Server 2025 e Ubuntu 24.04 di GitHub, dal primo avvio al Word, con un finto assistente</td><td data-l="Non ancora provato">Un PC vero con Windows 11 o Linux. Su Ubuntu 22.04, Debian 12 e Fedora: la finestra e il registratore</td></tr>
+        <tr><td data-l="Provato">L’app installata su Windows Server 2025 e Ubuntu 24.04 di GitHub, dal primo avvio al Word, con un finto assistente</td><td data-l="Non ancora provato">Un PC vero con Linux. Su Ubuntu 22.04, Debian 12 e Fedora: la finestra e il registratore</td></tr>
         <tr><td data-l="Provato">Registratori con microfono virtuale, interrotti a metà</td><td data-l="Non ancora provato">Un microfono vero, dopo le ultime modifiche al registratore</td></tr>
+        <tr><td data-l="Provato">Su un primo PC Windows vero: installazione e uso fino alla pagina del corso</td><td data-l="Non ancora provato">Su quel PC, la registrazione dal microfono e gli appunti nel Word</td></tr>
       </tbody>
     </table>
     <details class="known">
