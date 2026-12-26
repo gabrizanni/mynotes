@@ -1,64 +1,38 @@
-# MyNotes Capture
+# MyNotes Capture: recorder, calendars, transcription
 
-Capture is the native macOS 14+ menu-bar recorder included with MyNotes.
-It records selected lectures through the Mac microphone and works with the chat
-closed. Configuration goes through MyNotes Settings, your agent or the CLI. Capture never
-starts transcription, AI generation, or Word publication.
+Capture is the small recorder that comes with MyNotes. It records from the microphone of the
+computer, also with the app closed, and saves the audio in the folder you chose. It never writes
+notes. The app shows it as **Recorder**; macOS asks for the microphone in the name of **MyNotes
+Capture**. This page is about the Mac recorder and what the three systems share; the Linux one is in
+[LINUX.md](LINUX.md).
 
-## Calendar and recording in MyNotes
+## From the app
 
-Open **Settings → Calendars**. Connect an HTTPS/webcal calendar with
-its timezone, teaching period and title-to-course mappings. Calendar cards show
-the last successful refresh, next attempt and failures; refresh one calendar or
-all connected calendars. The subscription URL remains private.
+- **Settings → Calendars** connects an HTTPS, `webcal` or private Google iCal address, with the first
+  and last day of lessons. **Calendar** shows the lessons and lets you change time and title or leave
+  one out: your changes stay on this computer, survive a refresh and are never written to the calendar.
+- **Settings → Recording** turns the recorder and the automatic recording on and off, sets the margins
+  and the folder, and tests the microphone. Automatic recording starts turned off.
+- **The computer must be on and awake, with the lid open.** Capture keeps it from falling asleep only
+  while it records or waits for a lost microphone; it cannot wake it. A Windows laptop on battery also
+  keeps its screen on, and does not lock by itself, until the recording ends: plug it in if you can.
+- A notification says when a recording starts, does not start, is interrupted or ends, when its audio is not
+  saved and when a lesson was not recorded. On Windows it makes no sound; with "Do not disturb" on, it is only in
+  the notification list.
+- Make a test and listen to it before you count on a scheduled lesson. A saved file alone does not
+  prove that the voice can be heard.
 
-The **Calendar** page shows lessons in a week or month grid. Select a lesson to inspect
-its origin, times, timezone and recording eligibility. **Modifica** saves local
-time/title changes and recording exclusions without writing to the external
-calendar. These changes survive refresh; **Ripristina calendario** restores the
-latest source values. Conflicts, cancellations and unresolved events are explicit.
-An externally cancelled or disappeared event cannot be re-enabled locally.
+## From the terminal
 
-**Today** shows lessons and situations that need attention. Each lesson
-distinguishes scheduling eligibility from actual recording, saving, completion,
-interruption or failure. A scheduled lesson is not proof of microphone capture.
-Timing errors, unknown courses, cancelled events and conflicts have different
-explanations and corrective actions. Native recorder validation failures also
-appear on the affected lesson rather than only in a general warning.
-
-**Aggiungi → Programma lezione** schedules a special lesson for an existing course.
-**Registra** requests a recording with course, number and duration when
-Capture is running. A pending request is not proof that recording started;
-the UI confirms recording only from the recorder's reported state. Reading the calendar does not activate a disabled Capture or request microphone permission. Editing a
-currently recorded/exported lesson is blocked, and Stop remains available while
-a calendar refresh runs.
-
-The tab polls local state every 15 seconds while visible and no form is open.
-Calendar downloads remain explicit or follow Capture's configured refresh cycle.
-
-## Set up through the agent
-
-Tell the agent: “Here is my teaching calendar; configure Capture”, or give it an
-ICS/iCal subscription link. Provide the teaching period, timezone, course names
-and official lesson numbers when they are not present in the calendar. The agent
-normalizes documents/text into JSON; the recorder does not interpret documents.
-For a feed without official lesson numbers, give the first lesson number for each
-course. Later imports preserve assigned numbers. New occurrences receive the next
-unused number; inserted earlier lessons may need manual verification.
-
-Configure and inspect first. Activate with `capture enable` when ready. macOS
-asks for microphone access and optional notifications. Run the menu's 60-second
-microphone test and listen to its output before relying on scheduled recordings.
-
-All commands accept `--workspace PATH`; otherwise they use `MYNOTES_WORKSPACE`
-or the usual private MyNotes workspace. JSON files must stay in that workspace.
+The same things for the assistant in the chat and for scripts. Every command accepts `--workspace
+PATH`; JSON files must be inside that workspace.
 
 ```sh
-mynotes capture configure --workspace "$MYNOTES_WORKSPACE"
-mynotes capture import --workspace "$MYNOTES_WORKSPACE" --file timetable.json
-mynotes capture schedule --workspace "$MYNOTES_WORKSPACE"
-mynotes capture enable --workspace "$MYNOTES_WORKSPACE"
-mynotes capture status --workspace "$MYNOTES_WORKSPACE"
+mynotes capture configure
+mynotes capture import --file timetable.json
+mynotes capture schedule
+mynotes capture enable
+mynotes capture status
 ```
 
 ## Complete timetable input
@@ -128,10 +102,12 @@ The app checks refresh deadlines every five minutes, refreshes due sources at
 startup/wake, and defaults to six hours between successful updates. HTTP validators
 avoid unchanged downloads. Temporary network failures retry after fifteen minutes
 and preserve the last valid schedule. Invalid links, unavailable feeds and other
-errors requiring correction suspend automatic retries. Explicit sync always
+errors requiring correction suspend automatic retries for a link that never worked; a link
+that already worked is tried again at the next refresh. Explicit sync always
 allows a manual retry. Explicit cancellations disable the event; unexplained
-disappearance becomes `NEEDS_REVIEW` and suppresses automatic recording. The
-teaching period is bounded to 550 days, feeds to ten sources and downloads to ten
+disappearance becomes `NEEDS_REVIEW` and suppresses automatic recording. When every
+lesson still to come disappears at once the refresh fails and the schedule stays. The
+teaching period includes the day of a `periodEnd` at midnight. It is bounded to 550 days, feeds to ten sources and downloads to ten
 MB each. Refreshes require no AI runtime.
 
 In complete-calendar mode, malformed events and recurrence groups are isolated
@@ -155,9 +131,19 @@ interpretation, even when HTTP cache validators would otherwise hide them.
 ```
 
 Refresh can range from fifteen minutes to one week; each margin is 0–1800 seconds.
-For consecutive lectures, only margins are shortened; real overlaps and duplicate
-course/lesson targets are marked `CONFLICT`. Other lectures continue normally.
-Reloads retain the active recording's event and destination snapshots. Changing its
+For consecutive lectures, only margins are shortened. Of events that overlap one is
+recorded and the others become `CANCELLED`, with `reasonCode` `SAME_LESSON` (the same
+lesson in two calendars: same times and course, or same title when neither has a course)
+or `OTHER_LESSON` (a lesson with a course wins over an event without one; parts of the
+same course are one recording until the last of them ends). Lessons of two different
+courses at the same time are marked `CONFLICT`, as are two of one course that differ in
+number and have no `recordingID`. Other lectures continue normally. A lesson number that is already taken does
+not stop a recording: the later lesson, or every one when the number returns each week,
+is recorded without it. Only two imported events without a `recordingID` stay in conflict.
+Reloads retain the active recording's event and destination snapshots, with one exception:
+when the same lesson now ends later in the calendar, it is recorded to its new end. An
+earlier end cuts nothing short, and a later one that would run over another lesson is
+ignored. Changing its
 output directory through the CLI requires stopping/exporting first.
 
 ```sh
@@ -200,8 +186,14 @@ then save it with `transcription-queue folder --path PATH`. The legacy default i
 `recordings/capture/`; the confirmed user folder may be on a synced drive.
 Capture shows the folder and offers Open folder / Change folder.
 
-Audio is mono 44.1 kHz AAC at 128 kbps, segmented every five minutes. Export
-validates every segment and total duration, then exclusively renames the finished
+On the Mac audio is mono 44.1 kHz AAC at 128 kbps, segmented every five minutes. The open
+one is an `.aac`, which can be heard up to its last packet (an `.m4a`, which cannot, only
+on a Mac that does not write the first), and is put on the disk every ten seconds: a
+power cut costs about as much. On Windows the pieces are 16-bit mono WAV at the rate of the
+microphone, half a minute each: about 350 MB an hour at 48 kHz, 1.4 GB until 0.5.1.
+Pieces of both kinds are joined in one file.
+
+Export validates every segment and total duration, then exclusively renames the finished
 file in its destination filesystem. Existing files are retained. Coverage metadata
 stays in private native sessions and the recording catalogue; historical sidecars
 remain readable for compatibility. Hidden staging and microphone tests are excluded.
@@ -211,17 +203,35 @@ original into `processate`. Normalized audio, JSON, caches and logs remain priva
 Export/archive failures can be retried without running speech recognition again.
 
 Sleep/termination closes the current segment and preserves the attempt. A wake
-within the window can resume the same unambiguous interrupted attempt; the result
-is marked partial because of its gap. Startup reconciles stale in-progress state.
-Closed, unambiguous interrupted attempts are recovered after their window ends.
+within the window resumes the latest interrupted attempt with the same times; the result
+is marked partial because of its gap. A recorder that stops mid-lesson (headphones
+unplugged, device changed) or does not start is retried until the lesson ends and continues
+in the same attempt; a microphone permission that was refused is retried when it is granted.
+A recording started by hand does the same until its own end (three hours from the app), also while
+automatic recording is paused. After a sleep or a restart of the recorder only a lesson of the
+calendar goes on by itself: what was recorded by hand is saved when its time ends. What the
+student stops does not start again by itself: not when its export fails, not when the recorder
+restarts before the file is saved, not when it was waiting for a microphone. While it waits,
+`runtime.waitingSession` of `capture.dashboard` is the attempt that would go on, and `capture stop`
+ends it; it is null while recording, and older recorders do not send it.
+Startup reconciles stale in-progress state. Closed, unambiguous interrupted attempts are recovered after their window ends.
 Multiple attempts require explicit selection rather than picking the largest.
-Missing/corrupt segments fail export, with staged audio retained for inspection.
+Missing/corrupt segments fail the export of a recording reported as complete. In an
+attempt already marked partial they are left in staging and the readable audio is saved.
 Staged data is not automatically deleted in this version.
 
-The Mac must be awake at the recording time; lid closure and power-off prevent
-capture. Capture prevents idle system sleep only while recording. It does not
-schedule hardware wake. A live LaunchAgent alone does not prove audio readiness:
-check permission, runtime state, test audio and file duration.
+The computer must be awake at the recording time; lid closure and power-off prevent
+capture. Capture prevents idle system sleep only while recording, or while a lesson
+waits for its microphone; the screen may turn off. On Windows it does so with a
+power request, listed by `powercfg /requests` in an administrator terminal. On
+battery, on computers with Modern Standby, Windows ends that request 5 minutes after
+the sleep timeout; standby begins when the screen turns off, so there Capture also
+asks for the screen to stay on, and follows the cable if it is plugged in or out.
+If Windows refuses, the recording goes on and the reason is in
+`logs/capture.err.log` in the Capture folder. Not yet tried on a real Windows
+computer. Capture does not schedule hardware wake. A live LaunchAgent alone does
+not prove audio readiness: check permission, runtime state, test audio and file
+duration.
 
 Automatic late starts are allowed only before the lesson ends; the final margin
 extends a recording already in progress. One invalid or obsolete event cannot
@@ -231,31 +241,7 @@ rechecks staged audio after its settling period; failed automatic exports are
 not retried in a tight loop, and explicit recovery remains available. Unjournalled
 audio segments are retained rather than overwritten when recording resumes.
 
-## Build and release
-
-```sh
-uv sync --locked
-uv run pytest
-uv run python scripts/test_capture_native.py
-uv run python scripts/build_capture.py --native-only
-uv run python scripts/build_release.py
-```
-
-The release builder produces a universal arm64/x86_64 app and includes it in the
-hashed archive. The installer copies the app with Capture disabled for a new
-workspace. Existing active Capture is restarted only while idle; an exclusive
-recording/export lease protects updates and rollback. Rollback to a version that
-does not contain Capture requires disabling Capture first. Private workspaces
-and staged recordings are never removed by the installer.
-
-Set `MYNOTES_CAPTURE_SIGNING_IDENTITY` to a Developer ID certificate for a
-distribution signature. Without it, builds are explicitly local ad-hoc signed
-candidates and may require renewed microphone permission after an upgrade.
-Notarization and public release are separate steps. `MYNOTES_CAPTURE_APP` selects
-a development app bundle; `MYNOTES_CAPTURE_HOME` isolates local test runtime.
-
-
-## Verified connection and repair (0.2.11)
+## Connect and check in one step
 
 Use `mynotes capture connect --file calendar-source.json --json` for a verified
 connection. It accepts the subscription payload above, or `importMode: all_timed`
@@ -267,7 +253,7 @@ period/timezone is not replaced by Google display parameters.
 `subscribe` remains available for existing scripts. Synchronization also resolves
 Google embed links saved by earlier versions, preserving the source ID, event
 identities, recording IDs and local overrides. Successful resolution stores the
-feed URL. Correct a source in the UI with **Correggi collegamento**; replacing a
+feed URL. Replacing a
 populated source with a different calendar requires a new connection. A failed
 source with no successful import or events can be corrected in place.
 
@@ -277,15 +263,24 @@ fields while remaining readable with legacy metadata. `capture source --source I
 --json` returns the private subscription only for explicitly editing that source;
 it must not be included in public diagnostics.
 
+## Whose recorder it is
 
-### Indicative transcript timestamps
+What is installed says whose recorder it is: the LaunchAgent on macOS, the systemd
+user service on Linux. On Windows `active.json` says it. `capture enable` and
+`capture disable` follow it:
 
-Argmax transcription uses timestamps for passages rather than individual words.
-They are engine-produced navigation cues, not precise word synchronization.
-The technical glossary and selected language/model remain in use. A transcript
-with invalid intervals is retained for review; sorting or inventing times does
-not certify it. Confidence may be an explicitly labelled log-probability proxy
-or unavailable, and should not be read as a percentage of correct words.
+- It belongs to this workspace, or none is installed: they act.
+- It belongs to another workspace: they refuse, change nothing and print the
+  command that disables it there.
+- It belongs to a workspace that was moved, renamed or deleted: the current
+  workspace takes over.
+- Something is being recorded, saved or updated, whichever workspace it belongs
+  to: they refuse and change nothing. Retry when it has finished.
+
+On macOS and Linux `active.json` in the Capture home is only a note for the
+installer, rewritten at every enable and removed at every disable. The installer stops and restarts only
+the recorder of its own Capture home; otherwise it leaves the recorder running
+and prints one line about it.
 
 ## Recording filenames
 
@@ -293,9 +288,10 @@ Course recordings use the familiar short calendar label and lesson number, such
 as `QNT_L14.m4a`, `STAT_L12.m4a` and `DEMO_L11.m4a`. The persistent recording ID
 remains private metadata and does not replace these filenames. A short calendar
 label can name the file before course association; this does not assign a course.
-Free recordings without a lesson retain their title-based unique filenames.
-The recording collection is chosen by the user; an existing `registration agent`
-folder can be selected. Existing originals are never overwritten.
+Free recordings without a lesson retain their title-based unique filenames. A title
+that repeats, such as a weekly `FISICA 2`, or whose short name already exists in the
+recordings folder, also takes the unique filename, so that no occurrence is blocked.
+Existing originals are never overwritten.
 
 Filename inference preserves numeric boundaries: `DEMO 12 2` identifies the
 course but leaves the lesson unset; `DEMO 12 (2)` identifies lesson 12 of a copy.
@@ -311,12 +307,10 @@ admission; an active worker keeps its frozen ASR settings. Changed source bytes
 require an explicit retry. Cancelled and completed jobs are never reactivated by
 renaming or refreshing.
 
+## How a transcription is checked
 
-
-## Selective local verification
-
-New Argmax passes use segment timestamps without a decoder prompt. Timestamps
-are indicative navigation aids; word timing precision is not promised. The
+On a Mac the engine is Argmax (WhisperKit), on Linux and Windows whisper.cpp. Timestamps are for
+whole passages: they help to find a point in the audio and are not precise to the word. The
 saved language override and course language remain authoritative. Unknown or
 model-derived confidence is not treated as measured agreement.
 
@@ -344,13 +338,12 @@ validated legacy final results remain reusable with the same source/settings;
 legacy filenames or matching durations alone never establish source identity.
 
 Configure an existing local FluidAudio CLI through the course transcription
-`tools.fluidaudio` path. No engine/model upgrade is needed. If that tool is
-unavailable and a repair is required, the attempt stops with a recoverable
-explanation. Capture, direct chat transcription and lesson preparation all use
+`tools.fluidaudio` path. No engine/model upgrade is needed. Setup does not
+install it. Without it, repeated or doubtful passages are marked and the text is
+ready; if some times cannot be trusted, the text is saved without them. Capture, direct chat transcription and lesson preparation all use
 the same pipeline, shared ASR slot and finalization.
 
-
-### Queue controls and unassigned transcripts
+## Queue controls and unassigned transcripts
 
 `transcription-queue clear --json` removes pending jobs only and preserves pause,
 originals and previous attempts. `pause` preserves pending jobs for `resume`.
@@ -362,7 +355,26 @@ There is no recursive or paid automatic retry.
 `capture pending --json` includes external and manual recordings and ranked local
 course candidates. `capture assign --file PATH --json` accepts associationState
 (`resolved` by default, or `estimated`), a reason and alternative course codes.
-Estimates require a reason and cannot override resolved user choices. Conflicting
-lesson numbers are retained as proposals on the independent recording, without
-overwriting an occupied destination. Valid unassigned TXT exports are in
+Estimates require a reason and cannot override resolved user choices. An estimated
+number that is already taken is retained as a proposal on the independent recording,
+without overwriting an occupied destination, and the answer is `CONFLICT`. An explicit
+number that is already taken is refused and nothing is saved. Valid unassigned TXT exports are in
 `Trascrizioni/Dubbi`; originals still archive in `processate`.
+
+## Build it
+
+```sh
+uv run python scripts/test_capture_native.py
+uv run python scripts/build_capture.py --native-only
+```
+
+`MYNOTES_CAPTURE_SIGNING_IDENTITY` signs with a Developer ID; without it the signature is ad-hoc and
+macOS may ask for the microphone again after an update. `MYNOTES_CAPTURE_APP` selects a development
+bundle and `MYNOTES_CAPTURE_HOME` isolates its files, but not the macOS login service: there is one
+per user, and launchd starts it without that variable.
+
+The Windows recorder has a check that needs no microphone and also runs on a Mac with the .NET SDK:
+
+```sh
+dotnet run --project windows/capture/tests/MyNotes.Capture.Tests.csproj
+```

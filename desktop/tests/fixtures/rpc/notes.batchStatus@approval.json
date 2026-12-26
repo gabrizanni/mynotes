@@ -1,0 +1,20 @@
+{
+  "data": {
+    "status": "AWAITING_APPROVAL",
+    "lessons": [
+      {
+        "lecture_id": "STAT-L06",
+        "content_validated": true,
+        "word_candidate": "~/Documents/MyNotes/workspace/runs/STAT-L06/word/STAT-L06-5d1f0c2a77.candidate.docx",
+        "status": "WORD_READY"
+      }
+    ],
+    "notes_request": {
+      "status": "AWAITING_APPROVAL",
+      "publication": {
+        "status": "AWAITING_APPROVAL",
+        "candidate": "~/Documents/MyNotes/workspace/runs/_course_updates/STAT/b-stat-06/course.candidate.docx"
+      }
+    }
+  }
+}

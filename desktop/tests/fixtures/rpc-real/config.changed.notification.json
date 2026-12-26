@@ -1,0 +1,184 @@
+{
+  "topic": "config",
+  "hash": "f462842d55f99e0d4d2fc8069e59c97c2516015f2aa9f7a5354290cc0e46f472",
+  "data": {
+    "courses": [
+      {
+        "code": "SYNTHETICSYS",
+        "name": "Synthetic Systems II",
+        "aliases": [],
+        "languages": {
+          "lesson": "en",
+          "notes": "en"
+        },
+        "kind": "mixed",
+        "instructors": [],
+        "modules": [],
+        "assessment": "",
+        "context": "",
+        "context_setup": "pending",
+        "preparation": "",
+        "difficult_topics": [],
+        "folders": {
+          "materials": "/tmp/mynotes-contract/user-home/Documents/MyNotes/SYNTHETICSYS/Materials",
+          "personal_notes": "/tmp/mynotes-contract/user-home/Documents/MyNotes/SYNTHETICSYS/Personal Notes",
+          "handout": "/tmp/mynotes-contract/user-home/Documents/MyNotes/SYNTHETICSYS/Handouts",
+          "syllabus": "",
+          "recordings": "",
+          "transcripts": ""
+        },
+        "lesson_sources": {},
+        "files": {
+          "personal_notes": "",
+          "handout": ""
+        },
+        "files_explained": false,
+        "publication": {
+          "mode": "automatic"
+        },
+        "style": {},
+        "preferences": {
+          "persistent_instructions": []
+        },
+        "web_access": "disabled",
+        "transcription": {
+          "language": "auto",
+          "vocabulary": [],
+          "accent": "",
+          "primary_engine": "argmax",
+          "primary_model": "large-v3-v20240930_626MB",
+          "secondary_engine": null,
+          "secondary_model": "v2",
+          "extra_pass_engine": null,
+          "extra_pass_model": "mlx-community/whisper-large-v3-mlx",
+          "agreement_threshold": 0.72,
+          "verification_mode": "selective",
+          "recovery_engine": "fluidaudio",
+          "recovery_model": "v2",
+          "diarization_engine": null,
+          "professor_reference": "",
+          "tools": {}
+        }
+      },
+      {
+        "code": "SECONDSYNTHE",
+        "name": "Second Synthetic Course",
+        "aliases": [],
+        "languages": {
+          "lesson": "en",
+          "notes": "en"
+        },
+        "kind": "mixed",
+        "instructors": [],
+        "modules": [],
+        "assessment": "",
+        "context": "",
+        "context_setup": "pending",
+        "preparation": "",
+        "difficult_topics": [],
+        "folders": {
+          "materials": "/tmp/mynotes-contract/user-home/Documents/MyNotes/SECONDSYNTHE/Materials",
+          "personal_notes": "/tmp/mynotes-contract/user-home/Documents/MyNotes/SECONDSYNTHE/Personal Notes",
+          "handout": "/tmp/mynotes-contract/user-home/Documents/MyNotes/SECONDSYNTHE/Handouts",
+          "syllabus": "",
+          "recordings": "",
+          "transcripts": ""
+        },
+        "lesson_sources": {},
+        "files": {
+          "personal_notes": "",
+          "handout": ""
+        },
+        "files_explained": false,
+        "publication": {
+          "mode": "automatic"
+        },
+        "style": {},
+        "preferences": {
+          "persistent_instructions": []
+        },
+        "web_access": "disabled",
+        "transcription": {
+          "language": "auto",
+          "vocabulary": [],
+          "accent": "",
+          "primary_engine": "argmax",
+          "primary_model": "large-v3-v20240930_626MB",
+          "secondary_engine": null,
+          "secondary_model": "v2",
+          "extra_pass_engine": null,
+          "extra_pass_model": "mlx-community/whisper-large-v3-mlx",
+          "agreement_threshold": 0.72,
+          "verification_mode": "selective",
+          "recovery_engine": "fluidaudio",
+          "recovery_model": "v2",
+          "diarization_engine": null,
+          "professor_reference": "",
+          "tools": {}
+        }
+      }
+    ],
+    "ingestion": {
+      "audio_extensions": [
+        ".m4a",
+        ".wav",
+        ".mp3",
+        ".caf"
+      ],
+      "stable_seconds": 90
+    },
+    "onboarding": {
+      "completed_groups": [
+        "personal"
+      ],
+      "next_group": "paths",
+      "status": "in_progress"
+    },
+    "paths": {
+      "recording_dirs": [
+        "/tmp/mynotes-contract/workspace/recordings/capture",
+        "/tmp/mynotes-contract/recordings"
+      ]
+    },
+    "personal": {
+      "background_confirmed": true,
+      "institution": null,
+      "interface_language": "en",
+      "primary_goal": "understanding",
+      "study_period": null,
+      "study_program": null
+    },
+    "providers": {
+      "configured": {},
+      "default": null,
+      "quota_behavior": "pause_and_resume"
+    },
+    "style": {
+      "detail": {
+        "cases": "standard",
+        "code": "standard",
+        "derivations": "standard",
+        "exercises": "standard",
+        "formulas": "standard"
+      },
+      "freeform_preferences": "Word design: margins 1.5 cm on every side; built-in Heading 1 for lesson titles, Heading 2 for sections and Heading 3 for subsections; orange key terms use the character style Termine tecnico.",
+      "profile": {
+        "image_policy": "essential",
+        "recap": true,
+        "recap_language": "it",
+        "image_limit": null,
+        "slide_scope": "lecture",
+        "list_density": "balanced",
+        "question_count": 5,
+        "writing_style": "clear_study"
+      },
+      "quality": "standard",
+      "recap": true
+    },
+    "workspace_schema_version": 2,
+    "courseRevisions": {
+      "SYNTHETICSYS": "d7e979caf32308bddd3f80cc8919c1da378980bd92c309b48e283438522fd1c0",
+      "SECONDSYNTHE": "5b8862e1fb0ee430ebc604488f78848ea4b4cee18531f63efd8f2f5eb43b9e83"
+    }
+  }
+}

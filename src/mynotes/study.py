@@ -9,21 +9,17 @@ from __future__ import annotations
 from contextlib import ExitStack
 from copy import deepcopy
 import json
-import os
 from pathlib import Path
 import re
 import uuid
-import zipfile
 from typing import Any
 
-from docx import Document
-from docx.oxml.ns import qn
 
 from .configuration import effective_style
-from .publication import (PublicationError, _course, _docx_structure, _heading,
+from .publication import (_course, _docx_structure, _heading,
                           _marker, _new_document, _render_and_validate,
                           append_note_blocks)
-from .utils import atomic_json_write, file_sha256, now_compact_utc
+from .utils import atomic_json_write, file_sha256, give_name, now_compact_utc
 from .workspace import Workspace
 
 
@@ -80,7 +76,7 @@ def _unique(items: list[dict], label: str) -> dict[str, dict]:
     return result
 
 
-def validate_manifest(manifest: dict, *, verify_files: bool = True) -> dict:
+def validate_manifest(manifest: dict) -> dict:
     if manifest.get("schema_version") != SCHEMA_VERSION or not manifest.get("course"):
         raise StudyError("Unsupported study manifest")
     lessons = parse_lessons(manifest.get("lessons", []))
@@ -96,7 +92,7 @@ def validate_manifest(manifest: dict, *, verify_files: bool = True) -> dict:
         if not re.fullmatch(r"[a-f0-9]{64}", digest):
             raise StudyError(f"Source fingerprint is missing: {source['id']}")
         paths = [path, *(Path(item) for item in source.get("aliases", []))]
-        if verify_files and any(not item.is_file() or file_sha256(item) != digest for item in paths):
+        if any(not item.is_file() or file_sha256(item) != digest for item in paths):
             raise StudyError(f"Study source changed or disappeared: {source['id']}")
         if not set(source.get("lesson_ids", [])).issubset(set(lessons)):
             raise StudyError(f"Source lesson scope is outside the request: {source['id']}")
@@ -322,7 +318,7 @@ def build_study_candidate(workspace: Workspace, course_code: str, candidate_path
                     raise StudyError("Study inputs changed during Word build")
             validate_manifest(manifest)
             try:
-                os.link(temporary, output_path)
+                give_name(temporary, output_path)
             except FileExistsError as error:
                 raise StudyError("Study destination appeared during build; preserved it") from error
         finally:

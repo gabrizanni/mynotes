@@ -1,4 +1,5 @@
 """Folder truth, independent TXT lifecycle and nonblocking ASR completion."""
+import errno
 import json
 import os
 from pathlib import Path
@@ -90,7 +91,8 @@ def test_failed_secondary_saves_primary_and_empty_primary_still_fails(setup,monk
     ws,folder,engine=setup;audio(folder);item=queue.library(ws)[0]
     monkeypatch.setattr('mynotes.asr_recovery.repair',lambda *a,**k:(_ for _ in ()).throw(asr.ASRError('secondary unavailable')))
     result=transcribe(ws,item['id']);assert result['status']=='COMPLETED'
-    assert 'secondary unavailable' in json.loads(Path(result['transcript_json']).read_text())['quality_warnings'][0]['message']
+    warning=json.loads(Path(result['transcript_json']).read_text())['quality_warnings'][0]
+    assert 'La trascrizione è salvata' in warning['message'] and warning['detail']=='secondary unavailable'
     other=audio(folder,'No text.wav');other.write_bytes(other.read_bytes()+b'new source')
     engine.transcribe=lambda *a,**k:asr.EngineResult('argmax','fake','1',[])
     other_item=next(x for x in queue.library(ws) if x['path']==str(other))
@@ -114,27 +116,50 @@ def test_deleted_txt_not_regenerated_by_refresh(setup):
     assert txt.scan(ws)==[] and not path.exists() and engine.calls==1
 
 
-@pytest.mark.parametrize('name',['../escape','bad/name','..','.hidden','bad:name'])
+@pytest.mark.parametrize('name',['../escape','bad/name','..','.hidden','bad:name','a\\..\\..\\b'])
 def test_rename_rejects_paths(setup,name):
     ws,folder,_=setup;external(folder);item=txt.scan(ws)[0]
     with pytest.raises(ValueError):txt.rename(ws,item['id'],name)
 
 
+@pytest.mark.parametrize('name',['Perché?','La "mano" invisibile','a\\b','vero | falso','CON','com1.bis'])
+def test_a_name_that_windows_refuses_is_refused_in_plain_words(setup,monkeypatch,name):
+    ws,folder,_=setup;path=external(folder);item=txt.scan(ws)[0]
+    monkeypatch.setattr(txt,'WINDOWS',True)
+    with pytest.raises(ValueError,match='Windows non accetta questo nome'):txt.rename(ws,item['id'],name)
+    assert path.exists() and txt.rename(ws,item['id'],'Perché sì')['transcript']['title']=='Perché sì'
+
+
 def test_export_write_failure_offers_save_retry_without_asr(setup,monkeypatch,capsys):
     from argparse import Namespace
     ws,folder,engine=setup;source=audio(folder);item=queue.library(ws)[0]
-    real=os.link
-    def denied(src,dst,*args,**kwargs):
-        if str(dst).endswith('.txt'):raise PermissionError('TXT destination denied')
-        return real(src,dst,*args,**kwargs)
-    monkeypatch.setattr(os,'link',denied)
-    result=transcribe(ws,item['id'])
-    assert result['status']=='FAILED' and source.exists()
-    assert queue.library(ws)[0]['actions']==['finish']
-    monkeypatch.setattr(os,'link',real)
+    closed=folder/'Trascrizioni'/'Dubbi';closed.mkdir(parents=True,exist_ok=True);closed.chmod(0o555)
+    try:
+        result=transcribe(ws,item['id'])
+        assert result['status']=='FAILED' and source.exists() and not list(closed.iterdir())
+        shown=queue.library(ws)[0]
+        assert shown['actions']==['finish'] and f'Non posso scrivere o leggere in «Trascrizioni/Dubbi»' in json.dumps([shown,queue.status(ws)],ensure_ascii=False)
+    finally:closed.chmod(0o755)
     queue.run_cli(Namespace(workspace=str(ws.root),queue_command='finish',recording=item['id']))
     assert json.loads(capsys.readouterr().out)['archive_status']=='COMPLETED'
     assert engine.calls==1 and len(txt.scan(ws))==1
+
+
+@pytest.mark.parametrize('when',['before','at the last moment'])
+def test_a_disk_without_hard_links_never_replaces_a_txt_that_is_there(setup,monkeypatch,capsys,when):
+    from argparse import Namespace
+    ws,folder,engine=setup;audio(folder);item=queue.library(ws)[0]
+    mine=folder/'Trascrizioni/Dubbi/A lecture from my phone.txt'
+    if when=='before':external(folder,mine.name)
+    def no_links(src,dst,*args,**kwargs):
+        if Path(dst)==mine:external(folder,mine.name)  # Another program saves it in this very instant.
+        raise OSError(errno.ENOTSUP,'Operation not supported')
+    monkeypatch.setattr(os,'link',no_links)
+    if transcribe(ws,item['id'])['status']=='FAILED':
+        queue.run_cli(Namespace(workspace=str(ws.root),queue_command='finish',recording=item['id']));capsys.readouterr()
+    saved=Path(queue.library(ws)[0]['export_text'])
+    assert mine.read_text()=='My manually edited lecture text' and saved!=mine and saved.read_text().strip()
+    assert engine.calls==1 and {p.name for p in mine.parent.iterdir()}=={mine.name,saved.name}
 
 
 def test_agent_prompt_checks_all_txt_when_a_required_transcript_is_missing(setup,monkeypatch):

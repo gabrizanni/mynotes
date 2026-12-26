@@ -7,10 +7,15 @@ from __future__ import annotations
 
 import ctypes
 import os
+import re
 import stat
 import sys
 from functools import lru_cache
 from pathlib import Path
+
+
+BROKEN = "Questo percorso non è valido: scegli una cartella dal computer."
+LOOP = "Questo collegamento gira in tondo e non arriva a una cartella: scegli direttamente la cartella."
 
 
 class PathLinkError(ValueError):
@@ -58,18 +63,19 @@ class _CoreFoundation:
             function = getattr(self.library, name)
             function.argtypes, function.restype = arguments, result
             setattr(self, name, function)
+        self.told: set[Path] = set()
         # Exported resource key is borrowed, not a Create/Copy return value.
         self.alias_key = pointer.in_dll(self.library, "kCFURLIsAliasFileKey").value
 
     def file_url(self, path: Path, *, directory: bool = False) -> int:
         encoded = os.fsencode(path)
         if b"\0" in encoded:
-            raise PathLinkError("A course path cannot contain a NUL character.")
+            raise PathLinkError(BROKEN)
         result = self.CFURLCreateFromFileSystemRepresentation(
             None, encoded, len(encoded), directory
         )
         if not result:
-            raise PathLinkError(f"Cannot represent course path: {path}. Choose its local folder.")
+            raise PathLinkError(BROKEN)
         return result
 
     def alias_target(self, path: Path) -> Path | None:
@@ -115,10 +121,11 @@ class _CoreFoundation:
                 self.CFRelease(reference)
 
     def failure(self, reason: str, path: Path, error: int | None) -> PathLinkError:
-        code = f" (macOS error {self.CFErrorGetCode(error)})" if error else ""
+        if path not in self.told:  # Once each: the library looks at the same files again and again.
+            self.told.add(path)
+            print(f"mynotes: Finder alias: {reason} ({self.CFErrorGetCode(error) if error else 0}): {path}", file=sys.stderr)
         return PathLinkError(
-            f"{reason}{code}: {path}. Restore the target, connect its volume yourself, "
-            "or choose the actual accessible course folder. MyNotes will not open dialogs or mount volumes."
+            f"L’alias «{path.name}» non porta a una cartella che si apre: se è su un disco, collegalo; altrimenti scegli direttamente la cartella."
         )
 
 
@@ -128,17 +135,49 @@ def _core_foundation() -> _CoreFoundation:
         return _CoreFoundation()
     except (OSError, AttributeError, ValueError) as error:
         raise PathLinkError(
-            "Finder alias resolution is unavailable. Choose the actual course folder or a symbolic link."
+            "Non riesco a seguire gli alias del Finder su questo computer: scegli direttamente la cartella."
         ) from error
 
 
 def _finder_alias_target(path: Path) -> Path | None:
     if sys.platform != "darwin":
         raise PathLinkError(
-            f"Course path is not a directory: {path}. Finder aliases require macOS; "
-            "choose the actual course folder or a symbolic link."
+            f"«{path.name}» è un file, non una cartella: scegli la cartella che lo contiene."
         )
     return _core_foundation().alias_target(path)
+
+
+@lru_cache(maxsize=1)
+def _getxattr():
+    function = ctypes.CDLL(None).getxattr
+    function.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_uint32, ctypes.c_int]
+    function.restype = ctypes.c_ssize_t
+    return function
+
+
+def is_link(path: Path) -> bool:
+    """True for a file that only leads to another: a symbolic link or, on a Mac, a Finder alias.
+
+    Asked of every recording at every look, so the file is not opened: an alias has the Finder's own mark (kIsAlias).
+    CoreFoundation says the same, but it ends a process that was forked.
+    """
+    if os.path.islink(path):
+        return True
+    if sys.platform != "darwin":
+        return False
+    info = ctypes.create_string_buffer(32)
+    return _getxattr()(os.fsencode(path), b"com.apple.FinderInfo", info, 32, 0, 0) == 32 and bool(info.raw[8] & 0x80)
+
+
+def link_target(path: Path) -> Path:
+    """Where such a link leads. It may be gone: of an alias only its name is left then, "Lezione 3.m4a alias"."""
+    target = path
+    if not os.path.islink(path):
+        try:
+            target = _finder_alias_target(path)
+        except PathLinkError:
+            target = None
+    return Path(os.path.realpath(target or path.with_name(re.sub(r"[ .]alias( \d+)?$", "", path.name, flags=re.IGNORECASE))))
 
 
 def resolve_course_directory(path: Path) -> Path:
@@ -150,9 +189,9 @@ def resolve_course_directory(path: Path) -> Path:
     try:
         current = Path(os.path.abspath(os.fspath(Path(path).expanduser())))
     except (OSError, TypeError, ValueError, RuntimeError) as error:
-        raise PathLinkError("Invalid course path. Choose an accessible local folder or its shortcut.") from error
+        raise PathLinkError(BROKEN) from error
     if "\0" in str(current):
-        raise PathLinkError("A course path cannot contain a NUL character. Choose its local folder.")
+        raise PathLinkError(BROKEN)
     seen_paths: set[Path] = set()
     seen_objects: set[tuple[int, int]] = set()
     try:
@@ -160,7 +199,7 @@ def resolve_course_directory(path: Path) -> Path:
             info = current.lstat()
             identity = (info.st_dev, info.st_ino)
             if current in seen_paths or identity in seen_objects:
-                raise PathLinkError(f"Course link cycle: {current}. Choose the actual course folder.")
+                raise PathLinkError(LOOP)
             seen_paths.add(current)
             seen_objects.add(identity)
             if stat.S_ISLNK(info.st_mode):
@@ -174,10 +213,9 @@ def resolve_course_directory(path: Path) -> Path:
                 if target is not None:
                     current = Path(os.path.abspath(target))
                     continue
-            raise PathLinkError(f"Course path is not a directory: {current}. Choose a folder or its alias.")
+            raise PathLinkError(f"«{current.name}» è un file, non una cartella: scegli la cartella che lo contiene.")
     except (OSError, RuntimeError) as error:
         raise PathLinkError(
-            f"Course link is missing, inaccessible or broken: {current}. "
-            "Restore its target or choose the actual accessible course folder."
+            f"Non trovo la cartella «{current}», oppure non posso aprirla. Se è su un disco, collegalo; altrimenti scegline un’altra."
         ) from error
-    raise PathLinkError(f"Course link chain is too long: {path}. Choose the actual course folder.")
+    raise PathLinkError(LOOP)

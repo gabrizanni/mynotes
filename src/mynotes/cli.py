@@ -6,11 +6,13 @@ import argparse
 import os
 import json
 import re
+import sys
+import traceback
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from . import __version__
+from . import __version__, refusals
 from .configuration import (
     ONBOARDING_GROUPS,
     ConfigurationError,
@@ -18,6 +20,7 @@ from .configuration import (
     configured_directories,
     course_template,
     effective_style,
+    check_new_code,
     merge_course,
     merge_group_answers,
     normalize_style_profile,
@@ -27,25 +30,53 @@ from .workspace import Workspace
 from .workflow import WorkflowError, generate_candidate, process, status
 from .providers import ProviderError
 from .asr import ASRError, ASRBusyError
-from .extraction import ExtractionError
 from .ingestion import IngestionError, discover_recordings, recording_for_lecture
-from .sourcepack import SourcePackError, build_source_pack
 from .migration import MigrationError, apply_manifest, build_manifest, load_manifest, save_manifest
 from .integrations import IntegrationError, install_integration
 from .chat import ChatError, launch_chat, login_provider
-from .publication import (
-    PublicationError,
-    build_word_candidate,
-    publication_history,
-    publish_word_candidate,
-    recover_publications,
-    restore_backup,
-)
+
+# Word, PDF and slide libraries load only for the commands that use them, so
+# that quick commands start faster. These names stay importable from here.
+_DEFERRED_NAMES = {
+    "ExtractionError": "extraction",
+    "SourcePackError": "sourcepack",
+    "PublicationError": "publication",
+    "build_word_candidate": "publication",
+    "publication_history": "publication",
+    "publish_word_candidate": "publication",
+    "recover_publications": "publication",
+    "restore_backup": "publication",
+}
 
 
-def _workspace(arguments: argparse.Namespace) -> Workspace:
+def __getattr__(name: str) -> Any:
+    module = _DEFERRED_NAMES.get(name)
+    if module is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    from importlib import import_module
+    return getattr(import_module(f"{__package__}.{module}"), name)
+
+
+def _deferred_errors(*names: str) -> tuple[type[BaseException], ...]:
+    """Return the named error classes whose modules are loaded.
+
+    A module that was never imported cannot have raised its error, so matching
+    only loaded classes handles exactly the same exceptions as before.
+    """
+    loaded = (sys.modules.get(f"{__package__}.{_DEFERRED_NAMES[name]}") for name in names)
+    return tuple(getattr(module, name) for module, name in zip(loaded, names) if module is not None)
+
+
+def build_source_pack(*args: Any, **kwargs: Any) -> dict[str, Any]:
+    from .sourcepack import build_source_pack as build
+    return build(*args, **kwargs)
+
+
+def _workspace(arguments: argparse.Namespace, *, create: bool = True) -> Workspace:
     workspace = Workspace.from_value(getattr(arguments, "workspace", None))
-    workspace.initialize()
+    if create:
+        return workspace.require()
+    workspace.check()  # What only reads leaves no folder behind.
     return workspace
 
 
@@ -57,14 +88,14 @@ def _load_json(path: str) -> dict[str, Any]:
     return payload
 
 
-def _write_directories(configuration: dict[str, Any]) -> None:
+def _write_directories(configuration: dict[str, Any], output=None) -> None:
     directories = list(configured_directories(configuration))
     if not directories:
-        print("No configured external directories to create.")
+        print("No configured external directories to create.", file=output)
         return
-    print("Creating configured directories:")
+    print("Creating configured directories:", file=output)
     for directory in directories:
-        print(f"- {directory}")
+        print(f"- {directory}", file=output)
         directory.mkdir(parents=True, exist_ok=True)
 
 
@@ -91,7 +122,7 @@ def _prompt_style_profile(current: dict[str, Any], *, changed_only: bool = False
             try:
                 value: Any = int(raw)
             except ValueError as error:
-                raise ConfigurationError("Maximum study questions must be 1 to 5") from error
+                raise ConfigurationError("Le domande di ripasso possono essere da 1 a 5.") from error
         elif key == "recap":
             if raw.casefold() not in {"yes", "y", "no", "n", "si", "sì"}:
                 raise ConfigurationError("Recap must be yes or no")
@@ -168,7 +199,7 @@ def _apply_instruction(configuration: dict[str, Any], instruction: str, course_c
     """Persist only clearly persistent preferences; lesson requests stay scoped."""
     normalized = instruction.strip()
     if not normalized:
-        raise ConfigurationError("Instruction cannot be empty")
+        raise ConfigurationError("Scrivi l’istruzione prima di salvarla.")
     lower = normalized.casefold()
     if "questa lezione" in lower or "this lesson" in lower:
         return configuration, "Saved nowhere: this is a lesson-scoped instruction for a future run."
@@ -277,13 +308,15 @@ def build_parser() -> argparse.ArgumentParser:
             command.add_argument("--defer-context", action="store_true")
             command.add_argument("--json", action="store_true")
             command.add_argument("--name", help="create a first course with default folders and style")
-            command.add_argument("--notes-language", default="en")
+            command.add_argument("--notes-language", help="language of the notes, as a code such as it or en (default: en)")
+            command.add_argument("--lesson-language", help="language spoken in class; also used to transcribe (default: the language of the notes)")
             command.add_argument("--materials", help="existing materials folder")
             command.add_argument("--recordings", help="existing recordings folder")
             command.add_argument("--context-answer", help="original free-form answer to the two course questions")
             command.add_argument("--settings-json", help="interpreted course context and style as one JSON object")
         if name == "edit":
             command.add_argument("code", help="course code to replace")
+            command.add_argument("--expected-revision", help="courseRevisions value from config show --json; refuse the edit if the course changed since")
         command.add_argument("--create-missing-dirs", action="store_true")
     link = course_subparsers.add_parser("link", help="connect a supplied course folder or Finder alias in one step")
     link.add_argument("code", help="configured course code")
@@ -294,8 +327,13 @@ def build_parser() -> argparse.ArgumentParser:
     link.add_argument("--handout-file", help="custom final cumulative .docx path")
     link.add_argument("--publication-mode", choices=("automatic", "review"), help="save automatic updates or preview-first publication")
     link.add_argument("--recordings", help="explicit recordings folder if selection is ambiguous")
+    link.add_argument("--recordings-of", choices=("course", "names"), help="'course' only when the learner says that every recording of that folder is of this course; 'names' goes back to the file names")
     link.add_argument("--dry-run", action="store_true", help="inspect without changing configuration")
     link.add_argument("--json", action="store_true", help="return resolved paths and bounded inventory as JSON")
+    restore_word = course_subparsers.add_parser("restore-word", help="put back a course Word that was deleted, from the copies MyNotes keeps")
+    restore_word.add_argument("code", help="configured course code")
+    restore_word.add_argument("--workspace", help="private workspace path")
+    restore_word.add_argument("--json", action="store_true", help="machine-readable output")
     config = subparsers.add_parser("config", help="inspect or restore private configuration")
     config_subparsers = config.add_subparsers(dest="config_command", required=True)
     show = config_subparsers.add_parser("show", help="show current configuration")
@@ -305,8 +343,9 @@ def build_parser() -> argparse.ArgumentParser:
     history.add_argument("--workspace", help="private workspace path")
     restore = config_subparsers.add_parser("restore", help="restore a configuration backup")
     restore.add_argument("--workspace", help="private workspace path")
-    restore.add_argument("name", help="backup filename shown by config history")
-    for name, help_text in (("process", "publish a lecture from local text sources"), ("redo", "replace one published lecture from local text sources")):
+    restore.add_argument("--json", action="store_true", help="machine-readable output")
+    restore.add_argument("name", nargs="?", help="backup filename shown by config history; without it, repair settings that cannot be used")
+    for name, help_text in (("process", "publish a lecture from local text sources"), ("redo", "write one lecture again from local text sources; what you changed in the Word stays")):
         command = subparsers.add_parser(name, help=help_text)
         command.add_argument("lecture_id", help="COURSE-LNN")
         command.add_argument("--workspace", help="private workspace path")
@@ -345,6 +384,7 @@ def build_parser() -> argparse.ArgumentParser:
     transcribe.add_argument("--recording", help="specific Capture recording ID, no course required")
     transcribe.add_argument("--workspace", help="private workspace path")
     transcribe.add_argument("--audio", help="specific recording; otherwise resolve only this lecture")
+    transcribe.add_argument("--again", action="store_true", help="hear a finished recording again with the settings of now; the earlier text is kept")
     transcribe.add_argument("--json", action="store_true", help="structured result; progress goes to stderr")
     transcription_status = subparsers.add_parser("transcription-status", help="read one transcription's progress without starting work")
     transcription_status.add_argument("lecture_id", nargs="?", help="COURSE-LNN, alternatively --recording ID")
@@ -446,6 +486,7 @@ def build_parser() -> argparse.ArgumentParser:
     publish.add_argument("lecture_id", help="COURSE-LNN")
     publish.add_argument("--workspace", help="private workspace path")
     publish.add_argument("--candidate", help="specific validated candidate DOCX")
+    publish.add_argument("--decline", action="store_true", help="the student does not want these notes in the Word: they stay saved, and the lesson no longer waits")
     publish.add_argument("--accept-current-word", action="store_true", help="accept an explicitly reviewed external Word change")
     update = subparsers.add_parser("update", help="build validated notes and update the stable handout, with a safety backup")
     update.add_argument("lecture_id", nargs="+", help="one or more COURSE-LNN from the same course")
@@ -458,6 +499,7 @@ def build_parser() -> argparse.ArgumentParser:
     word_history.add_argument("--workspace", help="private workspace path")
     restore_word = subparsers.add_parser("restore", help="restore one exact cumulative-Word backup")
     restore_word.add_argument("backup_id", help="backup id shown by mynotes history")
+    restore_word.add_argument("--copy", action="store_true", help="only make a separate copy to read, and leave the course Word alone")
     restore_word.add_argument("--workspace", help="private workspace path")
     recover = subparsers.add_parser("recover", help="classify interrupted Word publication transactions safely")
     recover.add_argument("--workspace", help="private workspace path")
@@ -504,7 +546,55 @@ def build_parser() -> argparse.ArgumentParser:
     chat.add_argument("message", nargs="?", help="optional natural-language request")
     login = subparsers.add_parser("provider-login", help="open the selected agent's sign-in flow")
     login.add_argument("--provider", choices=("codex", "agy", "claude"), required=True)
+    login.add_argument("--json", action="store_true", help="print the resulting sign-in state for an app, without using a terminal")
+    lesson = subparsers.add_parser("lesson", help="run one lesson from audio to updated notes")
+    lesson_commands = lesson.add_subparsers(dest="lesson_command", required=True)
+    lesson_process = lesson_commands.add_parser("process", help="check, transcribe only if needed, prepare and write notes")
+    lesson_process.add_argument("lecture_id", help="COURSE-LNN")
+    lesson_process.add_argument("--workspace", help="private workspace path")
+    lesson_source = lesson_process.add_mutually_exclusive_group()
+    lesson_source.add_argument("--audio", help="specific recording; otherwise reuse a transcript or resolve this lesson's audio")
+    lesson_source.add_argument("--transcript", help="existing transcript (TXT or normalized JSON) to import without ASR, as prepare --transcript")
+    lesson_retry = lesson_process.add_mutually_exclusive_group()
+    lesson_retry.add_argument("--resume", metavar="BATCH_ID", help="continue this lesson's saved notes job, as notes --resume")
+    lesson_retry.add_argument("--regenerate", action="store_true",
+                              help="start a new generation that keeps earlier attempts, as notes --regenerate")
+    lesson_process.add_argument("--provider", choices=("codex", "agy", "claude"))
+    lesson_process.add_argument("--quality", help="saved quality or standard")
+    lesson_process.add_argument("--instructions", help="temporary instructions; preserves saved course preferences")
+    lesson_process.add_argument("--image-limit", type=int, help="as notes --image-limit")
+    lesson_process.add_argument("--speaker-focus", choices=("lecture", "professor"), help="as notes --speaker-focus")
+    lesson_process.add_argument("--context-lessons", help="as notes --context-lessons")
+    lesson_process.add_argument("--json", action="store_true", help="structured result on stdout; progress on stderr")
+    lesson_text = lesson_commands.add_parser("import-transcript", help="copy the text of a TXT, DOCX, PDF, SRT or VTT into the collection, as a lesson's transcript")
+    lesson_text.add_argument("path", help="transcript file; it stays where it is")
+    lesson_text.add_argument("--course", help="course code; without it the text waits to be assigned")
+    lesson_text.add_argument("--lesson", type=int, help="lesson number, 1-999")
+    lesson_text.add_argument("--replace", action="store_true", help="use this text even if the lesson already has another one or its notes")
+    lesson_text.add_argument("--join", action="store_true", help="the lesson continues here: join this text after the one it has")
+    lesson_text.add_argument("--workspace", help="private workspace path")
+    lesson_text.add_argument("--json", action="store_true", help="accepted for symmetry: the answer is always JSON")
+    serve = subparsers.add_parser("serve", help="answer a desktop app's JSON-RPC requests in one long-lived process")
+    serve.add_argument("--stdio", action="store_true", help="newline-delimited JSON-RPC 2.0 on stdin and stdout")
+    serve.add_argument("--workspace", help="private workspace path")
+    serve.add_argument("--list-methods", action="store_true", help="print the method table without serving")
+    serve.add_argument("--json", action="store_true", help="machine-readable method table")
     return parser
+
+
+_PARSER: argparse.ArgumentParser | None = None
+
+
+def _shared_parser() -> argparse.ArgumentParser:
+    """Build the parser once per process; parsing never changes it.
+
+    Building it takes tens of milliseconds, which `mynotes serve` would
+    otherwise pay on every in-process command.
+    """
+    global _PARSER
+    if _PARSER is None:
+        _PARSER = build_parser()
+    return _PARSER
 
 
 def _configure(arguments: argparse.Namespace) -> int:
@@ -537,29 +627,36 @@ def _configure(arguments: argparse.Namespace) -> int:
 
 
 def _course(arguments: argparse.Namespace) -> int:
+    from .memory import fingerprint
     if arguments.course_command in {"pending", "defer-context"}:
         from .capture_courses import pending_courses, defer_context
-        ws = Workspace.from_value(arguments.workspace)
+        ws = _workspace(arguments)
         value = {"courses": pending_courses(ws)} if arguments.course_command == "pending" else defer_context(ws, arguments.code)
         print(json.dumps(value, ensure_ascii=False))
         return 0
     if arguments.course_command == "link":
         from .course_links import link_course_folder
-        result = link_course_folder(Workspace.from_value(arguments.workspace), arguments.code, Path(arguments.path),
+        result = link_course_folder(_workspace(arguments, create=not arguments.dry_run), arguments.code, Path(arguments.path),
             dry_run=arguments.dry_run, notes=Path(arguments.notes) if arguments.notes else None,
             recordings=Path(arguments.recordings) if arguments.recordings else None,
             notes_file=Path(arguments.notes_file) if arguments.notes_file else None,
             handout_file=Path(arguments.handout_file) if arguments.handout_file else None,
-            publication_mode=arguments.publication_mode)
+            publication_mode=arguments.publication_mode, recordings_of=arguments.recordings_of)
         print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
         return 0 if result["status"] != "NEEDS_SELECTION" else 1
+    if arguments.course_command == "restore-word":
+        from .course_restore import restore_course_word
+        result = restore_course_word(_workspace(arguments), arguments.code)
+        print(json.dumps(result, ensure_ascii=False, indent=2) if arguments.json else result["message"])
+        return 0 if result["status"] != "NOTHING_TO_RESTORE" else 2
     workspace = _workspace(arguments)
     if arguments.course_command == "add" and arguments.name:
         if arguments.defer_context:
             if arguments.file or arguments.settings_json or arguments.context_answer or arguments.materials or arguments.recordings:
                 raise ConfigurationError("Name-only course creation cannot replace course settings or folders")
             from .capture_courses import add_course
-            print(json.dumps(add_course(workspace, arguments.name), ensure_ascii=False))
+            print(json.dumps(add_course(workspace, arguments.name, notes_language=arguments.notes_language,
+                                        lesson_language=arguments.lesson_language), ensure_ascii=False))
             return 0
         if arguments.file:
             raise ConfigurationError("Choose --name or --file, not both")
@@ -567,7 +664,7 @@ def _course(arguments: argparse.Namespace) -> int:
         course_settings = json.loads(arguments.settings_json) if arguments.settings_json is not None else None
         if arguments.settings_json is not None and not isinstance(course_settings, dict):
             raise ConfigurationError("Course settings must be a JSON object")
-        result = add_first_course(workspace, arguments.name, notes_language=arguments.notes_language,
+        result = add_first_course(workspace, arguments.name, notes_language=arguments.notes_language, lesson_language=arguments.lesson_language,
                                  materials=arguments.materials, recordings=arguments.recordings,
                                  context_answer=arguments.context_answer,
                                  course_settings=course_settings)
@@ -578,19 +675,41 @@ def _course(arguments: argparse.Namespace) -> int:
     store = workspace.configuration_store()
     configuration = store.load()
     course = _load_json(arguments.file) if arguments.file else _interactive_course_entry(configuration)
+    revision = arguments.expected_revision if arguments.course_command == "edit" else None
+    edited = {}
     def edit(current):
         if arguments.course_command == "add":
+            check_new_code(str(course.get("code", "")).strip().upper())
             current["courses"].append(course)
         else:
             code = arguments.code.upper()
             positions = [i for i, item in enumerate(current["courses"]) if item["code"] == code]
             if not positions:
-                raise ConfigurationError(f"Course not found: {code}")
-            current["courses"][positions[0]] = merge_course(current["courses"][positions[0]], course)
+                raise ConfigurationError(refusals.no_course(code))
+            before = current["courses"][positions[0]]
+            if revision is not None and fingerprint(before) != revision:
+                raise ConfigurationError("COURSE_CONFLICT: Questo corso è cambiato in un’altra finestra. Riaprilo e ripeti la modifica: non ho salvato nulla.")
+            from . import lesson_registry
+            from .capture_courses import named
+            after = merge_course(before, course)
+            if after["code"] != code and (any(row["course"] == code for row in lesson_registry.load(workspace)["lessons"].values())
+                                          or any(workspace.runs_dir.glob(f"{code}-L*"))):
+                raise ConfigurationError(f"Il codice di un corso non si cambia: le lezioni e il Word di «{before['name']}» sono salvati con {code}. "
+                                         "Puoi cambiare il nome. Non ho cambiato nulla.")
+            twin = named(current, after["name"]) if after["name"] != before["name"] else None
+            if twin and twin["code"] != code:
+                raise ConfigurationError(f"Hai già il corso «{twin['name']}» ({twin['code']}): scegli un altro nome. Non ho cambiato nulla.")
+            current["courses"][positions[0]] = after
+            edited["position"] = positions[0]
         return current
-    saved = store.update(edit, expected_configuration=configuration)
+    # A course revision, checked under the settings lock, is more precise than the whole file.
+    saved = store.update(edit, expected_configuration=configuration if revision is None else None)
     if arguments.create_missing_dirs:
-        _write_directories(saved)
+        _write_directories(saved, None if revision is None else sys.stderr)  # With a revision, stdout is one JSON object.
+    if revision is not None:
+        stored = saved["courses"][edited["position"]]
+        print(json.dumps({"status": "SAVED", "code": stored["code"], "revision": fingerprint(stored)}, ensure_ascii=False))
+        return 0
     print(f"Course configuration saved: {arguments.course_command}.")
     return 0
 
@@ -667,7 +786,8 @@ def _config(arguments: argparse.Namespace) -> int:
     if arguments.config_command == "show":
         configuration = store.load()
         if arguments.json:
-            print(json.dumps(configuration, ensure_ascii=False, indent=2, sort_keys=True))
+            from .memory import config_view
+            print(json.dumps(config_view(configuration), ensure_ascii=False, indent=2, sort_keys=True))
         else:
             print(f"workspace: {workspace.root}")
             print(f"onboarding: {configuration['onboarding']['status']}")
@@ -677,6 +797,10 @@ def _config(arguments: argparse.Namespace) -> int:
     if arguments.config_command == "history":
         for entry in store.history():
             print(entry.name)
+        return 0
+    if not arguments.name:
+        result = store.recover()
+        print(json.dumps(result, ensure_ascii=False) if arguments.json else result["message"])
         return 0
     store.restore(arguments.name)
     print(f"Restored configuration backup: {arguments.name}")
@@ -756,7 +880,7 @@ def _generate(arguments: argparse.Namespace, *, provider: str | None = None, qua
 def _transcription(arguments: argparse.Namespace) -> int:
     from .transcription import run_transcription, transcription_status
     from .asr import ASRBusyError, ASRReviewError
-    workspace = Workspace.from_value(arguments.workspace)
+    workspace = _workspace(arguments, create=arguments.command != "transcription-status")
     lecture = arguments.lecture_id.upper() if arguments.lecture_id else None
     recording = getattr(arguments, "recording", None)
     identity = {"recording_id": recording} if recording else {"lecture_id": lecture}
@@ -766,21 +890,21 @@ def _transcription(arguments: argparse.Namespace) -> int:
         if arguments.command == "transcription-status":
             result = transcription_status(workspace, recording_id=recording) if recording else transcription_status(workspace, lecture)
         elif recording:
-            result = run_transcription(workspace, recording_id=recording, progress=True)
+            result = run_transcription(workspace, recording_id=recording, progress=True, again=arguments.again)
         else:
             result = run_transcription(workspace, lecture,
                                        audio=Path(arguments.audio).expanduser() if arguments.audio else None,
-                                       progress=True)
+                                       progress=True, again=arguments.again)
     except ASRBusyError as error:
-        result = {"status": "BUSY", **identity, "message": str(error), "current": getattr(error, "state", {})}
+        result = {"status": "BUSY", **identity, "message": refusals.said(error), "current": getattr(error, "state", {})}
         print(json.dumps(result, ensure_ascii=False))
         return 3
     except ASRReviewError as error:
-        result = {"status": "NEEDS_REVIEW", **identity, "message": str(error), "issues": getattr(error, "issues", []), "raw_path": str(getattr(error, "path", ""))}
+        result = {"status": "NEEDS_REVIEW", **identity, "message": refusals.said(error), "issues": getattr(error, "issues", []), "raw_path": str(getattr(error, "path", ""))}
         print(json.dumps(result, ensure_ascii=False))
         return 4
-    except (ASRError, ConfigurationError, SourcePackError, IngestionError, WorkflowError, OSError, ValueError) as error:
-        result = {"status": "FAILED", **identity, "message": str(error)}
+    except (ASRError, ConfigurationError, *_deferred_errors("SourcePackError"), IngestionError, WorkflowError, OSError, ValueError) as error:
+        result = {"status": "FAILED", **identity, **refusals.record(error)}
         print(json.dumps(result, ensure_ascii=False))
         return 2
     print(json.dumps(result, ensure_ascii=False, sort_keys=True))
@@ -789,7 +913,7 @@ def _transcription(arguments: argparse.Namespace) -> int:
 
 def _study(arguments: argparse.Namespace) -> int:
     from .study import StudyError, parse_lessons, plan_study, build_study_candidate, generate_study_candidate
-    workspace = Workspace.from_value(arguments.workspace)
+    workspace = _workspace(arguments)
     if arguments.plan_only:
         result = plan_study(workspace, arguments.course.upper(), arguments.lessons, purpose=arguments.purpose)
     elif not arguments.output:
@@ -818,27 +942,26 @@ def _lesson_numbers(value: str) -> list[int]:
     """Parse explicit numeric selections before opening any source or provider."""
     numbers: set[int] = set()
     for part in value.split(","):
-        match = re.fullmatch(r"\s*(\d{1,2})(?:\s*-\s*(\d{1,2}))?\s*", part)
+        match = re.fullmatch(r"\s*(\d{1,4})(?:\s*-\s*(\d{1,4}))?\s*", part)
         if not match:
-            raise WorkflowError("Use lesson numbers such as 1-6 or 1,3-5")
+            raise WorkflowError("Scrivi i numeri delle lezioni così: 1-6 oppure 1,3-5.")
         start, end = int(match[1]), int(match[2] or match[1])
-        if not 1 <= start <= end <= 99:
-            raise WorkflowError("Lesson ranges must be increasing and within 1-99")
+        if not 1 <= start <= end <= 99:  # The same limit as batch.plan_batch.
+            raise WorkflowError(refusals.TOO_HIGH)
         numbers.update(range(start, end + 1))
     return sorted(numbers)
 
 
 def _batch_preparation(workspace: Workspace, lectures: list[str], *, plan_only: bool) -> list[dict[str, Any]]:
     """Preserve explicitly selected sources when refreshing changed packs."""
-    from .utils import file_sha256
+    from .extraction import fingerprint
     configuration = workspace.configuration_store().load()
     pending: list[dict[str, Any]] = []
-    inventory = None
     for lecture in lectures:
         path = workspace.runs_dir / lecture / "source_pack.json"
         prior = _load_json(str(path)) if path.exists() else None
         changed = not prior or any(
-            not Path(source["path"]).is_file() or file_sha256(Path(source["path"])) != source["sha256"]
+            not Path(source["path"]).is_file() or fingerprint(Path(source["path"])) != source["sha256"]
             for source in prior.get("sources", [])
         )
         missing_slide_evidence = bool(prior and any(
@@ -857,9 +980,7 @@ def _batch_preparation(workspace: Workspace, lectures: list[str], *, plan_only: 
         audio = next(iter(by_role.get("recording", [])), None)
         transcript = next(iter(by_role.get("imported_transcript", [])), None)
         if audio is None and transcript is None:
-            if inventory is None:
-                inventory = discover_recordings(workspace, configuration)
-            audio = recording_for_lecture(inventory, lecture)
+            audio = recording_for_lecture(discover_recordings(workspace, configuration, lecture_id=lecture, persist=False), lecture)
         build_source_pack(workspace, lecture, audio=audio, transcript_path=transcript,
                           materials=by_role.get("lecture_material", []) + by_role.get("syllabus", []),
                           personal_notes=next(iter(by_role.get("personal_notes", [])), None),
@@ -871,7 +992,7 @@ def _generate_batch(arguments: argparse.Namespace) -> int:
     from .batch import generate_batch, load_batch_manifest
     if arguments.image_limit is not None and arguments.image_limit < 0:
         raise WorkflowError("image_limit must be a non-negative integer")
-    workspace = Workspace.from_value(arguments.workspace)
+    workspace = _workspace(arguments)
     saved: dict[str, Any] = {}
     if arguments.resume:
         if not re.fullmatch(r"[A-Z0-9]+-[0-9a-f]{12}", arguments.resume):
@@ -884,7 +1005,7 @@ def _generate_batch(arguments: argparse.Namespace) -> int:
     elif saved:
         numbers = [int(lecture.rsplit("-L", 1)[1]) for lecture in saved["lectures"]]
     else:
-        raise WorkflowError("Supply --lessons or --resume BATCH_ID")
+        raise WorkflowError('Scegli almeno una lezione di cui scrivere gli appunti.')
     lectures = [f"{arguments.course.upper()}-L{number:02d}" for number in numbers]
     if arguments.stop_after is not None and arguments.stop_after not in numbers:
         raise WorkflowError('--stop-after must be one of the selected lessons')
@@ -918,97 +1039,69 @@ def _generate_batch(arguments: argparse.Namespace) -> int:
     return 0
 
 
-def _notes_preparation(workspace, lectures, *, contiguous=False):
-    """Prepare from existing text only. A notes request never implicitly starts ASR."""
-    from .utils import file_sha256
-    from .recording_library import options
-    from .ingestion import parse_recording_name
-    configuration = workspace.configuration_store().load()
-    transcripts = None
-    pending = []
-    for lecture in lectures:
-        path = workspace.runs_dir / lecture / 'source_pack.json'
-        prior = _load_json(str(path)) if path.is_file() else None
-        changed = not prior or any(not Path(s['path']).is_file() or file_sha256(Path(s['path'])) != s['sha256']
-                                   for s in prior.get('sources', []))
-        if prior and not changed:
-            continue
-        sources = prior.get('sources', []) if prior else []
-        transcript = next((Path(s['path']) for s in sources if s.get('role') == 'imported_transcript' and Path(s['path']).is_file()), None)
-        if transcript is None:
-            if transcripts is None:
-                from .transcript_library import scan
-                transcripts = scan(workspace, persist=False) if options(workspace).get('folder') else []
-            code, number = lecture.rsplit('-L', 1)
-            matches = [row for row in transcripts if row.get('lecture_id') == lecture or (
-                not row.get('lecture_id') and parse_recording_name(Path(row['path']), configuration) == (code, int(number))
-                and row.get('course_code') in {None, code})]
-            if len(matches) > 1:
-                pending.append({'lecture_id': lecture, 'reason': 'AMBIGUOUS_TRANSCRIPT', 'paths': [row['path'] for row in matches]})
-                if contiguous: break
-                continue
-            if matches: transcript = Path(matches[0]['path'])
-        bound_audio = None
-        cached = workspace.runs_dir / lecture / 'asr/transcript.json'
-        if transcript is None or transcript.resolve() == cached.resolve():
-            # A cached normalized transcript can be reused, without running an
-            # engine, only while its original audio identity is still proven.
-            # Prefer explicitly selected/user TXT sources above.
-            if cached.is_file():
-                payload = _load_json(str(cached))
-                recordings = [Path(s['path']) for s in sources if s.get('role') == 'recording']
-                candidate = recordings[0] if len(recordings) == 1 else Path(payload.get('audio_path') or '')
-                if (len(recordings) <= 1 and payload.get('status') == 'COMPLETED'
-                        and payload.get('lecture_id') == lecture and candidate.is_file()
-                        and payload.get('audio_sha256') == file_sha256(candidate)):
-                    transcript, bound_audio = cached, candidate
-                else:
-                    pending.append({'lecture_id': lecture, 'reason': 'UNBOUND_CACHED_TRANSCRIPT',
-                                    'provider_invoked': False, 'asr_started': False})
-                    if contiguous: break
-                    continue
-        if transcript is None:
-            pending.append({'lecture_id': lecture, 'reason': 'MISSING_TRANSCRIPT', 'provider_invoked': False, 'asr_started': False})
-            if contiguous: break
-            continue
-        by_role = {}
-        for source in sources:
-            by_role.setdefault(source.get('role', 'lecture_material'), []).append(Path(source['path']))
-        build_source_pack(workspace, lecture, audio=bound_audio, transcript_path=transcript,
-            materials=(by_role.get('lecture_material', []) + by_role.get('syllabus', [])) if prior else (),
-            personal_notes=next(iter(by_role.get('personal_notes', [])), None),
-            web_snapshots=by_role.get('web_snapshot', []))
-    return pending
-
-
 def _notes(arguments: argparse.Namespace) -> int:
+    from . import notes_chain
+    from .lesson_pipeline import NOTES_DONE
+    workspace, code = _workspace(arguments), arguments.course.upper()
+    numbers = _lesson_numbers(arguments.lessons) if arguments.lessons else []
+    options = dict(provider=arguments.provider, quality=arguments.quality, instructions=arguments.instructions, image_limit=arguments.image_limit,
+                   budgets=_load_json(arguments.budgets) if arguments.budgets else None, speaker_focus=arguments.speaker_focus,
+                   context_lessons=[f'{code}-L{n:02d}' for n in _lesson_numbers(arguments.context_lessons)] if arguments.context_lessons else None)
+    if arguments.selection or arguments.review_defects or arguments.review_references:
+        result = _reviewed_notes(arguments, workspace, numbers, options)
+    else:
+        way = dict(resume=arguments.resume, regenerate=arguments.regenerate, contiguous_transcripts=arguments.contiguous_transcripts, **options)
+        result = (notes_chain.plan(workspace, code, numbers, **way) if arguments.plan_only else
+                  notes_chain.run(workspace, code, numbers, progress=_notes_progress, **way))
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0 if arguments.plan_only or result['status'] in NOTES_DONE else 2
+
+
+def _notes_progress(stage, detail):
     import sys
-    from .notes_run import run_notes
+    print(json.dumps({'stage': stage, **detail}, ensure_ascii=False), file=sys.stderr, flush=True)
+
+
+def _reviewed_notes(arguments, workspace, numbers, options):
+    """One job with a slide selection or defects that somebody reviewed: they are about exactly its lessons."""
+    from . import notes_sources
     from .batch import load_batch_manifest
-    workspace = Workspace.from_value(arguments.workspace)
-    saved = load_batch_manifest(workspace, arguments.resume) if arguments.resume else {}
-    numbers = _lesson_numbers(arguments.lessons) if arguments.lessons else [int(l.rsplit('-L', 1)[1]) for l in saved.get('lectures', [])]
+    from .notes_run import run_notes
+    numbers = numbers or [int(l.rsplit('-L', 1)[1]) for l in (load_batch_manifest(workspace, arguments.resume)['lectures'] if arguments.resume else ())]
     if not numbers:
-        raise WorkflowError('Supply --lessons or --resume BATCH_ID')
-    lectures = [f'{arguments.course.upper()}-L{n:02d}' for n in numbers]
-    if not arguments.plan_only:
-        pending = _notes_preparation(workspace, lectures, contiguous=arguments.contiguous_transcripts)
-        if pending and not arguments.contiguous_transcripts:
-            print(json.dumps({'status': 'NEEDS_TRANSCRIPT', 'lessons_needing_preparation': pending,
-                              'provider_invoked': False, 'asr_started': False}, ensure_ascii=False, indent=2))
-            return 2
+        raise WorkflowError('Scegli almeno una lezione di cui scrivere gli appunti.')
+    selection = _load_json(arguments.selection) if arguments.selection else None
+    pending, scope = notes_sources.request(workspace, arguments.course, numbers, instructions=arguments.instructions, regenerate=arguments.regenerate,
+        resume=arguments.resume, selection=selection, contiguous=arguments.contiguous_transcripts, plan_only=arguments.plan_only)
+    if pending and not arguments.plan_only and not arguments.contiguous_transcripts:
+        return {'status': 'NEEDS_TRANSCRIPT', 'message': ' '.join(row['message'] for row in pending), 'lessons_needing_preparation': pending,
+                'provider_invoked': False, 'asr_started': False}
+    return run_notes(workspace, arguments.course, numbers, resume=arguments.resume, regenerate=arguments.regenerate, selection=selection, scope=scope,
+                     review_defects=_load_json(arguments.review_defects) if arguments.review_defects else None,
+                     reference_review=_load_json(arguments.review_references) if arguments.review_references else None,
+                     plan_only=arguments.plan_only, contiguous_transcripts=arguments.contiguous_transcripts, progress=_notes_progress, **options)
+
+
+def _lesson(arguments: argparse.Namespace) -> int:
+    if arguments.lesson_command == "import-transcript":
+        from .transcript_library import import_transcript
+        print(json.dumps(import_transcript(_workspace(arguments), arguments.path, course=arguments.course,
+                                           lesson=arguments.lesson, replace=arguments.replace, join=arguments.join), ensure_ascii=False, indent=2))
+        return 0
+    from .lesson_pipeline import process_lesson
+    from .workflow import parse_lecture_id
+    context = arguments.context_lessons and [f'{parse_lecture_id(arguments.lecture_id.upper())[0]}-L{n:02d}' for n in _lesson_numbers(arguments.context_lessons)]
     def progress(stage, detail):
         print(json.dumps({'stage': stage, **detail}, ensure_ascii=False), file=sys.stderr, flush=True)
-    result = run_notes(workspace, arguments.course, numbers, resume=arguments.resume,
-                       review_defects=_load_json(arguments.review_defects) if arguments.review_defects else None, regenerate=arguments.regenerate,
-                       reference_review=_load_json(arguments.review_references) if arguments.review_references else None,
-        provider=arguments.provider, quality=arguments.quality, instructions=arguments.instructions,
-        image_limit=arguments.image_limit, selection=_load_json(arguments.selection) if arguments.selection else None,
-        budgets=_load_json(arguments.budgets) if arguments.budgets else None, speaker_focus=arguments.speaker_focus,
-        context_lessons=[f'{arguments.course.upper()}-L{n:02d}' for n in _lesson_numbers(arguments.context_lessons)] if arguments.context_lessons else None,
-        plan_only=arguments.plan_only, contiguous_transcripts=arguments.contiguous_transcripts, progress=progress)
+    code, result = process_lesson(_workspace(arguments), arguments.lecture_id,
+                                  audio=Path(arguments.audio).expanduser() if arguments.audio else None,
+                                  transcript=Path(arguments.transcript).expanduser() if arguments.transcript else None,
+                                  provider=arguments.provider, quality=arguments.quality,
+                                  instructions=arguments.instructions, image_limit=arguments.image_limit,
+                                  speaker_focus=arguments.speaker_focus, context_lessons=context or None,
+                                  resume=arguments.resume, regenerate=arguments.regenerate, progress=progress)
     print(json.dumps(result, ensure_ascii=False, indent=2))
-    return 0 if arguments.plan_only or result['status'] in {'COMPLETED', 'COMPLETED_WITH_WARNINGS', 'AWAITING_APPROVAL'} else 2
+    return code
 
 
 def _natural_request(arguments: argparse.Namespace) -> int:
@@ -1043,7 +1136,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     if os.environ.get("MYNOTES_GENERATION_WORKER") == "1":
         print("Note-writing workers cannot invoke MyNotes. Return the structured notes from the supplied evidence; do not coordinate another workflow.")
         return 3
-    parser = build_parser()
+    # Started by an assistant that was given a shorter PATH: see providers.agy_environment.
+    if user_path := os.environ.pop("MYNOTES_USER_PATH", None):
+        os.environ["PATH"] = user_path
+    parser = _shared_parser()
     arguments = parser.parse_args(argv)
     try:
         if arguments.command == "inventory":
@@ -1053,14 +1149,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 0
         if arguments.command == "context":
             from .context import render_context, task_context
-            workspace = Workspace.from_value(arguments.workspace)
+            workspace = _workspace(arguments, create=False)
             settings = workspace.configuration_store().load()
             result = task_context(settings, arguments.activity, arguments.course, include_core=arguments.include_core, workspace=workspace)
             print(json.dumps(result, ensure_ascii=False, indent=2) if arguments.json else render_context(result))
             return 0
         if arguments.command == "memory":
             from .memory import render_markdown, snapshot, update_memory
-            workspace = Workspace.from_value(arguments.workspace)
+            workspace = _workspace(arguments)
             options = dict(scope=arguments.scope, area=arguments.area, course=arguments.course)
             if arguments.memory_command == "show":
                 result = snapshot(workspace.configuration_store().load(), **options)
@@ -1085,7 +1181,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             from .onboarding import setup_cli
             return setup_cli(Workspace.from_value(arguments.workspace), provider=arguments.provider)
         if arguments.command == "init":
-            workspace = _workspace(arguments)
+            workspace = Workspace.from_value(arguments.workspace)
+            workspace.initialize()  # On purpose, also in place of one that is gone.
             print(f"Initialized private workspace: {workspace.root}")
             print("Run mynotes configure to begin resumable onboarding.")
             return 0
@@ -1093,7 +1190,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _configure(arguments)
         if arguments.command == "preferences":
             from .preferences import save_preferences, model_preferences, save_model_preferences
-            workspace = Workspace.from_value(arguments.workspace)
+            workspace = _workspace(arguments)
             legacy = any(value is not None for value in (arguments.provider, arguments.model, arguments.effort, arguments.preset, arguments.language))
             if arguments.show:
                 if legacy or arguments.models_json is not None or arguments.expected_revision is not None:
@@ -1117,7 +1214,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 0
         if arguments.command == "profile":
             from .preferences import save_background
-            print(json.dumps(save_background(Workspace.from_value(arguments.workspace), arguments.background or "", skip=arguments.skip), ensure_ascii=False))
+            print(json.dumps(save_background(_workspace(arguments), arguments.background or "", skip=arguments.skip), ensure_ascii=False))
             return 0
         if arguments.command == "style":
             return _style(arguments)
@@ -1166,25 +1263,27 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _generate_batch(arguments)
         if arguments.command == "notes":
             return _notes(arguments)
+        if arguments.command == "lesson":
+            return _lesson(arguments)
         if arguments.command == "visual-review":
             from .visual_review import record_review
-            result=record_review(Workspace.from_value(arguments.workspace),arguments.batch_id,_load_json(arguments.file))
+            result=record_review(_workspace(arguments),arguments.batch_id,_load_json(arguments.file))
             print(json.dumps(result,ensure_ascii=False,indent=2))
             return 0
         if arguments.command == 'import-generated-baseline':
             from .generated_baseline import import_generated_baseline
-            result=import_generated_baseline(Workspace.from_value(arguments.workspace),arguments.course,
+            result=import_generated_baseline(_workspace(arguments),arguments.course,
                 journal=arguments.journal,document=arguments.document)
             print(json.dumps(result,ensure_ascii=False,indent=2))
             return 0
         if arguments.command == "recover-batch":
             from .local_recovery import recover_batch
-            result=recover_batch(Workspace.from_value(arguments.workspace),arguments.batch_id,apply=arguments.apply)
+            result=recover_batch(_workspace(arguments),arguments.batch_id,apply=arguments.apply)
             print(json.dumps(result,ensure_ascii=False,indent=2))
             return 0
         if arguments.command == "batch-status":
             from .batch_recovery import batch_status
-            result=batch_status(Workspace.from_value(arguments.workspace),arguments.batch_id)
+            result=batch_status(_workspace(arguments),arguments.batch_id)
             if arguments.json:print(json.dumps(result,ensure_ascii=False,indent=2))
             else:
                 print(f"Batch {result['batch_id']}: {result['status']}")
@@ -1196,11 +1295,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(json.dumps(build_batch_documents(_workspace(arguments),arguments.batch_id,mode=arguments.mode),ensure_ascii=False,indent=2))
             return 0
         if arguments.command == "build":
+            from .publication import build_word_candidate
             print(json.dumps(build_word_candidate(_workspace(arguments), arguments.lecture_id, mode=arguments.mode), ensure_ascii=False, sort_keys=True))
             return 0
         if arguments.command == "publish":
+            from .publication import publish_word_candidate
             candidate = Path(arguments.candidate).expanduser() if arguments.candidate else None
-            print(json.dumps(publish_word_candidate(_workspace(arguments), arguments.lecture_id, candidate, accept_current_word=arguments.accept_current_word), ensure_ascii=False, sort_keys=True))
+            print(json.dumps(publish_word_candidate(_workspace(arguments), arguments.lecture_id, candidate, accept_current_word=arguments.accept_current_word, decline=arguments.decline), ensure_ascii=False, sort_keys=True))
             return 0
         if arguments.command == "update":
             from .publication import update_course_notes
@@ -1211,12 +1312,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(json.dumps(undo_last_update(_workspace(arguments), arguments.course), ensure_ascii=False, sort_keys=True))
             return 0
         if arguments.command == "history":
+            from .publication import publication_history
             print(json.dumps(publication_history(_workspace(arguments), arguments.course), ensure_ascii=False, indent=2))
             return 0
         if arguments.command == "restore":
-            print(json.dumps(restore_backup(_workspace(arguments), arguments.backup_id), ensure_ascii=False, sort_keys=True))
+            from .publication import copy_backup, restore_backup
+            print(json.dumps((copy_backup if arguments.copy else restore_backup)(_workspace(arguments), arguments.backup_id), ensure_ascii=False, sort_keys=True))
             return 0
         if arguments.command == "recover":
+            from .publication import recover_publications
             print(json.dumps(recover_publications(_workspace(arguments)), ensure_ascii=False, indent=2))
             return 0
         if arguments.command in {"codex", "agy", "claude"}:
@@ -1231,7 +1335,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             from .usage import batch_usage, lecture_usage
             if bool(arguments.batch) == bool(arguments.lecture_id):
                 raise WorkflowError("Supply one lecture ID or --batch BATCH_ID")
-            workspace = Workspace.from_value(arguments.workspace)
+            workspace = _workspace(arguments, create=False)
             report = batch_usage(workspace, arguments.batch) if arguments.batch else lecture_usage(workspace, arguments.lecture_id)
             print(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True))
             return 0
@@ -1244,7 +1348,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             configuration = workspace.configuration_store().load()
             return launch_chat(workspace, configuration, arguments.provider, arguments.message)
         if arguments.command == "provider-login":
-            return login_provider(arguments.provider)
+            result = login_provider(arguments.provider, terminal=not arguments.json and sys.stdin.isatty())
+            print(json.dumps(result, ensure_ascii=False) if arguments.json else result["message"])
+            return 0 if result["status"] == "ready" else 1
+        if arguments.command == "serve":
+            from .serve import run_cli as run_serve
+            return run_serve(arguments)
         if arguments.command == "doctor":
             from .onboarding import doctor
             workspace = Workspace.from_value(arguments.workspace)
@@ -1268,19 +1377,20 @@ def main(argv: Sequence[str] | None = None) -> int:
                 print(f"Word rendering verified ({proof['word_pages']} page(s)).")
             return 0
         if arguments.command in {"install-speech-model", "verify-transcription"}:
-            if os.name != "nt":
-                raise ValueError("This local speech setup command is available on Windows.")
-            from .asr import default_engines
+            from .platform_paths import is_linux
+            if os.name != "nt" and not is_linux():
+                raise ValueError("Questo comando serve solo su Windows e Linux.")
+            from .asr import ENGINE_MISSING, default_engines
             from .windows_speech import install_default_model, verify_transcription
             if arguments.command == "install-speech-model":
                 model = install_default_model()
                 report = {"status": "INSTALLED", "model_path": str(model)}
                 summary = "Local speech model installed."
             else:
-                workspace = Workspace.from_value(arguments.workspace)
+                workspace = _workspace(arguments)
                 engine = default_engines(workspace, {"primary_engine": "whispercpp"}).get("whispercpp")
                 if not engine:
-                    raise ValueError("The native Whisper.cpp runtime is missing. Repair the Windows installation.")
+                    raise ValueError(ENGINE_MISSING) from LookupError("whisper-cli: see docs/LINUX.md" if is_linux() else "whisper-cli.exe")
                 proof = verify_transcription(engine.executable, engine.model_dir,
                                              audio=arguments.audio, language=arguments.language)
                 report = {"status": "VERIFIED", **proof}
@@ -1288,9 +1398,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(json.dumps(report, ensure_ascii=False) if arguments.json else summary)
             return 0
         if arguments.command is None:
-            workspace = Workspace.from_value()
+            workspace = Workspace.from_value().require()
             from .onboarding import prepare_conversation, setup_cli
-            workspace.initialize()
             configuration = workspace.configuration_store().load()
             if not configuration["providers"].get("default"):
                 return setup_cli(workspace)
@@ -1300,10 +1409,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("Onboarding paused. Saved groups can be resumed with mynotes configure.")
         return 1
     except ASRBusyError as error:
-        print(json.dumps({"status": "BUSY", "message": str(error), "current": error.state}, ensure_ascii=False))
+        print(json.dumps({"status": "BUSY", "message": refusals.said(error), "current": error.state}, ensure_ascii=False))
         return 3
-    except (ConfigurationError, WorkflowError, ProviderError, PublicationError, ChatError, MigrationError, IntegrationError, IngestionError, ASRError, ExtractionError, SourcePackError, OSError, ValueError) as error:
-        print(f"mynotes: {error}")
+    except (ConfigurationError, WorkflowError, ProviderError, *_deferred_errors("PublicationError"), ChatError, MigrationError, IntegrationError, IngestionError, ASRError, *_deferred_errors("ExtractionError", "SourcePackError"), OSError, ValueError) as error:
+        refusals.show(error)
         return 2
+    except Exception as error:  # A defect: the student gets a sentence, the log gets everything.
+        full = refusals.disk_full(error)  # The database says it with an error of its own.
+        if not full:
+            traceback.print_exc()
+        refusals.show(error)
+        return 2 if full else 1
     parser.error(f"unsupported command: {arguments.command}")
     return 2

@@ -12,10 +12,12 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from . import refusals
 from .office import find_soffice
+from .platform_paths import default_runtime_home, documents_home, is_linux
 from .provider_process import run_windows_job
 from .utils import atomic_json_write, file_sha256
-from .workspace import Workspace, windows_data_home
+from .workspace import Workspace
 
 INSTALL_URLS = {
     "codex": "https://developers.openai.com/codex/cli/",
@@ -25,8 +27,7 @@ INSTALL_URLS = {
 
 
 def runtime_home() -> Path:
-    default = windows_data_home() if os.name == "nt" else Path.home() / "Library/Application Support/MyNotes"
-    return Path(os.environ.get("MYNOTES_HOME", str(default))).expanduser()
+    return Path(os.environ.get("MYNOTES_HOME", str(default_runtime_home()))).expanduser()
 
 
 def _managed_registry() -> tuple[dict[str, Any], str | None]:
@@ -60,7 +61,10 @@ def managed_tool(name: str) -> str | None:
 
 
 def documents_root() -> Path:
-    return Path(os.environ.get("MYNOTES_USER_HOME", str(Path.home()))).expanduser() / "Documents/MyNotes"
+    home = os.environ.get("MYNOTES_USER_HOME")
+    usual = (Path(home).expanduser() if home else Path.home()) / "Documents/MyNotes"
+    # Courses already there keep their company when OneDrive takes Documents later.
+    return usual if home or usual.exists() else documents_home() / "MyNotes"
 
 
 def _prepare_defaults(settings: dict, provider: str | None = None) -> dict:
@@ -102,8 +106,8 @@ def prepare_conversation(workspace: Workspace, provider: str | None = None) -> d
     return workspace.configuration_store().update(lambda settings: _prepare_defaults(settings, provider))
 
 
-def prepare_setup_preferences(workspace: Workspace, provider: str) -> dict:
-    """Change setup defaults and return a scoped, concurrent-safe undo receipt."""
+def prepare_setup_preferences(workspace: Workspace, provider: str | None) -> dict:
+    """Change setup defaults and return a scoped, concurrent-safe undo receipt. No provider: the saved one stays."""
     workspace.initialize()
     before = {}
     def edit(settings):
@@ -145,8 +149,9 @@ def course_setup_questions(language: str) -> str:
     )
 
 
-def add_first_course(workspace: Workspace, name: str, notes_language: str = "en", materials: str | None = None, recordings: str | None = None,
-                     context_answer: str | None = None, course_settings: dict | None = None) -> dict:
+def add_first_course(workspace: Workspace, name: str, notes_language: str | None = None, materials: str | None = None, recordings: str | None = None,
+                     context_answer: str | None = None, course_settings: dict | None = None, lesson_language: str | None = None) -> dict:
+    from .capture_courses import added, course_languages, named, new_code, spoken_language
     from .configuration import ConfigurationError, clean_path, merge_course, normalize_course, normalize_style_profile
     from .path_links import PathLinkError, resolve_course_directory
     patch = copy.deepcopy(course_settings) if course_settings is not None else {}
@@ -173,42 +178,32 @@ def add_first_course(workspace: Workspace, name: str, notes_language: str = "en"
         recordings = str(resolve_course_directory(Path(clean_path(recordings)))) if recordings else None
     except PathLinkError as error:
         from .configuration import ConfigurationError
-        raise ConfigurationError(str(error)) from error
+        raise ConfigurationError(refusals.said(error)) from error
     workspace.initialize()
-    selected_code = []
+    selected = []
     def edit(settings):
-        settings = _prepare_defaults(settings)
-        existing = next((c for c in settings["courses"] if c["name"].casefold() == name.strip().casefold()), None)
-        if existing:
-            if patch:
-                existing.update(apply_answer(existing))
-            if materials:
-                existing['folders']['materials'] = materials
-            if recordings:
-                existing['folders']['recordings'] = recordings
-                if recordings not in settings['paths']['recording_dirs']:
-                    settings['paths']['recording_dirs'].append(recordings)
-            selected_code.append(existing["code"])
+        if existing := named(settings, name):
+            selected.append((existing["code"], False))
             return settings
-        base = re.sub(r"[^A-Z0-9]", "", name.upper())[:12] or "COURSE"
-        used = {c["code"] for c in settings["courses"]}
-        used.update(alias.upper() for course in settings["courses"] for alias in course["aliases"])
-        code, suffix = base, 2
-        while code in used:
-            code, suffix = f"{base}{suffix}", suffix + 1
+        settings = _prepare_defaults(settings)
+        code = new_code(settings, name)
         root = documents_root() / code
         material_dir = Path(clean_path(materials)) if materials else root / "Materials"
         note_dir = root / "Personal Notes"
         material_dir.mkdir(parents=True, exist_ok=True)
         note_dir.mkdir(parents=True, exist_ok=True)
         (root / "Handouts").mkdir(parents=True, exist_ok=True)
-        course = normalize_course({"code": code, "name": name, "languages": {"lesson": "en", "notes": notes_language},
+        course = normalize_course({"code": code, "name": name, "languages": course_languages(lesson_language, notes_language),
                                    "folders": {"materials": str(material_dir), "personal_notes": str(note_dir), "handout": str(root / "Handouts")}})
+        if lesson_language or notes_language:
+            course["transcription"]["language"] = spoken_language(lesson_language)
         course = apply_answer(course)
         if recordings:
             course['folders']['recordings'] = recordings
         tools = managed_tools()
         course["transcription"]["tools"].update({k: tools[k] for k in ("argmax", "model_cache") if isinstance(tools.get(k), str)})
+        if is_linux() and isinstance(tools.get("whispercpp"), str):
+            course["transcription"]["tools"]["whispercpp"] = tools["whispercpp"]
         settings["courses"].append(course)
         if recordings:
             folder = clean_path(recordings)
@@ -220,10 +215,11 @@ def add_first_course(workspace: Workspace, name: str, notes_language: str = "en"
             completed.append("courses")
         remaining = [g for g in ("personal", "courses", "providers") if g not in completed]
         settings["onboarding"].update(status="in_progress" if remaining else "complete", next_group=remaining[0] if remaining else None)
-        selected_code.append(code)
+        selected.append((code, True))
         return settings
     updated = workspace.configuration_store().update(edit)
-    return next(course for course in updated["courses"] if course["code"] == selected_code[0])
+    code, created = selected[0]
+    return added(next(course for course in updated["courses"] if course["code"] == code), created)
 
 
 def _provider_probe(command: list[str], *, timeout: float, env: dict[str, str]):
@@ -234,25 +230,26 @@ def _provider_probe(command: list[str], *, timeout: float, env: dict[str, str]):
 
 def provider_check(provider: str | None) -> dict:
     if not provider:
-        return {"status": "missing", "action": "Open MyNotes setup and choose an AI agent."}
+        return {"status": "missing", "action": "Scegli l’assistente AI che scrive gli appunti nelle Impostazioni."}
     from .providers import provider_executable, provider_environment
     executable = provider_executable(provider)
     if not executable:
-        return {"status": "missing", "provider": provider, "action": f"Install {provider}, sign in, then recheck.", "install_url": INSTALL_URLS.get(provider)}
+        return {"status": "missing", "provider": provider, "action": f"Installa {provider}, accedi con il tuo account, poi controlla di nuovo.", "install_url": INSTALL_URLS.get(provider)}
     result = {"status": "unverified", "provider": provider, "executable": executable,
-              "action": f"Open {provider} and sign in; then recheck. No paid generation was performed."}
+              "action": f"Apri {provider} e accedi con il tuo account, poi controlla di nuovo. Il controllo non costa nulla."}
     try:
         version = _provider_probe([executable, "--version"], timeout=10, env=provider_environment())
         if version.returncode:
-            return {**result, "status": "incompatible", "action": f"Update {provider} using its official installer.", "install_url": INSTALL_URLS.get(provider)}
+            return {**result, "status": "incompatible", "action": f"Aggiorna {provider} dal suo sito, poi controlla di nuovo.", "install_url": INSTALL_URLS.get(provider)}
         result["version"] = (version.stdout or version.stderr).strip()[:200]
         # Help probes verify the interfaces actually used by chat/generation.
         # A successful --version alone establishes neither API compatibility nor auth.
         probes = {
             "codex": [(["--help"], ("--sandbox", "--cd")),
-                      (["exec", "--help"], ("--output-schema", "--output-last-message", "--json", "--ephemeral", "--sandbox", "--skip-git-repo-check"))],
-            "claude": [(["--help"], ("--print", "--output-format", "--permission-mode", "--no-session-persistence", "--json-schema", "--append-system-prompt-file", "--add-dir"))],
-            "agy": [(["--help"], ("--agent", "--mode", "--add-dir", "--prompt-interactive", "--print", "--output-format", "--json-schema"))],
+                      (["exec", "--help"], ("--output-schema", "--output-last-message", "--json", "--ephemeral", "--sandbox", "--skip-git-repo-check", "--ignore-user-config"))],
+            "claude": [(["--help"], ("--print", "--output-format", "--permission-mode", "--no-session-persistence", "--json-schema", "--append-system-prompt-file", "--add-dir",
+                                        "--setting-sources", "--strict-mcp-config", "--tools"))],
+            "agy": [(["--help"], ("--agent", "--mode", "--add-dir", "--prompt-interactive", "--print", "--output-format", "--json-schema", "--settings"))],
         }
         missing = []
         result["compatibility_verified"] = False
@@ -272,7 +269,7 @@ def provider_check(provider: str | None) -> dict:
                         missing.append(flag)
         if missing:
             return {**result, "status": "incompatible", "missing_capabilities": sorted(set(missing)),
-                    "action": f"Update {provider} using its official installer, then recheck.", "install_url": INSTALL_URLS.get(provider)}
+                    "action": f"Aggiorna {provider} dal suo sito, poi controlla di nuovo.", "install_url": INSTALL_URLS.get(provider)}
         result["compatibility_verified"] = True
         command = {"codex": ["login", "status"], "claude": ["auth", "status"]}.get(provider)
         if command:
@@ -280,14 +277,20 @@ def provider_check(provider: str | None) -> dict:
             if provider == "claude":
                 payload = json.loads(auth.stdout)
                 if not isinstance(payload, dict) or type(payload.get("loggedIn")) is not bool:
-                    return {**result, "authentication_error": "Agent returned an invalid authentication status.", "action": f"Open {provider}, check sign-in, then recheck. Authentication is unverified."}
+                    return {**result, "authentication_error": "Agent returned an invalid authentication status.", "action": f"Non riesco a capire se hai fatto l’accesso: apri {provider}, controlla, poi riprova."}
                 ready = auth.returncode == 0 and payload.get("loggedIn") is True
             else:
                 ready = auth.returncode == 0 and "logged in" in (auth.stdout + auth.stderr).lower()
-            result.update(status="ready" if ready else "login_required", action="Open the chat." if ready else f"Sign in using {provider}, then recheck.")
+            result.update(status="ready" if ready else "login_required", action="Tutto pronto." if ready else f"Accedi a {provider} con il tuo account, poi controlla di nuovo.")
     except (OSError, subprocess.TimeoutExpired, ValueError):
         pass
     return result
+
+
+def agent_check(workspace: Workspace, provider: str | None) -> dict:
+    """The agent's state, with its last usable answer: agy cannot say whether it is signed in."""
+    from .usage import last_success
+    return {**provider_check(provider), "last_success_at": last_success(workspace, provider)}
 
 
 def _check(ready: bool, action: str, **extra: Any) -> dict:
@@ -297,13 +300,13 @@ def _check(ready: bool, action: str, **extra: Any) -> dict:
 def doctor(workspace: Workspace, provider: str | None = None) -> dict:
     """Report readiness without changing settings or sending provider prompts."""
     tools, registry_error = _managed_registry()
-    settings = {}
-    config_error = None
-    if workspace.is_initialized():
-        try:
+    settings, problem = {}, {}
+    try:
+        workspace.check()
+        if workspace.is_initialized() or workspace.configuration_store().history():
             settings = workspace.configuration_store().load()
-        except Exception as error:
-            config_error = str(error)
+    except Exception as error:
+        problem = refusals.record(error)
     proof = tools.get("execution_proof", {})
     managed_soffice = managed_tool("soffice")
     if os.name == "nt":
@@ -314,48 +317,67 @@ def doctor(workspace: Workspace, provider: str | None = None) -> dict:
         weights = whisper.model_dir / f"ggml-{DEFAULT_MODEL}.bin" if whisper else None
         model_ready = bool(weights and weights.is_file())
         asr_verified = bool(weights and current_proof(asr_executable, weights))
-        asr_action = "Repair the Windows installation to restore the speech runtime."
+        asr_action = "Manca il programma che trascrive: installa di nuovo MyNotes. Corsi e lezioni restano."
         if asr_executable:
-            asr_action = ("Verify local transcription from MyNotes Settings." if model_ready
-                          else "Download the local speech model from MyNotes Settings.")
+            asr_action = ("Il programma che trascrive c’è: provalo dalle Impostazioni." if model_ready
+                          else "Manca il modello che trascrive: scaricalo dalle Impostazioni.")
         soffice = find_soffice(managed_soffice)
         word_verified = bool(soffice and _current_word_proof(soffice))
-        word_action = "Verify the Word renderer." if soffice else "Install LibreOffice for Word validation."
+        word_action = "LibreOffice c’è: provalo dalle Impostazioni." if soffice else "Installa LibreOffice: serve a controllare l’impaginazione del Word."
+    elif is_linux():
+        from .asr import default_engines
+        from .windows_speech import DEFAULT_MODEL, current_proof
+        whisper = default_engines(workspace, {"primary_engine": "whispercpp"}).get("whispercpp")
+        asr_executable = whisper.executable if whisper else None
+        weights = whisper.model_dir / f"ggml-{DEFAULT_MODEL}.bin" if whisper else None
+        model_ready = bool(weights and weights.is_file())
+        asr_verified = bool(weights and current_proof(asr_executable, weights))
+        asr_action = "Manca il programma che trascrive: installa whisper-cli, come spiega la guida per Linux."
+        if asr_executable:
+            asr_action = ("Il programma che trascrive c’è: provalo dalle Impostazioni." if model_ready
+                          else "Manca il modello che trascrive: scaricalo dalle Impostazioni.")
+        soffice = find_soffice(managed_soffice)
+        word_verified = bool(soffice and _current_word_proof(soffice))
+        word_action = ("LibreOffice c’è: provalo dalle Impostazioni." if soffice
+                       else "Installa LibreOffice Writer dal programma dei pacchetti del computer: serve a controllare l’impaginazione del Word.")
     else:
         asr_executable = managed_tool("argmax") or shutil.which("argmax-cli")
         model_cache = Path(tools.get("model_cache", workspace.root / "local-models"))
-        model_ready = any(model_cache.glob("whisperkit/**/AudioEncoder.mlmodelc"))
+        from .asr import _ready_model
+        from .configuration import course_template
+        model_ready = _ready_model(model_cache / "whisperkit", model_cache / "tokenizers", course_template()["transcription"]["primary_model"]) is not None
         asr_verified = bool(asr_executable and proof.get("transcription") is True
                             and proof.get("model_cache") == str(model_cache)
                             and proof.get("argmax_sha256") == file_sha256(Path(asr_executable)))
         soffice = managed_soffice or shutil.which("soffice")
         word_verified = bool(soffice and proof.get("word") is True and proof.get("soffice_sha256") == file_sha256(Path(soffice)))
-        word_action = "Open MyNotes setup to install the Word renderer."
-        asr_action = "Open MyNotes setup to download local transcription components."
+        word_action = "Apri le Impostazioni e installa LibreOffice: serve a controllare l’impaginazione del Word."
+        asr_action = "Apri le Impostazioni e installa il programma che trascrive: serve per le registrazioni."
     from .models import resolve_role_selection
     checks = {
-        "installation": _check(workspace.is_initialized() and config_error is None, "Open MyNotes setup.", workspace=str(workspace.root), configuration_error=config_error),
-        "agent": provider_check(resolve_role_selection(settings, 'chat', provider)['provider']),
+        "installation": _check(workspace.is_initialized() and not problem, problem.get("message", "Completa la configurazione iniziale di MyNotes."), workspace=str(workspace.root),
+                               configuration_error=problem.get("message"), **({"code": problem["code"]} if "code" in problem else {})),
+        "agent": agent_check(workspace, resolve_role_selection(settings, 'chat', provider)['provider']),
         "transcription": _check(bool(asr_executable and model_ready and asr_verified), asr_action, executable=asr_executable, model_present=model_ready, execution_verified=asr_verified),
         "word": _check(bool(soffice and word_verified), word_action, executable=soffice, execution_verified=word_verified),
-        "capture": {"status": "optional", "action": "Configure Capture, record a microphone test, listen to it and confirm audibility."},
+        "capture": {"status": "optional", "action": "Prova il microfono: registra qualche secondo, riascolta e conferma che si sente."},
     }
     if registry_error:
         for component in ("transcription", "word"):
-            checks[component].update(status="missing", execution_verified=False, registry_error=registry_error, action="Open MyNotes setup to repair its component registry. The original registry was preserved.")
+            checks[component].update(status="missing", execution_verified=False, registry_error=registry_error, action="L’elenco dei componenti installati è rovinato: apri le Impostazioni e ripara i componenti. Il file rovinato è conservato.")
     evidence = workspace.state_dir / "capture/audio-readiness.json"
     try:
         record = json.loads(evidence.read_text())
         if not isinstance(record, dict) or not isinstance(record.get("path"), str):
-            raise ValueError("Invalid Capture microphone test evidence; run and confirm a new test.")
+            raise ValueError("La prova del microfono salvata non si legge: ripetila.")
         audio = Path(record["path"])
         from .capture import capture_executable
         binary = capture_executable()
         if record.get("audible_confirmed") is True and record.get("validated") is True and audio.is_file() and record.get("sha256") == file_sha256(audio) and record.get("capture_binary_sha256") == file_sha256(binary):
-            checks["capture"] = {"status": "ready", "action": "Capture microphone test verified and audibility confirmed.", "path": str(audio)}
+            checks["capture"] = {"status": "ready", "action": "Il microfono è stato provato e si sente.", "path": str(audio)}
     except (OSError, ValueError, KeyError, TypeError) as error:
         if evidence.exists():
-            checks["capture"]["evidence_error"] = str(error)
+            checks["capture"]["evidence_error"] = refusals.said(error)
     ready = all(checks[k]["status"] == "ready" for k in ("installation", "agent", "transcription", "word"))
     return {"ready": ready, "checks": checks, "capture_optional": True, "managed_registry_error": registry_error}
 
@@ -363,7 +385,7 @@ def doctor(workspace: Workspace, provider: str | None = None) -> dict:
 def confirm_capture_audio(workspace: Workspace, audio: Path, *, audible: bool) -> dict:
     """Store explicit listening acknowledgement only after native audio validation."""
     if not audible:
-        raise ValueError("Listen to the microphone test before confirming audibility.")
+        raise ValueError("Ascolta la prova del microfono prima di confermare che si sente.")
     audio = audio.expanduser().resolve()
     sessions = workspace.state_dir / "capture/sessions"
     verified_session = False
@@ -376,15 +398,15 @@ def confirm_capture_audio(workspace: Workspace, audio: Path, *, audible: bool) -
         except (OSError, ValueError):
             continue
     if not verified_session:
-        raise ValueError("Select the completed microphone test from Capture status; ordinary recordings cannot confirm readiness.")
-    if os.name == "nt":
-        from .capture_windows import valid_audio
+        raise ValueError("Per confermare serve una prova del microfono finita: ripetila dalle Impostazioni.")
+    if os.name == "nt" or is_linux():
+        from .audio_probe import valid_audio
         audio_is_valid = valid_audio(audio)
     else:
         checked = subprocess.run(["/usr/bin/afinfo", str(audio)], capture_output=True, text=True, timeout=15)
         audio_is_valid = checked.returncode == 0 and audio.is_file() and audio.stat().st_size > 0
     if not audio_is_valid:
-        raise ValueError("Microphone test is missing or is not valid audio.")
+        raise ValueError("La prova del microfono non contiene audio: ripetila.")
     from .capture import capture_executable
     binary = capture_executable()
     evidence = {"path": str(audio), "validated": True, "audible_confirmed": True, "sha256": file_sha256(audio), "capture_binary_sha256": file_sha256(binary)}
@@ -392,14 +414,23 @@ def confirm_capture_audio(workspace: Workspace, audio: Path, *, audible: bool) -
     return evidence
 
 
+APP_IDENTIFIER = "io.github.gabrizanni.mynotes.desktop"
+
+
 def setup_cli(workspace: Workspace, provider: str | None = None) -> int:
+    if os.name == "nt" or is_linux():
+        raise ValueError("Da qui non posso aprire la preparazione guidata: è nell’app di MyNotes. Nel Terminale scegli l’assistente AI con «mynotes codex», "
+                         "«mynotes agy» o «mynotes claude»; «mynotes doctor» dice che cosa manca.")
     settings = prepare_conversation(workspace, provider)
     selected = provider or settings["providers"]["default"]
     native_env = ["--env", f"MYNOTES_PROVIDER={selected}"] if selected else []
+    # By identifier: the app of 0.4 is called MyNotes too, and would put its own engine back.
+    chosen = os.environ.get("MYNOTES_SETUP_APP")
+    app = ["-a", chosen] if chosen else ["-b", APP_IDENTIFIER]
     try:
-        subprocess.run(["open", "-a", os.environ.get("MYNOTES_SETUP_APP", "/Applications/MyNotes.app"), "--env", f"MYNOTES_WORKSPACE={workspace.root}", "--env", f"MYNOTES_HOME={runtime_home()}", *native_env], check=True)
+        subprocess.run(["open", *app, "--env", f"MYNOTES_WORKSPACE={workspace.root}", "--env", f"MYNOTES_HOME={runtime_home()}", *native_env], check=True)
     except subprocess.CalledProcessError as error:
-        raise ValueError("Install MyNotes.app in Applications, then open it to complete setup.") from error
+        raise ValueError("Metti MyNotes nella cartella Applicazioni, poi aprilo per completare la preparazione.") from error
     return 0
 
 
@@ -437,7 +468,7 @@ def verify_word_renderer() -> dict:
 
     executable = find_soffice(managed_tool("soffice"))
     if not executable:
-        raise ValueError("Install LibreOffice for Word validation, then retry.")
+        raise ValueError("Per controllare il Word serve LibreOffice: installalo dalle Impostazioni, poi riprova.")
     existing = _current_word_proof(executable)
     if existing:
         return existing
@@ -451,21 +482,40 @@ def verify_word_renderer() -> dict:
         document.save(root / "check.docx")
         rendered = _render_and_validate(root / "check.docx", root / "render")
         if _word_renderer_identity(executable) != signature:
-            raise ValueError("LibreOffice changed during validation. Retry the Word check.")
+            raise ValueError("LibreOffice è stato aggiornato durante il controllo: riprova.")
     proof = {**signature, "word": True, "word_pages": len(rendered["pages"])}
     atomic_json_write(_word_proof_path(), proof)
     return proof
 
 
-def verify_local_components(workspace: Workspace) -> dict:
+def _verify_linux_components(workspace: Workspace, sample: Path | None) -> dict:
+    """Linux setup: whisper.cpp on the bundled public sample, then the Word gate."""
+    from .asr import default_engines
+    from .windows_speech import DEFAULT_MODEL, current_proof, verify_transcription
+    whisper = default_engines(workspace, {"primary_engine": "whispercpp"}).get("whispercpp")
+    if not whisper or not find_soffice(managed_tool("soffice")):
+        raise ValueError("Mancano dei componenti: installali di nuovo dalle Impostazioni.")
+    transcription = current_proof(whisper.executable, whisper.model_dir / f"ggml-{DEFAULT_MODEL}.bin")
+    if transcription is None:
+        if sample is None:
+            raise ValueError("Supply the bundled speech sample to verify local transcription.")
+        transcription = verify_transcription(whisper.executable, whisper.model_dir, audio=sample)
+    word = verify_word_renderer()
+    return {"transcription": True, "word": True, "asr_engine_version": "sha256:" + transcription["identity"]["executable_sha256"],
+            "word_pages": word["word_pages"], "test_inputs": "public whisper.cpp speech sample and generated Word; no personal sources"}
+
+
+def verify_local_components(workspace: Workspace, sample: Path | None = None) -> dict:
     """Run real local ASR and Word conversion on generated public test inputs."""
+    if is_linux():
+        return _verify_linux_components(workspace, sample)
     from docx import Document
     from .asr import ArgmaxEngine, normalize_audio
     from .publication import _render_and_validate
     tools = managed_tools()
     argmax, soffice = managed_tool("argmax"), managed_tool("soffice")
     if not argmax or not soffice or not tools.get("model_cache"):
-        raise ValueError("Setup components are missing; retry component installation.")
+        raise ValueError("Mancano dei componenti: installali di nuovo dalle Impostazioni.")
     signature = {"argmax_sha256": file_sha256(Path(argmax)), "soffice_sha256": file_sha256(Path(soffice)), "model_cache": tools["model_cache"]}
     proof = tools.get("execution_proof", {})
     if all(proof.get(k) == v for k, v in signature.items()) and proof.get("transcription") is True and proof.get("word") is True:
@@ -480,7 +530,7 @@ def verify_local_components(workspace: Workspace) -> dict:
         engine = ArgmaxEngine(argmax, cache / "whisperkit", cache / "tokenizers")
         result = engine.transcribe(audio, root / "transcript", model="large-v3-v20240930_626MB", language="en", vocabulary=[], prompt="")
         if not result.segments or not any(segment.get("text", "").strip() for segment in result.segments):
-            raise ValueError("Local transcription test produced no text; retry setup.")
+            raise ValueError("La prova di trascrizione non ha dato testo: ripara i componenti dalle Impostazioni.")
         document = Document()
         document.add_heading("MyNotes setup test", 0)
         document.add_paragraph("Your local Word renderer is working.")
@@ -490,7 +540,3 @@ def verify_local_components(workspace: Workspace) -> dict:
     tools["execution_proof"] = proof
     atomic_json_write(runtime_home() / "tools.json", tools)
     return proof
-
-
-# Alias retained for GUI/CLI integrations.
-doctor_report = doctor

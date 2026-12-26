@@ -33,11 +33,17 @@ struct Lecture: Codable, Identifiable, Equatable {
     var reason: String
     var recordingID: String? = nil
     var transcriptionLanguage: String? = nil
+    /// Set by the engine when several recordings would share the short title's name.
+    var uniqueName: Bool? = nil
+    var reasonCode: String? = nil
+    /// The timetable has put another lesson over this one, or records another one in its place.
+    var gaveWay: Bool { eligibility == "CONFLICT" || ["SAME_LESSON", "OTHER_LESSON"].contains(reasonCode) }
     var lectureID: String {
         if let recordingID { return recordingID }
         return String(format: "%@-L%02d", courseCode ?? "", lessonNumber ?? 0)
     }
     var filename: String {
+        if uniqueName == true && recordingID != nil { return legacyFilename }
         // Calendar titles retain the user's short course label,
         // while courseCode may be a longer internal identifier. File naming must
         // not depend on whether this recording already has a catalogue UUID.
@@ -72,6 +78,8 @@ struct Lecture: Codable, Identifiable, Equatable {
         guard let code = courseCode, let number = lessonNumber else { return false }
         return courses.contains(code) && (1...999).contains(number)
     }
+    /// A lesson that moves by less is the same lesson.
+    func sameStart(as start: Date) -> Bool { abs(startsAt.timeIntervalSince(start)) <= 15 * 60 }
     // Post-roll extends an existing recording; it must not start a new one.
     func isCurrent(_ now: Date) -> Bool { recordAt <= now && now < endsAt && eligibility == "SCHEDULED" }
 
@@ -80,12 +88,6 @@ struct Lecture: Codable, Identifiable, Equatable {
             && endsAt.timeIntervalSince(startsAt) <= 12 * 3600
             && stopAt >= endsAt && stopAt.timeIntervalSince(recordAt) <= 14 * 3600
             && TimeZone(identifier: timezone) != nil
-    }
-    func canResume(with updated: Lecture) -> Bool {
-        id == updated.id && lectureID == updated.lectureID
-            && courseCode == updated.courseCode && lessonNumber == updated.lessonNumber
-            && recordAt == updated.recordAt && startsAt == updated.startsAt
-            && endsAt == updated.endsAt && stopAt == updated.stopAt && filename == updated.filename
     }
 }
 
@@ -141,6 +143,17 @@ struct Session: Codable {
     var durationSeconds: Double?
     var requestID: String?
     var isTest: Bool
+    /// By the student: only the student starts it again.
+    var stopped: Bool?
+    var isSaved: Bool { ["COMPLETED", "PARTIAL"].contains(status) }
+
+    /// An attempt counts for the time it was made for: a lesson moved to another time is still to be recorded.
+    /// One that moves by a few minutes, or whose new time this recording already overlaps, is the same lesson.
+    func isAttempt(of lecture: Lecture) -> Bool {
+        guard event.id == lecture.id else { return false }
+        if event.sameStart(as: lecture.startsAt) { return true }
+        return max(event.startsAt, actualStart) < lecture.endsAt && lecture.startsAt < min(event.endsAt, actualStop ?? event.endsAt)
+    }
 
     func finalReason(_ stopReason: String) -> String {
         // A scheduled end must not erase the gap/recovery explanation.
@@ -181,6 +194,8 @@ struct RuntimeStatus: Codable {
     var capabilities: [String]? = ["standalone-recordings-v1", "calendar-recordings-v1"]
     var scheduleIssues: [String]? = nil
     var blockedEvents: [String: String]? = nil
+    /// The attempt that has lost its microphone and is tried again by itself; the student can stop it.
+    var waitingSession: Session? = nil
 }
 
 enum CaptureFailure: LocalizedError {

@@ -18,8 +18,11 @@ no numeric cap). Retain exact preferences
 about examples, formulas, image limits and layout in persistent_instructions.
 Use only inspected source figures; never add irrelevant photos to fill a quota.
 These are COURSE defaults for future lessons, not a questionnaire to repeat
-for every lecture. A later update merges explicit choices while preserving
-existing courses, folders and settings. Briefly summarize the chosen style
+for every lecture. Every answer to `course add` has status, code, name and course.
+With `EXISTS` nothing was saved: a course with that name is already there. If the
+user wants to change it, save only the explicit choices with
+`mynotes course edit CODE --file PATCH.json`, where PATCH.json has just those
+fields: it keeps folders and other settings. Never add it under another name. Briefly summarize the chosen style
 after saving; the user can correct it without an additional confirmation round.
 Then ask where the materials and recordings are
 (files can be dragged into Terminal), and whether to configure Capture now or later.
@@ -32,7 +35,7 @@ inventory; use its returned paths instead of scanning the home/cloud drives or
 editing settings manually. If NEEDS_SELECTION is returned, ask only for that
 folder choice and retry with --notes PATH or --recordings PATH. Do not run
 transcription, generation or unrelated doctor checks just to connect a folder.
-The returned course code and default folders are authoritative. Optional fields
+The returned code and the default folders in course are authoritative. Optional fields
 (institution, instructors and advanced model/effort) can be added later.
 Course setup does not require generation. Configure stable files with course link before preparing lecture sources; see the shared file guidance below.
 Save the supplied materials/recordings locations during course creation or linking.

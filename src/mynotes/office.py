@@ -9,11 +9,27 @@ import sys
 import tempfile
 from pathlib import Path
 
-from .provider_process import run_windows_job
+from .provider_process import run_leashed, run_windows_job
+from .utils import replace_file
 
 
 class OfficeError(RuntimeError):
     """A conversion cannot be run or did not produce a fresh PDF."""
+
+
+class OfficeUnavailable(OfficeError):
+    """LibreOffice could not run here: nothing is known about the document."""
+
+
+# Slides come from anyone. The temporary profile runs no macros and follows no picture or text that a
+# document links from a site or from another file: what a source holds itself is all that is drawn.
+CLOSED_PROFILE = """<?xml version="1.0" encoding="UTF-8"?>
+<oor:items xmlns:oor="http://openoffice.org/2001/registry" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+<item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="BlockUntrustedRefererLinks" oor:op="fuse"><value>true</value></prop></item>
+<item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="DisableMacrosExecution" oor:op="fuse"><value>true</value></prop></item>
+<item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="MacroSecurityLevel" oor:op="fuse"><value>3</value></prop></item>
+</oor:items>
+"""
 
 
 def find_soffice(managed: str | None = None) -> str | None:
@@ -30,7 +46,7 @@ def find_soffice(managed: str | None = None) -> str | None:
         return next((str(item) for item in candidates if item and Path(item).is_absolute()
                      and Path(item).suffix.lower() in {".com", ".exe"} and Path(item).is_file()), None)
     bundled = sorted((Path.home() / ".cache" / "codex-runtimes").glob("*/dependencies/bin/override/soffice"))
-    candidates = [override, managed, shutil.which("soffice"), "/Applications/LibreOffice.app/Contents/MacOS/soffice",
+    candidates = [override, managed, shutil.which("soffice"), shutil.which("libreoffice"), "/Applications/LibreOffice.app/Contents/MacOS/soffice",
                   *(str(item) for item in bundled)]
     return next((str(Path(item)) for item in candidates if item and Path(item).is_file()), None)
 
@@ -66,17 +82,16 @@ def macos_launch_restriction() -> str | None:
 def convert_to_pdf(executable: str, source: Path, output_dir: Path, *, timeout: int) -> Path:
     restriction = macos_launch_restriction()
     if restriction:
-        raise OfficeError(
-            "LibreOffice was not started to prevent a macOS crash: " + restriction
-            + ". Run this conversion from the MyNotes app or a normal Terminal outside "
-            "the restricted sandbox. No PDF or visual validation has been completed."
-        )
+        raise OfficeUnavailable(
+            "LibreOffice non può partire da qui: riprova dall’app MyNotes."
+        ) from PermissionError(restriction)
     source = source.resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="mynotes-office-") as temporary:
         root = Path(temporary)
         profile = root / "profile"
-        profile.mkdir()
+        (profile / "user").mkdir(parents=True)
+        (profile / "user" / "registrymodifications.xcu").write_text(CLOSED_PROFILE, encoding="utf-8")
         converted = root / "converted"
         converted.mkdir()
         command = [executable, f"-env:UserInstallation={profile.as_uri()}",
@@ -86,21 +101,23 @@ def convert_to_pdf(executable: str, source: Path, output_dir: Path, *, timeout: 
             if os.name == "nt":
                 completed = run_windows_job(command, timeout=timeout)
             else:
-                completed = subprocess.run(command, text=True, capture_output=True, timeout=timeout, check=False)
+                completed = run_leashed(command, timeout=timeout)
         except subprocess.TimeoutExpired as error:
-            raise OfficeError(f"LibreOffice conversion timed out after {timeout}s; no automatic retry") from error
+            raise OfficeUnavailable("LibreOffice non ha risposto in tempo: chiudilo se è aperto, poi riprova.") from error
         except OSError as error:
-            raise OfficeError(f"LibreOffice could not be started: {error}") from error
+            raise OfficeUnavailable("LibreOffice non si avvia: reinstallalo dalle Impostazioni, poi riprova.") from error
+        if completed.returncode < 0 or completed.returncode in {134, 139}:  # It died: that says nothing about the document.
+            raise OfficeUnavailable("LibreOffice si è chiuso da solo mentre apriva il Word: riprova.") from RuntimeError(f"exit {completed.returncode}")
         fresh_pdf = converted / f"{source.stem}.pdf"
         if completed.returncode != 0 or not fresh_pdf.is_file() or fresh_pdf.stat().st_size == 0:
             detail = (completed.stderr or completed.stdout or "No fresh PDF was produced").strip()
-            raise OfficeError(f"LibreOffice conversion failed (exit {completed.returncode}): {detail}")
+            raise OfficeError(f"LibreOffice non riesce ad aprire «{source.name}»: controlla che il file si apra, poi riprova.") from RuntimeError(f"exit {completed.returncode}: {detail}")
         target = output_dir / fresh_pdf.name
         descriptor, name = tempfile.mkstemp(prefix=".mynotes-pdf-", dir=output_dir)
         os.close(descriptor)
         try:
             shutil.copyfile(fresh_pdf, name)
-            os.replace(name, target)
+            replace_file(name, target)
         finally:
             Path(name).unlink(missing_ok=True)
         return target

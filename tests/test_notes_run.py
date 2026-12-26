@@ -98,7 +98,7 @@ def test_failure_after_words_resumes_publication_without_generation(tmp_path, mo
     assert result['status'] == 'COMPLETED'
 
     assert 'problem' not in result
-    assert result['resolved_problems'][0]['message'] == 'synthetic commit defect'
+    assert 'creare o aggiornare il Word' in result['resolved_problems'][0]['message'] and result['resolved_problems'][0]['detail'] == 'synthetic commit defect'
 
 
 def test_review_mode_preserves_official_word_and_returns_candidate(tmp_path, monkeypatch):
@@ -135,7 +135,7 @@ def test_plan_only_does_not_write_or_invoke_provider(tmp_path):
 
 def test_request_lock_prevents_duplicate_work(tmp_path):
     with nr._request_lock(tmp_path):
-        with pytest.raises(nr.WorkflowError, match='already running'):
+        with pytest.raises(nr.WorkflowError, match='già in lavorazione'):
             with nr._request_lock(tmp_path):
                 pytest.fail('Concurrent writer admitted')
 
@@ -151,31 +151,31 @@ def test_unknown_validation_failure_is_not_retried(tmp_path):
 
 
 def test_fresh_existing_txt_is_prepared_before_contiguous_boundary(tmp_path, monkeypatch):
-    from mynotes.cli import _notes_preparation
+    from mynotes.notes_sources import prepare
     ws, _, _ = workspace_and_deck(tmp_path, lessons=1, slides=2)
     (ws.runs_dir / 'OPS-L01/source_pack.json').unlink()
     transcript = tmp_path / 'OPS_L01.txt'
     transcript.write_text('Inventory is a buffer between demand and replenishment. Lead time affects the amount of stock required.')
     monkeypatch.setattr('mynotes.recording_library.options', lambda _: {'folder': str(tmp_path)})
     monkeypatch.setattr('mynotes.transcript_library.scan', lambda *a, **k: [
-        {'path': str(transcript), 'lecture_id': None, 'course_code': 'OPS', 'status': 'COMPLETED'}])
+        {'id': 'txt', 'path': str(transcript), 'lecture_id': None, 'course_code': 'OPS', 'status': 'COMPLETED'}])
     monkeypatch.setattr('mynotes.sourcepack.transcribe_audio', lambda *a, **k: pytest.fail('Existing TXT cannot start ASR'))
-    assert _notes_preparation(ws, ['OPS-L01'], contiguous=True) == []
+    assert prepare(ws, ['OPS-L01'], contiguous=True)[0] == []
     assert nr._transcript_boundary(ws, ['OPS-L01'])[0] == ['OPS-L01']
 
 
 def test_missing_transcript_does_not_start_asr(tmp_path, monkeypatch):
-    from mynotes.cli import _notes_preparation
+    from mynotes.notes_sources import prepare
     ws, _, _ = workspace_and_deck(tmp_path, lessons=1, slides=2)
     (ws.runs_dir / 'OPS-L01/source_pack.json').unlink()
     monkeypatch.setattr('mynotes.sourcepack.transcribe_audio', lambda *a, **k: pytest.fail('Notes cannot start ASR'))
-    pending = _notes_preparation(ws, ['OPS-L01'], contiguous=True)
+    pending = prepare(ws, ['OPS-L01'], contiguous=True)[0]
     assert pending[0]['reason'] == 'MISSING_TRANSCRIPT' and not pending[0]['asr_started']
 
 
 @pytest.mark.parametrize('changed', [False, True])
 def test_cached_transcript_requires_current_audio_identity(tmp_path, monkeypatch, changed):
-    from mynotes.cli import _notes_preparation
+    from mynotes.notes_sources import prepare
     from mynotes.utils import file_sha256
     ws, _, _ = workspace_and_deck(tmp_path, lessons=1, slides=2)
     pack_path = ws.runs_dir / 'OPS-L01/source_pack.json'
@@ -198,7 +198,7 @@ def test_cached_transcript_requires_current_audio_identity(tmp_path, monkeypatch
     before = pack_path.read_bytes()
     if changed: audio.write_bytes(b'a different recording')
     monkeypatch.setattr('mynotes.sourcepack.transcribe_audio', lambda *a, **k: pytest.fail('Notes cannot start ASR'))
-    pending = _notes_preparation(ws, ['OPS-L01'])
+    pending = prepare(ws, ['OPS-L01'])[0]
     if changed:
         assert pending[0]['reason'] == 'UNBOUND_CACHED_TRANSCRIPT' and not pending[0]['asr_started']
         assert pack_path.read_bytes() == before
@@ -336,4 +336,4 @@ def test_completed_batch_accepts_one_source_bound_review_then_reuses(tmp_path, m
     same = nr.run_notes(ws,'OPS',resume=batch_id,review_defects=review,provider_adapter=NoProvider())
     assert same['status'] in {'COMPLETED','COMPLETED_WITH_WARNINGS'}, same.get('problem')
     changed = nr.run_notes(ws,'OPS',resume=batch_id,review_defects={**review,'defects': [{**review['defects'][0], 'reason': 'Another review'}]},provider_adapter=NoProvider())
-    assert changed['status'] == 'FAILED' and 'already consumed' in changed['problem']['message']
+    assert changed['status'] == 'FAILED' and 'already consumed' in changed['problem']['detail']

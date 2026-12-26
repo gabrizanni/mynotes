@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import os
 import platform
 import shutil
@@ -25,14 +26,33 @@ EMBEDDING_SHA256 = "f1ee61be04000b50392a63442e5dd9feaea7e81dddd494d3647cf1c3d88a
 EMBEDDING_LICENSE_SHA256 = "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
 
 
-def run(*args: str | Path, env: dict[str, str] | None = None, timeout: int = 360) -> None:
-    subprocess.run(list(map(str, args)), cwd=ROOT, env=env, check=True, timeout=timeout)
+def run(*args: str | Path, env: dict[str, str] | None = None, timeout: int = 360, cwd: Path = ROOT) -> None:
+    subprocess.run(list(map(str, args)), cwd=cwd, env=env, check=True, timeout=timeout)
 
 
 def publish(project: Path, destination: Path, *properties: str) -> None:
     run("dotnet", "publish", project, "--configuration", "Release",
         "--runtime", "win-x64", "--self-contained", "true",
         "--output", destination, *properties)
+
+
+def stage_app(stage: Path) -> None:
+    """The app the student opens (desktop/), with the licenses its bundles carry on the Mac and on Linux."""
+    source = ROOT / "desktop"
+    npm = shutil.which("npm")
+    if npm is None:
+        raise FileNotFoundError("Install Node.js to build the MyNotes app")
+    run(npm, "ci", cwd=source)
+    run(npm, "run", "tauri", "build", "--", "--no-bundle", cwd=source, timeout=2700)
+    shell = source / "src-tauri"
+    app = stage / "desktop"
+    app.mkdir()
+    shutil.copyfile(Path(os.environ.get("CARGO_TARGET_DIR", shell / "target")) / "release/mynotes-desktop.exe",
+                    app / "mynotes-desktop.exe")
+    resources = json.loads((shell / "tauri.conf.json").read_text(encoding="utf-8"))["bundle"]["resources"]
+    for original, name in resources.items():
+        (app / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(shell / original, app / name)
 
 
 def stage_runtime(build: Path, stage: Path, version: str) -> None:
@@ -141,12 +161,8 @@ def build_candidate(args: argparse.Namespace) -> Path:
         build = Path(temporary)
         stage = build / "stage"
         stage.mkdir()
-        print("Building the WinUI desktop and Capture worker.", flush=True)
-        publish(ROOT / "windows/desktop/MyNotes.Desktop.csproj", stage / "desktop",
-                "-p:Platform=x64", f"-p:Version={version}")
-        if not any((stage / "desktop" / name).is_file()
-                   for name in ("MyNotes.Desktop.pri", "resources.pri")):
-            raise RuntimeError("WinUI publish is missing the application resource index")
+        print("Building the MyNotes app and the Capture worker.", flush=True)
+        stage_app(stage)
         publish(ROOT / "windows/capture/MyNotes.Capture.csproj", stage / "capture", f"-p:Version={version}")
         print("Staging standalone Python and locked dependencies.", flush=True)
         stage_runtime(build, stage, version)

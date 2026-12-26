@@ -26,9 +26,9 @@ def test_symlink_cycle_and_broken_target_are_actionable(tmp_path: Path) -> None:
     first, second = tmp_path / "first", tmp_path / "second"
     first.symlink_to(second.name)
     second.symlink_to(first.name)
-    with pytest.raises(PathLinkError, match="cycle"):
+    with pytest.raises(PathLinkError, match="gira in tondo"):
         resolve_course_directory(first)
-    with pytest.raises(PathLinkError, match="Restore its target"):
+    with pytest.raises(PathLinkError, match="Non trovo la cartella"):
         resolve_course_directory(tmp_path / "missing")
 
 
@@ -41,7 +41,7 @@ def test_bounded_chain(tmp_path: Path, monkeypatch) -> None:
         link.symlink_to(previous.name)
         previous = link
     monkeypatch.setattr(path_links, "_MAX_LINKS", 3)
-    with pytest.raises(PathLinkError, match="chain is too long"):
+    with pytest.raises(PathLinkError, match="gira in tondo"):
         resolve_course_directory(previous)
 
 
@@ -50,7 +50,7 @@ def test_alias_cycle_and_mixed_link_chain(tmp_path: Path, monkeypatch) -> None:
     first.write_text("fake metadata fixture")
     second.write_text("fake metadata fixture")
     monkeypatch.setattr(path_links, "_finder_alias_target", lambda p: second if p == first else first)
-    with pytest.raises(PathLinkError, match="cycle"):
+    with pytest.raises(PathLinkError, match="gira in tondo"):
         resolve_course_directory(first)
     folder = tmp_path / "folder"
     folder.mkdir()
@@ -64,7 +64,7 @@ def test_non_macos_alias_reports_alternative(tmp_path: Path, monkeypatch) -> Non
     alias = tmp_path / "course.alias"
     alias.write_bytes(b"fixture")
     monkeypatch.setattr(path_links.sys, "platform", "linux")
-    with pytest.raises(PathLinkError, match="Finder aliases require macOS"):
+    with pytest.raises(PathLinkError, match="non una cartella"):
         resolve_course_directory(alias)
 
 
@@ -119,14 +119,14 @@ def test_native_alias_to_file_or_missing_folder(tmp_path: Path) -> None:
     ordinary.write_bytes(b"test input")
     alias_file = tmp_path / "lecture alias"
     _create_alias(ordinary, alias_file)
-    with pytest.raises(PathLinkError, match="not a directory"):
+    with pytest.raises(PathLinkError, match="non una cartella"):
         resolve_course_directory(alias_file)
     folder = tmp_path / "to remove"
     folder.mkdir()
     alias_folder = tmp_path / "broken course"
     _create_alias(folder, alias_folder)
     folder.rmdir()
-    with pytest.raises(PathLinkError, match="Restore the target|Restore its target"):
+    with pytest.raises(PathLinkError, match="non porta a una cartella|Non trovo la cartella"):
         resolve_course_directory(alias_folder)
 
 
@@ -140,7 +140,7 @@ def test_ordinary_sparse_pdf_never_reads_bookmark_data(tmp_path: Path, monkeypat
         raise AssertionError("ordinary source file content must not be read")
     monkeypatch.setattr(cf, "CFURLCreateBookmarkDataFromFile", forbidden)
     monkeypatch.setattr(Path, "read_bytes", forbidden)
-    with pytest.raises(PathLinkError, match="not a directory"):
+    with pytest.raises(PathLinkError, match="non una cartella"):
         resolve_course_directory(pdf)
     assert pdf.stat().st_size == 1 << 30
 
@@ -194,5 +194,5 @@ def test_native_no_ui_no_mount_and_owned_refs_released_on_success_and_failure(tm
 
 
 def test_invalid_path_is_actionable():
-    with pytest.raises(PathLinkError, match="NUL character"):
+    with pytest.raises(PathLinkError, match="non è valido"):
         resolve_course_directory(Path("bad\0path"))

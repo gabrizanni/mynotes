@@ -1,6 +1,10 @@
 # Windows 11 x64 release acceptance
 
-Reference build is macOS v0.4.0. For each row record the tested commit,
+The student installs one MyNotes. The installer (`setup/MyNotes.iss`) puts the app of
+[`desktop/`](../desktop/README.md) beside its engine and its recorder, and the Start menu opens that
+app. Its interface is the one of the Mac.
+
+Reference build is macOS v0.5.3. For each row record the tested commit,
 Windows build and architecture, test run or manual evidence, and outcome.
 A row is accepted only after every listed behavior has passed.
 
@@ -49,20 +53,48 @@ same candidate commit and both Windows and macOS CI checks are green.
   The runs used different hardware and models. Use the default Windows model
   and longer lesson fixtures for desktop acceptance.
 
+## The first interface
+
+The first candidates opened a WinUI interface. The WinUI sources and CI job have been retired.
+The installer removes that interface and its Start menu link on upgrade. The first green installer
+run above records the WinUI behavior.
+
+The recorder, its scheduled task and the launcher `mynotes.exe` never depended on it: they are
+installed, paused and removed as before. The app of today does the rest, except for this:
+
+| Only in the first interface | Today |
+| --- | --- |
+| Voices of a course: on or off, and a sample of the teacher's voice | Off in new courses, as on the Mac and on Linux; saved choices stay. To change them: `mynotes course edit` |
+| Import a timetable from a JSON file | Calendar link or lessons added by hand. From a terminal: `mynotes capture import` |
+| Open the agent in a terminal | The assistant panel in the app. From a terminal: `mynotes chat` |
+| Open a terminal to sign in to an agent | The app starts the sign-in of Codex and Claude Code. For Antigravity it says what to type in a terminal |
+
+`mynotes` is `%LOCALAPPDATA%\Programs\MyNotes\runtime\mynotes.exe`; it is not on the `PATH`.
+
+**WebView2.** The app draws its window with Microsoft Edge WebView2, a part of Windows 11. The
+installer does not carry it. If it was removed, the app says so when it starts and links to
+Microsoft's download; nothing else is needed after installing it.
+
 ## Interactive Windows acceptance
 
-On a clean Windows 11 x64 desktop, take the installed path from the chosen
-package. Run the desktop UI Automation smoke test from a checkout of the same
-commit:
+On a clean Windows 11 x64 desktop, without Visual Studio or its redistributable files, install the
+package and leave "Launch MyNotes" on. Then check by hand:
 
-```powershell
-powershell.exe -NoProfile -STA -File windows/desktop/tests/SmokeTest.ps1 -DesktopPath "$env:LOCALAPPDATA/Programs/MyNotes/desktop/MyNotes.Desktop.exe"
-```
+- the app opens, has the MyNotes icon, and the Start menu has one MyNotes that opens the same app;
+- with the window closed its icon stays near the clock, "Quit MyNotes" ends it, and a notification
+  arrives when notes are ready with the window in the background;
+- with the window closed, a notification in the name of MyNotes says that a recording started and ended, without a
+  sound and without taking the focus;
+- with the app near the clock, a second run of the installer asks to quit it, then goes on;
+- notes started before quitting the app are finished, and an update started meanwhile waits.
 
 Record the Windows build, installed package SHA-256, and app commit in the
 acceptance record. Run the calendar and audio cases with MyNotes closed, and
 test once with microphone permission denied and once after a sleep/resume
-cycle. Listen to the recovered segment before judging audio readiness. Open the
+cycle. Listen to the recovered segment before judging audio readiness. Leave a
+laptop alone past its sleep timeout while it records, plugged in and on battery:
+`powercfg /requests` lists MyNotes during the recording and not after it, under
+DISPLAY only on battery. Pull the cable once during the recording. Open the
 cumulative Word in Microsoft Word and edit an equation, then repeat a lesson
 update with a personal edit already in the document. Record live Codex, Agy,
 and Claude Code outcomes separately.

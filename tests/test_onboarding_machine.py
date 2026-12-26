@@ -35,12 +35,12 @@ def test_first_course_minimal_idempotent(machine):
     save_background(machine, "I study finance and need clear explanations.")
     first = onboarding.add_first_course(machine, "Quantitative Finance", "it")
     second = onboarding.add_first_course(machine, "Quantitative Finance", "it")
-    assert first == second
+    assert (first["status"], second["status"]) == ("ADDED", "EXISTS") and first["course"] == second["course"]
     settings = machine.configuration_store().load()
     assert len(settings["courses"]) == 1
     assert settings["onboarding"]["status"] == "complete"
-    assert first["languages"]["notes"] == "it"
-    assert first["folders"]["handout"].endswith("Handouts")
+    assert first["course"]["languages"]["notes"] == "it"
+    assert first["course"]["folders"]["handout"].endswith("Handouts")
 
 
 def test_agent_missing_has_official_install_action(monkeypatch):
@@ -56,7 +56,7 @@ def test_auth_detection_does_not_send_generation(monkeypatch):
     def run(command, **kwargs):
         calls.append(command)
         if "--help" in command:
-            text = "--add-dir --cd --output-schema --output-last-message --json --ephemeral --sandbox --skip-git-repo-check"
+            text = "--add-dir --cd --output-schema --output-last-message --json --ephemeral --sandbox --skip-git-repo-check --ignore-user-config"
         else:
             text = "Logged in using ChatGPT" if "login" in command else "codex 1.0"
         return subprocess.CompletedProcess(command, 0, text, "")
@@ -67,7 +67,7 @@ def test_auth_detection_does_not_send_generation(monkeypatch):
 
 def test_agy_auth_remains_unverified(monkeypatch):
     monkeypatch.setattr(onboarding.shutil, "which", lambda _: "/test/agy")
-    monkeypatch.setattr(onboarding.subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, "--agent --mode --add-dir --prompt-interactive --print --output-format --json-schema" if "--help" in cmd else "agy 1.0", ""))
+    monkeypatch.setattr(onboarding.subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, "--agent --mode --add-dir --prompt-interactive --print --output-format --json-schema --settings" if "--help" in cmd else "agy 1.0", ""))
     assert onboarding.provider_check("agy")["status"] == "unverified"
 
 
@@ -84,9 +84,9 @@ def test_doctor_read_only_and_capture_unverified(machine, monkeypatch):
 
 def test_capture_confirmation_requires_real_test_and_listening(machine):
     machine.initialize()
-    with pytest.raises(ValueError, match="Listen"):
+    with pytest.raises(ValueError, match="Ascolta"):
         onboarding.confirm_capture_audio(machine, Path("/test/audio.m4a"), audible=False)
-    with pytest.raises(ValueError, match="completed microphone test"):
+    with pytest.raises(ValueError, match="prova del microfono finita"):
         onboarding.confirm_capture_audio(machine, Path("/test/audio.m4a"), audible=True)
 
 
@@ -102,14 +102,14 @@ def test_old_provider_missing_capabilities_requires_update_not_login(monkeypatch
     assert check["status"] == "incompatible"
     assert check["compatibility_verified"] is False
     assert check["missing_capabilities"]
-    assert "Update" in check["action"]
+    assert "Aggiorna" in check["action"]
     assert not any("auth" in cmd or "login" in cmd for cmd in calls)
     assert all("--help" in cmd or "--version" in cmd for cmd in calls)
 
 
 def test_partial_help_flag_does_not_satisfy_required_capability(monkeypatch):
     monkeypatch.setattr(onboarding.shutil, "which", lambda _: "/test/agy")
-    monkeypatch.setattr(onboarding.subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, "--agent-old --mode --add-dir --prompt-interactive --print --output-format --json-schema" if "--help" in cmd else "1.0", ""))
+    monkeypatch.setattr(onboarding.subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, "--agent-old --mode --add-dir --prompt-interactive --print --output-format --json-schema --settings" if "--help" in cmd else "1.0", ""))
     check = onboarding.provider_check("agy")
     assert check["status"] == "incompatible"
     assert check["missing_capabilities"] == ["--agent"]
@@ -119,7 +119,7 @@ def test_compatible_claude_without_auth_requires_sign_in(monkeypatch):
     monkeypatch.setattr(onboarding.shutil, "which", lambda _: "/test/claude")
     def run(command, **kwargs):
         if "--help" in command:
-            text = "--print --output-format --permission-mode --no-session-persistence --json-schema --append-system-prompt-file --add-dir"
+            text = "--print --output-format --permission-mode --no-session-persistence --json-schema --append-system-prompt-file --add-dir --setting-sources --strict-mcp-config --tools"
         elif "auth" in command:
             text = '{"loggedIn": false}'
         else:
@@ -144,10 +144,31 @@ def test_repeated_chat_preparation_does_not_create_history(machine):
 
 def test_setup_launch_propagates_selected_provider_to_native(machine, monkeypatch):
     calls = []
+    monkeypatch.setattr(onboarding, "is_linux", lambda: False)
     monkeypatch.setattr(onboarding.subprocess, "run", lambda cmd,**kw: calls.append(cmd) or subprocess.CompletedProcess(cmd,0))
     assert onboarding.setup_cli(machine, "claude") == 0
     assert "MYNOTES_PROVIDER=claude" in calls[-1]
     assert f"MYNOTES_WORKSPACE={machine.root}" in calls[-1]
+
+
+def test_setup_never_opens_the_app_of_0_4(machine, monkeypatch):
+    """Its name is MyNotes too, and it would offer to put its own engine back."""
+    calls = []
+    monkeypatch.setattr(onboarding, "is_linux", lambda: False)
+    monkeypatch.delenv("MYNOTES_SETUP_APP", raising=False)
+    monkeypatch.setattr(onboarding.subprocess, "run", lambda cmd, **kw: calls.append(cmd) or subprocess.CompletedProcess(cmd, 0))
+    assert onboarding.setup_cli(machine) == 0
+    assert calls[-1][:3] == ["open", "-b", "io.github.gabrizanni.mynotes.desktop"]
+
+
+def test_setup_from_the_terminal_of_linux_says_what_to_do(machine, monkeypatch):
+    """`open -a MyNotes` exists only on a Mac: `mynotes`, the first time, answered that it could not find «open»."""
+    from mynotes.refusals import told
+    monkeypatch.setattr(onboarding, "is_linux", lambda: True)
+    monkeypatch.setattr(onboarding.subprocess, "run", lambda *a, **k: pytest.fail("nothing to open here"))
+    with pytest.raises(ValueError) as refused:
+        onboarding.setup_cli(machine)
+    assert "mynotes claude" in told(refused.value)[1]
 
 
 def test_concurrent_course_additions_preserve_both_courses(machine):
@@ -249,7 +270,7 @@ def test_doctor_malformed_registry_is_readonly_and_actionable(machine, monkeypat
     assert report["managed_registry_error"]
     for component in ("transcription", "word"):
         assert report["checks"][component]["status"] == "missing"
-        assert "repair" in report["checks"][component]["action"]
+        assert "ripara" in report["checks"][component]["action"]
     assert registry.read_bytes() == original
     assert onboarding.managed_tools() == {}
 
@@ -265,7 +286,7 @@ def test_doctor_malformed_capture_evidence_is_readonly(machine, monkeypatch, pay
     report = onboarding.doctor(machine)
     assert report["checks"]["capture"]["status"] == "optional"
     assert report["checks"]["capture"]["evidence_error"]
-    assert "test" in report["checks"]["capture"]["action"]
+    assert "Prova il microfono" in report["checks"]["capture"]["action"]
     assert evidence.read_bytes() == original
 
 
@@ -274,7 +295,7 @@ def test_claude_malformed_auth_status_remains_unverified(monkeypatch, payload):
     monkeypatch.setattr(onboarding.shutil, "which", lambda *args,**kwargs: "/test/claude")
     def run(command, **kwargs):
         if "--help" in command:
-            text = "--print --output-format --permission-mode --no-session-persistence --json-schema --append-system-prompt-file --add-dir"
+            text = "--print --output-format --permission-mode --no-session-persistence --json-schema --append-system-prompt-file --add-dir --setting-sources --strict-mcp-config --tools"
         elif "auth" in command:
             text = json.dumps(payload)
         else:
@@ -300,7 +321,7 @@ def test_claude_current_hidden_flag_help_spelling(combined, expected, monkeypatc
         if "--help" in command:
             # Observed Claude Code 2.1.296 help: the -file option is hidden,
             # but described in the --bare section with this combined spelling.
-            text = "--print --output-format --permission-mode --no-session-persistence --json-schema --add-dir " + combined
+            text = "--print --output-format --permission-mode --no-session-persistence --json-schema --add-dir --setting-sources --strict-mcp-config --tools " + combined
             return subprocess.CompletedProcess(command, 0, text, "")
         if "auth" in command:
             return subprocess.CompletedProcess(command, 1, '{"loggedIn": false, "authMethod": "none"}', "")

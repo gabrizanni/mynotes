@@ -5,10 +5,9 @@ from dataclasses import asdict, replace
 import json
 import shutil
 from pathlib import Path
-import time
 
 from .providers import ProviderError, ProviderResponse, invoke_provider
-from .utils import atomic_json_write, file_sha256
+from .utils import SHORT_HASH, atomic_json_write, checkpoint_folder, file_sha256
 from .workflow import WorkflowError, _load_generation_phase
 
 
@@ -32,6 +31,13 @@ def equivalent_intent(old,plan,lectures,continuity):
     return left==right
 
 
+def canonical_configuration(value):
+    value=deepcopy(value)
+    batch=value.get('coordinated_batch',{})
+    if 'ownership' in batch:batch['ownership']=sorted(batch['ownership'],key=lambda r:r['canonical_slide_id'])
+    return value
+
+
 def prompt_matches(directory,old,plan,lectures,continuity):
     """A module-only update is compatible only if its ACTUAL writing prompt matches.
 
@@ -40,6 +46,7 @@ def prompt_matches(directory,old,plan,lectures,continuity):
     Use that second proof, never blindly ignore the historical contract hash.
     """
     if old['prompt_contract']==plan['prompt_contract']:return True
+    if plan.get('progressive_protocol')==3:return False  # One joint answer: `recovered_attempt` finds it by lesson and sources.
     from .batch import _request
     from .providers import RequestedModel,_prompt,_context
     from .agy_parts import fingerprint,part_schema,_writing_identity
@@ -50,11 +57,6 @@ def prompt_matches(directory,old,plan,lectures,continuity):
     if semantic_state.is_file() and json.loads(semantic_state.read_text()).get('fingerprint') == semantic_identity:
         return True
     context=_context(request);lines=context.splitlines();current=json.loads(lines[1])
-    def canonical_configuration(value):
-        value=deepcopy(value)
-        batch=value.get('coordinated_batch',{})
-        if 'ownership' in batch:batch['ownership']=sorted(batch['ownership'],key=lambda r:r['canonical_slide_id'])
-        return value
     # The old manifest sorts dictionary keys; the original staged configuration
     # preserves request ordering. Prove semantic equality, then reproduce its
     # exact serialization rather than weakening the saved prompt fingerprint.
@@ -107,18 +109,27 @@ def prompt_matches(directory,old,plan,lectures,continuity):
     return False
 
 
-def compatible_response(root, plan, lectures, continuity):
-    from .batch import _hash, _read
-    expected=intent(plan,lectures,continuity)
-    filename='returned-writing-'+_hash(continuity)[:12]+'.json'
+def _descriptions(root, plan):
+    """What each version of this job asked for. One that a broken copy spoiled says nothing: the others and the saved answer remain."""
+    from .batch import _read
     for manifest in sorted(root.glob('*/manifest.json')):
-        old=_read(manifest)
+        try:old=_read(manifest)
+        except WorkflowError:
+            if plan.get('progressive_protocol')!=3:raise
+            continue
+        yield manifest,old
+
+
+def compatible_response(root, plan, lectures, continuity):
+    from .batch import _hash
+    filename='returned-writing-'+_hash(continuity)[:12]+'.json'
+    for manifest,old in _descriptions(root,plan):
         # Inventories are reconstructed from unchanged current packs, not guesses.
         old={**old,'inventory':plan['inventory']}
         try: same = equivalent_intent(old,plan,lectures,continuity)
         except KeyError: continue
         if not same: continue
-        directory=root/'generation-checkpoints'/_hash(intent(old,lectures,continuity,reviewed=True))
+        directory=checkpoint_folder(root,_hash(intent(old,lectures,continuity,reviewed=True)))
         path=directory/filename
         if not prompt_matches(directory,old,plan,lectures,continuity):continue
         if not path.is_file():
@@ -152,7 +163,7 @@ def compatible_response(root, plan, lectures, continuity):
 
 def _historical_continuity(root, manifest, lectures):
     """Reconstruct the original chain from hash-bound completed candidates."""
-    from .batch import _read, _hash, _continuity
+    from .batch import _read, _continuity
     prior = deepcopy(manifest.get('prior_continuity', []))
     for index, group in enumerate(manifest['groups']):
         if group == lectures:
@@ -190,11 +201,10 @@ def revised_response(root, plan, lectures, continuity, *, preserve_manifest=True
     """
     if not plan.get('organization_revision'):
         return None, None
-    from .batch import _read, _request
+    from .batch import _request
     from .providers import RequestedModel
     current, current_maps = _request(plan, lectures, root, continuity)
-    for manifest in sorted(root.glob('*/manifest.json')):
-        old = _read(manifest)
+    for manifest, old in _descriptions(root, plan):
         if lectures not in old.get('groups', []):
             continue
         if any(old.get(key) != plan.get(key) for key in ('requested_model', 'style', 'course')):
@@ -219,7 +229,7 @@ def revised_response(root, plan, lectures, continuity, *, preserve_manifest=True
             from .batch import _hash
             historical = _historical_continuity(root, old, lectures)
             saved_continuities = [historical] if historical is not None else []
-            if not any(path.parent.name == _hash(intent(runtime, lectures, prior, reviewed=True)) for prior in saved_continuities):
+            if not any(path.parent == checkpoint_folder(root, _hash(intent(runtime, lectures, prior, reviewed=True))) for prior in saved_continuities):
                 continue
             record = json.loads(attempt.read_text())
             if record.get('requested') != plan['requested_model']:
@@ -227,7 +237,7 @@ def revised_response(root, plan, lectures, continuity, *, preserve_manifest=True
             response = certify_response(response, current, root)
             retained = manifest
             if preserve_manifest:
-                retained = root/'revisions'/plan['fingerprint']/'original-manifests'/manifest.parent.name/'manifest.json'
+                retained = root/'revisions'/plan['fingerprint']/'original-manifests'/manifest.parent.name[:SHORT_HASH]/'manifest.json'
                 retained.parent.mkdir(parents=True, exist_ok=True)
                 if not retained.exists(): retained.write_bytes(manifest.read_bytes())
                 if file_sha256(retained) != file_sha256(manifest):
@@ -239,9 +249,60 @@ def revised_response(root, plan, lectures, continuity, *, preserve_manifest=True
     return None, None
 
 
+def saved_answer(record, request):
+    """The complete notes inside one retained attempt, or None.
+
+    Reading them again costs nothing; writing the lesson again costs quota.
+    """
+    try:
+        provider=record['requested']['provider']
+        if provider=='codex':
+            from .codex_notes import certified
+            return certified(record,request)
+        if record.get('envelope',{}).get('transport')=='agy_joint_v1':
+            from .simple_notes import certified
+            return certified(record,request)
+        if provider=='claude' and record['requested']==asdict(request.requested):
+            from .providers import _normalize_transport_notes
+            envelope=record.get('envelope') or json.loads(record['stdout'])
+            notes=envelope.get('structured_output')
+            if isinstance(notes,dict) and notes.get('lessons'):
+                return _normalize_transport_notes(notes,request.response_schema)
+    except (ProviderError,ValueError,KeyError,TypeError,AttributeError):
+        pass
+    return None
+
+
+def attempt_record(path):
+    """One saved attempt, or nothing when its file is gone or spoiled."""
+    try:
+        record=json.loads(Path(path).read_text())
+    except (OSError,ValueError):
+        return {}
+    return record if isinstance(record,dict) else {}
+
+
+def recovered_attempt(group_dir, request):
+    """A complete answer whose job stopped before it was accepted, or None."""
+    attempts=sorted((group_dir/'provider-attempts').glob('*.json'),key=lambda p:p.stat().st_mtime,reverse=True)
+    for path in attempts:
+        record=attempt_record(path)
+        notes=saved_answer(record,request) if record.get('requested') else None
+        if notes is not None:
+            usage=(record.get('envelope') or {}).get('usage')
+            return ProviderResponse(notes,request.requested.provider,'','',usage if isinstance(usage,dict) else {},str(path))
+    return None
+
+
 def certify_response(response,request,root):
     if not response.attempt_path or not Path(response.attempt_path).is_absolute():return response
-    record=json.loads(Path(response.attempt_path).read_text())
+    joint=request.batch_context.get('progressive_protocol')==3
+    record=attempt_record(response.attempt_path) if joint else json.loads(Path(response.attempt_path).read_text())
+    if joint and not record:return response  # The attempt is gone or spoiled; this copy of its answer was checked when it was read.
+    if joint:
+        # Checkpoints hold locally projected notes: start again from the answer.
+        raw=saved_answer(record,request)
+        if raw is not None:return replace(response,notes=raw)
     if record.get('requested',{}).get('provider') == 'codex' and '--json' in record.get('command', []):
         from .codex_notes import certified
         raw = certified(record, request)
@@ -299,7 +360,7 @@ def historical_active_seconds(root,plan,lectures,continuity):
         try: same = equivalent_intent(old,plan,lectures,continuity)
         except KeyError: continue
         if same:
-            directory=root/'generation-checkpoints'/_hash(intent(old,lectures,continuity,reviewed=True))
+            directory=checkpoint_folder(root,_hash(intent(old,lectures,continuity,reviewed=True)))
             if prompt_matches(directory,old,plan,lectures,continuity):directories.add(directory)
     total=0.
     for directory in directories:
@@ -326,7 +387,7 @@ def bound_budget_checkpoints(root, plan, lectures):
                 continue  # A legacy aggregate without receipts will fail closed.
             try:
                 runtime = {**old, 'inventory': plan['inventory']}
-                directory = root/'generation-checkpoints'/_hash(intent(runtime, group, prior, reviewed=True))
+                directory = checkpoint_folder(root, _hash(intent(runtime, group, prior, reviewed=True)))
             except KeyError:
                 continue
             if directory.is_dir():
@@ -588,25 +649,16 @@ def apply_correction(original,patch,task):
     return notes
 
 
-def _candidate_completion_digest(path):
-    """Publication markers are mutable; the certified academic payload is not."""
-    value=json.loads(Path(path).read_text())
-    value['published_to_word']=False
-    value.pop('published_path',None);value.pop('published_hash',None)
-    encoded=(json.dumps(value,ensure_ascii=False,indent=2,sort_keys=True)+'\n').encode()
-    return __import__('hashlib').sha256(encoded).hexdigest()
-
-
 def _notes_request_status(root):
     from .batch import _read
-    from .process_status import probe_process
+    from .file_lock import held
+    from .notes_outcome import ACTIVE
     path=root/'notes-run.json'
     if not path.is_file():return None
     value=_read(path)
-    if value.get('status') in {'GENERATING','BUILDING_WORD','UPDATING_WORD','LOCAL_WORD_RETRY','RECOVERING_LOCALLY'}:
-        try:probe_process(value['pid'])
-        except (ProcessLookupError,KeyError):value={**value,'reported_status':value.get('status'),'status':'INTERRUPTED'}
-        except PermissionError:value={**value,'reported_status':value.get('status'),'status':'STATUS_UNAVAILABLE','liveness':'permission_denied'}
+    # The run holds this lock until it ends. Its process ID may belong to another program after a restart.
+    if value.get('status') in ACTIVE and not held(root/'.notes.lock'):
+        value={**value,'reported_status':value.get('status'),'status':'INTERRUPTED'}
     def intact(row):
         path=Path(row.get('path',''))
         return path.is_file() and file_sha256(path)==row.get('sha256')
@@ -616,12 +668,12 @@ def _notes_request_status(root):
     value['publication_file_valid']=target.is_file() and file_sha256(target)==publication.get('output_hash')
     if value.get('status') in {'COMPLETED','COMPLETED_WITH_WARNINGS'} and not (value['delivery_files_valid'] and value['publication_file_valid']):
         value={**value,'reported_status':value['status'],'status':'DELIVERY_CHANGED','problem':{
-            'kind':'DELIVERY_CHANGED','message':'A delivered document is missing or changed since completion; no generation was started.'}}
+            'kind':'DELIVERY_CHANGED','message':'Un Word di questo lavoro non è più al suo posto, oppure è cambiato dopo la consegna. Non è stato chiesto nulla all’assistente AI.'}}
     return value
 
 
 def batch_status(workspace,batch_id):
-    from .batch import load_batch_manifest,_read
+    from .batch import _candidate_digest,load_batch_manifest,_read
     manifest=load_batch_manifest(workspace,batch_id);root=workspace.runs_dir/'_batches'/batch_id
     lessons=[]
     for lecture in manifest['lectures']:
@@ -632,7 +684,9 @@ def batch_status(workspace,batch_id):
             group=next(i for i,g in enumerate(manifest['groups']) if lecture in g)
             complete=root/manifest['fingerprint']/f'group-{group:03d}'/'complete.json'
             if candidate.is_file() and complete.is_file():
-                saved=_read(complete);valid=any(c['lecture_id']==lecture and c['sha256'] in {file_sha256(candidate),_candidate_completion_digest(candidate)} for c in saved['candidates'])
+                try:saved=_read(complete)
+                except WorkflowError:saved={'candidates':[]}  # Spoiled: the lesson is made again from the saved answer.
+                valid=any(c['lecture_id']==lecture and c['sha256'] in {file_sha256(candidate),_candidate_digest(candidate)} for c in saved['candidates'])
             word_entry=manifest.get('word_candidates',{}).get(lecture)
             if valid and word_entry and Path(word_entry['path']).is_file() and file_sha256(Path(word_entry['path']))==word_entry['sha256']:word=word_entry['path']
         lessons.append({'lecture_id':lecture,'content_validated':valid,'word_candidate':word,
@@ -677,24 +731,32 @@ def batch_status(workspace,batch_id):
     for row in lessons:
         budgets=[]; phases={}; blocked=[]; has_phases=False
         for file in (root/'active-budgets').glob('*.json'):
-            value=json.loads(file.read_text())
+            value=attempt_record(file)  # Only a clock.
             if row['lecture_id'] in value.get('lessons',[]):
                 budgets.append(sum(value['phases'].values()) if 'phases' in value else value.get('used_seconds',0))
                 if 'phases' in value:
-                    has_phases=True
+                    has_phases=True;model_limit=value.get('phase_limit_seconds')
                     for phase, seconds in value['phases'].items():
                         phases[phase]=max(phases.get(phase,0),seconds)
                     blocked.extend(value.get('model_block_reasons',[]))
         if has_phases:
             from .generation_budget import MODEL_PHASE_SECONDS, LOCAL_CHECK_SECONDS
-            row['phase_budget']={'used_seconds':phases, 'phase_limit_seconds':None, 'model_timeout_policy':'soft_progress',
+            row['phase_budget']={'used_seconds':phases, 'phase_limit_seconds':model_limit,
                 'local_check_limit_seconds':LOCAL_CHECK_SECONDS, 'model_block_reasons':sorted(set(blocked)),
                 'remaining_from_saved_accounting':{phase:0 if blocked and phase!='local_checks' else (None if phase!='local_checks' else max(0,limit-phases.get(phase,0)))
                     for phase,limit in [('writing',MODEL_PHASE_SECONDS),('coverage_repair',MODEL_PHASE_SECONDS),('local_checks',LOCAL_CHECK_SECONDS)]}}
         row['active_seconds']=max([v for v in [*budgets,row.get('active_seconds')] if v is not None],default=None)
     notes_request=_notes_request_status(root)
-    return {'batch_id':batch_id,'status':notes_request['status'] if notes_request else status,'lessons':lessons,'activity':activity,
-            'notes_request':notes_request,
+    from .notes_outcome import cause_of_older
+    stopped=(notes_request or {}).get('stop')
+    if not stopped and (code:=cause_of_older(notes_request or {**manifest,'status':status})):
+        stopped={'code':code}
+    if stopped and stopped['code'] not in {'lesson_incomplete','text_elsewhere'}:
+        # Said again from what is on disk now: files may have come back, or another window may have finished.
+        from .notes_outcome import stop
+        stopped=stop(workspace,batch_id,stopped['code'],lectures=manifest['lectures'])
+    return {'batch_id':batch_id,'status':notes_request['status'] if notes_request else status,'lectures':manifest['lectures'],'lessons':lessons,'activity':activity,
+            'notes_request':notes_request,'stop':stopped,'answer_saved':stopped['answer_saved'] if stopped else None,
             'problem':manifest.get('problem',manifest.get('error')),'network_retries':retries,
             'local_recovery':recovery,'warnings':manifest.get('warnings',[]),
             'organization_pending':manifest.get('organization_pending',[]),

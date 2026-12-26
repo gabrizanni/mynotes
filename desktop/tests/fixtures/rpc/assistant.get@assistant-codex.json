@@ -1,0 +1,45 @@
+{
+  "provider": "codex",
+  "restrictedToMyNotes": false,
+  "title": "Get the material of lesson 11",
+  "turns": [
+    {
+      "id": "turn-1",
+      "message": "Get the material of lesson 11",
+      "context": {
+        "course": "STAT"
+      },
+      "state": "COMPLETED",
+      "text": "I look for the material of lesson 11 in your courses.\n\nThese may be the sources of lesson 11 of **Statistics**:\n\n- [Slides L11 Sampling](/srv/student/Library/CloudStorage/OneDrive-UniversitàDegliStudiDiProvincia/2Msc/Statistica%20applicata/Slide/L11%20Campionamento_Online.pptx)\n- [Notes of lessons 11–17](/srv/student/Library/CloudStorage/OneDrive-UniversitàDegliStudiDiProvincia/2Msc/Statistica%20applicata/NOTE_LEZIONI_11-17.md)\n- [The course page](https://example.org/statistica/lezione-11)\n\nYour notes are in `/srv/student/Library/CloudStorage/OneDrive-UniversitàDegliStudiDiProvincia/2Msc/Statistica applicata`.\n\nDo you mean lesson 11 of Statistics?",
+      "tools": [
+        {
+          "toolId": "item_2",
+          "name": "shell",
+          "summary": "/bin/zsh -lc 'mynotes context --activity study'",
+          "status": "completed",
+          "command": "/bin/zsh -lc 'mynotes context --activity study'",
+          "durationMs": 67
+        },
+        {
+          "toolId": "item_4",
+          "name": "shell",
+          "summary": "/bin/zsh -lc \"mynotes inventory '/srv/student/Library/CloudStorage/OneDrive-UniversitàDegliStudiDiProvincia/2Msc/Statistica appli…",
+          "status": "completed",
+          "command": "/bin/zsh -lc \"mynotes inventory '/srv/student/Library/CloudStorage/OneDrive-UniversitàDegliStudiDiProvincia/2Msc/Statistica applicata'\"",
+          "durationMs": 22
+        },
+        {
+          "toolId": "item_5",
+          "name": "shell",
+          "summary": "/bin/zsh -lc \"python3 -c 'print(1)' && ls\"",
+          "status": "failed",
+          "command": "/bin/zsh -lc \"python3 -c 'print(1)' && ls\"",
+          "durationMs": 18
+        }
+      ],
+      "error": null,
+      "startedAt": 1795685400,
+      "finishedAt": 1795685440
+    }
+  ]
+}

@@ -109,7 +109,7 @@ def test_invalid_event_rejected(store, raw):
 
 def test_dst_offset_and_ambiguous_local_time(store):
     raw = event(start="2026-10-25T02:30:00", end="2026-10-25T03:30:00", timezone="Europe/Rome")
-    with pytest.raises(capture.CaptureError, match="Ambiguous"):
+    with pytest.raises(capture.CaptureError, match="cambio dell’ora"):
         capture.import_schedule(store, [raw])
     capture.import_schedule(store, [event(start="2026-10-25T02:30:00+02:00", end="2026-10-25T03:30:00+01:00")])
     assert store.schedule()["events"][0]["startsAt"] == "2026-10-25T00:30:00Z"
@@ -221,6 +221,7 @@ def test_cli_manual_request_and_persistent_pause(store, capsys):
     root = str(store.workspace.root)
     assert main(["capture", "pause", "--workspace", root]) == 0
     assert store.config()["paused"]
+    atomic_json_write(store.runtime_path, {"pid": os.getpid(), "updatedAt": capture.iso(datetime.now(UTC))})
     assert main(["capture", "start", "--workspace", root, "--course", "MATH", "--lesson", "8", "--duration-minutes", "60", "--wait-seconds", "0"]) == 0
     lines = capsys.readouterr().out.splitlines()
     assert json.loads(lines[-1])["status"] == "PENDING"
@@ -249,6 +250,7 @@ def test_config_invalid_or_unsafe_fields_rejected(store, patch):
         capture.configure(store, patch)
 
 
+@pytest.mark.skipif(shutil.which("zsh") is None, reason="the macOS installer script runs under zsh")
 def test_installer_rollback_guard_reenters_script_from_any_directory(tmp_path):
     root = Path(__file__).resolve().parents[1]
     app_home = tmp_path / "application"
@@ -273,7 +275,7 @@ def test_installer_lease_defers_update_without_running_child(tmp_path):
         fcntl.flock(lease.fileno(), fcntl.LOCK_EX)
         result = subprocess.run([sys.executable, str(helper), sys.executable, "-c", "raise SystemExit(42)"],
                                 env=dict(os.environ, MYNOTES_CAPTURE_HOME=str(home)), capture_output=True, text=True)
-    assert result.returncode == 2
+    assert result.returncode == 75  # Its own number: the installer says that a recording is going on.
     assert "recording or exporting" in result.stderr
 
 

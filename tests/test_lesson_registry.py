@@ -161,6 +161,7 @@ def test_verified_transcript_unblocks_new_number_with_new_source_revision(setup)
     row = next(iter(value['lessons'].values()))
     transcribe(ws, row['recording_ids'][0])
     row = lessons.listing(ws)[0]
+    written(ws, row)
     lessons.renumber(ws, [{'id': row['id'], 'number': 2}])
     current = lessons.listing(ws)[0]
     assert current['revision_required']
@@ -248,7 +249,7 @@ def test_renumber_preview_no_write_and_stale_commit_rejected(setup):
     lessons.renumber(ws, changes)
     projected = queue.library(ws)[0]
     assert projected['lecture_id'].endswith('-L04') and file.exists()
-    with pytest.raises(ValueError, match='cambiata'): lessons.renumber(ws, changes)
+    with pytest.raises(ValueError, match='sono cambiati'): lessons.renumber(ws, changes)
     assert lessons.listing(ws)[0]['id'] == row['id']
 
 
@@ -299,7 +300,7 @@ def test_new_competing_audio_invalidates_prior_preference(setup,tmp_path):
     result=lessons.import_items(ws,[{'path':str(external),'target':row['id']}])
     found=queue.library(ws)
     assert len({i['lesson_key'] for i in found})==1
-    assert all(i['source_selection_required'] and not i['can_transcribe'] for i in found)
+    assert all(i['source_selection_required'] and i['can_transcribe'] for i in found)
     sources.choose(ws,result['imported'][0]['recording_id'],'prefer-audio')
     assert sum(i['source_selected'] for i in queue.library(ws))==1
 
@@ -333,7 +334,7 @@ def test_delete_inventory_does_not_include_originals_or_shared_word(setup,tmp_pa
     lessons.action(ws,{'id':row['id'],'action':'delete','files':files})
     assert external.exists() and notebook.exists()
     assert lessons.load(ws)['lessons'][row['id']]['pending_trash']==files
-    with pytest.raises(ValueError,match='Completa'):
+    with pytest.raises(ValueError,match='stanno ancora eliminando'):
         lessons.action(ws,{'id':row['id'],'action':'restore'})
     lessons.trash_completed(ws,row['id'],files)
     lessons.action(ws,{'id':row['id'],'action':'restore'})
@@ -356,20 +357,39 @@ def test_failed_single_file_trash_releases_lesson_without_hiding_it(setup, tmp_p
     assert managed.read_bytes() == before
 
 
+def written(ws, row, number=1):
+    """The lesson has notes; the file that holds them."""
+    notes = ws.runs_dir/f"{row['course']}-L{number:02d}"/'lecture_notes.candidate.json'
+    notes.parent.mkdir(parents=True); notes.write_text('{}')
+    return notes
+
+
 def test_renumbered_artifacts_block_generation_and_keep_receipts(setup):
     ws,folder,_=setup;value,_=make(ws,folder);row=next(iter(value['lessons'].values()))
-    run=ws.runs_dir/f"{row['course']}-L01";run.mkdir(parents=True);receipt=run/'receipt.json';receipt.write_text('{}')
+    notes=written(ws,row)
     lessons.renumber(ws,[{'id':row['id'],'number':2}])
-    assert receipt.read_text()=='{}'
-    with pytest.raises(ValueError,match='rinumerata'):
+    assert notes.read_text()=='{}'
+    with pytest.raises(ValueError,match='Prima era la 1') as refused:
         lessons.assert_generation_allowed(ws,row['course'],2)
+    assert refused.value.code=='LESSON_NEEDS_REVIEW'
 
 
-def test_group_edit_rejects_active_transcription(setup):
+def test_a_lesson_without_notes_changes_number_without_a_confirmation(setup):
+    ws,folder,_=setup;value,_=make(ws,folder);row=next(iter(value['lessons'].values()))
+    (ws.runs_dir/f"{row['course']}-L01").mkdir(parents=True)  # It was prepared, or its writing failed.
+    for number in (2,3):
+        lessons.renumber(ws,[{'id':row['id'],'number':number}])
+        lessons.assert_generation_allowed(ws,row['course'],number)
+        assert not lessons.load(ws)['lessons'][row['id']]['revision_required']
+
+
+def test_only_moving_the_audio_waits_for_its_transcription(setup):
     ws,folder,_=setup;value,_=make(ws,folder);row=next(iter(value['lessons'].values()))
     queue.enqueue(ws,recording_id=row['recording_ids'][0])
+    lessons.renumber(ws,[{'id':row['id'],'number':2}])  # Its text finds the lesson when it is ready.
+    assert lessons.load(ws)['lessons'][row['id']]['number']==2
     with pytest.raises(ValueError,match='coda'):
-        lessons.renumber(ws,[{'id':row['id'],'number':2}])
+        lessons.move_audio(ws,row['recording_ids'][0],None)
 
 
 def test_calendar_removal_and_renumber_survive_schedule_refresh(setup):
@@ -406,10 +426,43 @@ def test_resume_delete_uses_pending_files_after_partial_completion(setup,tmp_pat
     assert lessons.action(ws,{'id':row['id'],'action':'delete','files':remaining})['files']==remaining
 
 
+@pytest.mark.parametrize('results', [False, True], ids=['no results', 'results of the removed lesson'])
+@pytest.mark.parametrize('how', ['hide', 'delete'])
+def test_the_number_of_a_removed_lesson_can_be_used_again(setup, tmp_path, how, results):
+    from mynotes import transcript_library as transcripts, transcription
+    ws, folder, _ = setup; code = course(ws); lecture = f'{code}-L03'
+    first = audio(tmp_path/'a'); second = audio(tmp_path/'b')
+    data = bytearray(second.read_bytes()); data[-2:] = b'\x09\x00'; second.write_bytes(data)
+    lessons.import_items(ws, [{'path': str(first), 'course': code, 'lesson': 3}])
+    text = folder/'Trascrizioni'/code/'old.txt'; text.parent.mkdir(parents=True, exist_ok=True); text.write_text('Removed lesson')
+    transcript = next(item for item in transcripts.scan(ws) if item['path'] == str(text))
+    transcripts.assign(ws, [{'transcriptID': transcript['id'], 'courseCode': code, 'lessonNumber': 3, 'associationState': 'resolved'}])
+    old = next(row for row in lessons.listing(ws) if row['number'] == 3)
+    assert transcript['id'] in old['transcript_ids']
+    before = lessons.source_revision(ws, lecture)
+    if results: (ws.runs_dir/lecture).mkdir(parents=True)
+    files = lessons.action(ws, {'id': old['id'], 'action': 'inventory'})['files']
+    lessons.action(ws, {'id': old['id'], 'action': how, 'files': files})
+    if how == 'delete':
+        for name in files: Path(name).unlink()
+        lessons.trash_completed(ws, old['id'], files)
+    with pytest.raises(ValueError, match='tolta dal corso'):
+        lessons.assert_generation_allowed(ws, code, 3)
+    lessons.import_items(ws, [{'path': str(second), 'course': code, 'lesson': 3}])
+    new = next(row for row in lessons.listing(ws) if row['number'] == 3 and not row['hidden'])
+    assert new['id'] != old['id'] and new['recording_ids'] and not set(new['recording_ids']) & set(old['recording_ids'])
+    lessons.assert_generation_allowed(ws, code, 3)
+    # A draft made for the removed lesson carries the old revision: it is never published as the new one.
+    assert lessons.source_revision(ws, lecture) != before
+    # Neither the recording nor the text of the removed lesson is a source for the new one.
+    assert not [item for item in transcripts.scan(ws) if item['lecture_id'] == lecture]
+    assert transcription.transcription_status(ws, lecture)['recording_id'] == new['recording_ids'][0]
+
+
 def test_repeated_renumber_preserves_review_and_blocks_original_number(setup):
     ws, folder, _ = setup
     value, _ = make(ws,folder);row=next(iter(value['lessons'].values()))
-    run=ws.runs_dir/f"{row['course']}-L01";run.mkdir(parents=True)
+    written(ws,row)
     lessons.renumber(ws,[{'id':row['id'],'number':2}])
     lessons.renumber(ws,[{'id':row['id'],'number':3}])
     assert lessons.load(ws)['lessons'][row['id']]['revision_required']
@@ -425,6 +478,26 @@ def test_restore_original_number_clears_review_guard(setup):
     lessons.renumber(ws,[{'id':row['id'],'number':1}])
     assert not lessons.load(ws)['lessons'][row['id']]['revision_required']
     lessons.assert_generation_allowed(ws,row['course'],1)
+
+
+def test_audio_taken_out_of_a_lesson_that_was_never_written_asks_for_no_review(setup, tmp_path):
+    from test_recording_library import transcribe
+    ws, folder, _ = setup
+    code = course(ws)
+    identifier = sources.import_audio(ws, [str(audio(tmp_path / 'outside'))])['imported'][0]['recording_id']
+    transcribe(ws, identifier)
+    row = next(iter(lessons.snapshot(ws)['lessons'].values()))
+    lessons.move_audio(ws, identifier, None)
+
+    def number(value):
+        payload = {'action': 'update', 'id': row['id'], 'patch': {'course': code, 'number': value}}
+        token = lessons.update_lesson(ws, {**payload, 'preview': True})['token']
+        lessons.update_lesson(ws, {**payload, 'token': token})
+        return lessons.load(ws)['lessons'][row['id']]['revision_required']
+
+    assert number(3) is False
+    lessons.move_audio(ws, identifier, None)
+    assert number(4) is False
 
 
 def test_single_file_retry_keeps_lesson_visible(setup,tmp_path):
@@ -475,3 +548,36 @@ def test_collection_date_matches_saved_calendar_edit_without_mutation(setup):
     assert effective['title']=='Updated lecture'
     assert lessons.path(ws).read_bytes()==original
     assert store.source_events()[0]['startsAt']=='2026-10-31T12:30:00Z'
+
+
+def test_a_lesson_merged_with_the_calendar_follows_one_time_and_title(setup):
+    from mynotes import capture_dashboard
+    ws, folder, _ = setup
+    code = course(ws)
+    audio(folder, 'Phone memo.wav')
+    lessons.save(ws, lessons.snapshot(ws))  # The audio is older than the calendar in the saved lessons.
+    store = capture.CaptureStore(ws)
+    capture.configure(store, {})
+    capture.import_schedule(store, [event(courseCode=code)])
+    row = next(row for row in lessons.listing(ws) if row['recording_ids'])
+    payload = {'action': 'update', 'id': row['id'], 'patch': {'course': code, 'number': 1}, 'conflict': 'merge'}
+    lessons.update_lesson(ws, {**payload, 'token': lessons.update_lesson(ws, {**payload, 'preview': True})['token']})
+    identity = 'static:' + code + '-L01'
+    capture_dashboard.edit_lesson(store, identity, {'startsAt': '2026-10-19T10:00:00Z', 'endsAt': '2026-10-19T11:00:00Z'})
+    scheduled, = store.schedule()['events']
+    merged, = [row for row in lessons.listing(ws) if not row['hidden']]
+    assert scheduled['eligibility'] == 'SCHEDULED' and merged['event_ids'] == [identity]
+    assert (merged['date'], merged['title']) == (scheduled['startsAt'], scheduled['title'])
+    assert scheduled['startsAt'] == '2026-10-19T10:00:00Z'
+
+
+def test_a_calendar_lesson_cannot_be_longer_than_the_recorder_allows(setup):
+    ws, _, _ = setup
+    code = course(ws)
+    store = capture.CaptureStore(ws)
+    capture.configure(store, {})
+    capture.import_schedule(store, [event(courseCode=code)])
+    row, = lessons.listing(ws)
+    patch = {'date': '2026-10-12T08:00:00Z', 'end': '2026-10-12T21:00:00Z'}
+    with pytest.raises(ValueError, match='12 ore'):
+        lessons.update_lesson(ws, {'action': 'update', 'id': row['id'], 'patch': patch, 'preview': True})

@@ -96,3 +96,29 @@ def test_windows_provider_rejects_shell_shims(tmp_path, monkeypatch):
     executable = provider_dir / "claude.exe"
     executable.touch()
     assert provider_executable("claude", path=os.environ["PATH"]) == str(executable)
+
+
+@pytest.mark.parametrize("name,places", [
+    ("codex.exe", ["@openai/codex/node_modules/@openai/codex-win32-x64/vendor/x86_64-pc-windows-msvc/bin/codex.exe",
+                   "@openai/codex-win32-arm64/vendor/aarch64-pc-windows-msvc/bin/codex.exe"]),
+    ("claude.exe", ["@anthropic-ai/claude-code/node_modules/@anthropic-ai/claude-code-win32-x64/claude.exe",
+                    "@anthropic-ai/claude-code-win32-x64/claude.exe", "@anthropic-ai/claude-code/bin/claude.exe"]),
+])
+def test_an_assistant_installed_with_npm_is_its_program_and_never_the_batch_file(tmp_path, name, places):
+    from mynotes.providers import npm_program
+
+    folder = tmp_path / "npm"
+    for place in places:
+        program = folder / "node_modules" / place
+        program.parent.mkdir(parents=True)
+        program.write_bytes(b"MZ\x90\x00")
+        assert npm_program(folder, name) is None  # The package stays when npm takes the command away.
+        batch = (folder / name).with_suffix(".cmd")
+        batch.write_text("@node codex.js %*")
+        assert npm_program(folder, name) == program
+        if os.name == "nt":
+            from mynotes.providers import provider_executable
+            assert provider_executable(name.removesuffix(".exe"), path=str(folder)) == str(program)
+        program.write_text("Error: native binary not installed")  # npm that runs no installation scripts.
+        assert npm_program(folder, name) is None
+        batch.unlink()

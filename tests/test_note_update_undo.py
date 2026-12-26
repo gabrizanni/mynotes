@@ -8,6 +8,7 @@ from docx import Document
 
 from mynotes import publication as pub
 from mynotes.cli import main
+from mynotes.refusals import told
 from mynotes.utils import atomic_json_write, file_sha256
 from test_publication import prepared, fake_render
 
@@ -117,8 +118,9 @@ def test_external_addition_is_preserved_by_automatic_update(setup):
     workspace, target = setup
     pub.update_course_notes(workspace, 'OPS7-L01')
     document = Document(target); document.add_paragraph('User edit.'); document.save(target)
-    with pytest.raises(pub.PublicationError, match='changed'):
+    with pytest.raises(pub.PublicationError, match='toglierebbe anche le tue modifiche') as refused:
         pub.undo_last_update(workspace, 'OPS7')
+    assert told(refused.value)[0] == 'WORD_CHANGED'
     result = pub.update_course_notes(workspace, 'OPS7-L01')
     assert result['status'] == 'PUBLISHED'
     assert 'User edit.' in '\n'.join(p.text for p in Document(target).paragraphs)
@@ -127,7 +129,7 @@ def test_external_addition_is_preserved_by_automatic_update(setup):
 def test_missing_handout_is_not_silently_recreated(setup):
     workspace, target = setup
     pub.update_course_notes(workspace, 'OPS7-L01'); target.unlink()
-    with pytest.raises(pub.PublicationError, match='missing'):
+    with pytest.raises(pub.PublicationError, match=f'Non trovo più il Word del corso: «{target.name}»'):
         pub.update_course_notes(workspace, 'OPS7-L01')
     assert not target.exists()
 
@@ -138,7 +140,7 @@ def test_corrupt_backup_stops_undo(setup):
     revise(workspace, 'New explanation.')
     result = pub.update_course_notes(workspace, 'OPS7-L01'); original = target.read_bytes()
     Path(result['backup']['path']).write_bytes(b'corrupt')
-    with pytest.raises(pub.PublicationError, match='corrupted'):
+    with pytest.raises(pub.PublicationError, match='rovinata'):
         pub.undo_last_update(workspace, 'OPS7')
     assert target.read_bytes() == original
 
@@ -211,7 +213,7 @@ def test_restore_cannot_race_with_another_lessons_generation(setup, action):
     result = pub.update_course_notes(workspace, 'OPS7-L02')
     before = target.read_bytes()
     with _generation_lock(workspace, 'OPS7-L01'):
-        with pytest.raises(WorkflowError, match='already running'):
+        with pytest.raises(WorkflowError, match='già un lavoro in corso'):
             if action == 'undo':
                 pub.undo_last_update(workspace, 'OPS7')
             else:

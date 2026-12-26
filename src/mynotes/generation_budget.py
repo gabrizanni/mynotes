@@ -27,6 +27,8 @@ SOFT_PROGRESS_MESSAGE = (
     "This is a progress reminder, not permission for extra tools or retries; keep the required response schema."
 )
 LOCAL_CHECK_SECONDS = 120
+LESSON_SECONDS = 20 * 60  # The longest an agent may take to write one lesson. Sleep does not count.
+ANSWER_SECONDS = 10 * 60  # The longest one answer of the model may take: of 91 good ones, the longest took 505 seconds.
 CLI_PHASE_TIMEOUT = "0"  # Agy: wait until completion; no fixed model deadline.
 
 
@@ -65,7 +67,8 @@ def receipt_consumption(directories, *, paths=()):
     invocation state, missing durations and modified symlink records fail closed.
     """
     intervals = {}; receipts = []; seen = set()
-    groups = [(Path(directory), sorted(Path(directory).rglob("provider-attempts/*.json"))) for directory in directories]
+    groups = [(Path(directory), sorted(path for path in Path(directory).rglob("provider-attempts/*.json")
+               if not path.name.endswith((".schema.json", ".final.json")))) for directory in directories]
     groups += [(Path(path).parent, [Path(path)]) for path in paths]
     for directory, attempt_paths in groups:
         for path in attempt_paths:
@@ -111,6 +114,39 @@ def receipt_consumption(directories, *, paths=()):
             end = max(stop, end if end is not None else stop)
         totals[phase] = total
     return totals, receipts
+
+
+class PhaseRecord:
+    """How long each phase of one answer took. Each writing has its whole allowance: what an earlier one used does not count."""
+    model_block_reasons = ()
+
+    def __init__(self, path: Path, lessons):
+        self.path = Path(path); self.lessons = list(lessons); self.used = {}; self.active_phase = None
+        self.limit = LESSON_SECONDS * len(self.lessons)
+        try:
+            saved = json.loads(self.path.read_text())["phases"]
+            self.used = {phase: _seconds(value, "saved phase duration") for phase, value in saved.items()}
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, GenerationBudgetError):
+            pass
+
+    def snapshot(self):
+        return {"schema_version": 2, "lessons": self.lessons, "phases": dict(self.used), "phase_limit_seconds": self.limit,
+                "active_phase": self.active_phase, "used_seconds": sum(self.used.values())}
+
+    def save(self):
+        atomic_json_write(self.path, self.snapshot())
+
+    @contextmanager
+    def track(self, phase):
+        self.active_phase = {"phase": phase, "started_at_epoch": time.time()}
+        self.save()
+        started = time.monotonic()
+        try:
+            yield LOCAL_CHECK_SECONDS if phase == 'local_checks' else self.limit
+        finally:
+            self.used[phase] = self.used.get(phase, 0.) + max(0., time.monotonic() - started)
+            self.active_phase = None
+            self.save()
 
 
 class PhaseBudget:

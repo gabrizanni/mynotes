@@ -5,7 +5,6 @@ document. The current handout may contain later personal edits: diff3 preserves
 those against this archived generated baseline during the ordinary course update.
 """
 from contextlib import ExitStack
-import json
 from pathlib import Path
 import shutil
 import sqlite3

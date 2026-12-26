@@ -3,6 +3,8 @@ from copy import deepcopy
 
 from .providers import ProviderError
 from .progressive_review import digest
+from .review_points import UNOPENED_FIGURE, degrade
+from .word_language import supplement
 
 NARRATIVE = {'paragraph','bullets','table','formula','visual'}
 
@@ -73,14 +75,14 @@ def compile_notes(request, notes, decisions):
                     # never another main explanation or a semantic certificate.
                     block.update(coverage_role='reference',prior_lecture_id=next(iter(linked)))
                     attach_comments(note,[{'block_sha256':digest(block),'issue_code':'cross_lesson_recall',
-                        'reason':'Passaggio collegato alla spiegazione principale dell’altra lezione, conservato come richiamo. Possibili ripetizioni segnalate senza riscrittura automatica.'}])
+                        'reason':'Questo passaggio riguarda un argomento spiegato in un’altra lezione, ed è rimasto come richiamo: può ripeterla.'}])
             from .progressive_wire import source_resources
             for identifier in sorted(own):
                 source=sources.get(identifier,{})
                 resources=source_resources(source)
                 if resources is None or any(b['kind'] in NARRATIVE and b.get('coverage_role') in {'full','supplement','new_insight'} and identifier in b.get('evidence_ids',[]) for b in note['blocks']):continue
                 # Preserve only the provided titles/URLs, never the unseen videos' contents.
-                prefix='Integrazione dalle slide: ' if request.course.get('languages',{}).get('notes')=='it' else 'Supplementary slide material: '
+                prefix=supplement(request.course.get('languages',{}).get('notes'))
                 content=({'kind':'paragraph','text':prefix+resources[0][0]+' — '+resources[0][1]} if len(resources)==1 else
                     {'kind':'bullets','items':[prefix+title+' — '+url for title,url in resources]})
                 note['blocks'].append({**content,'evidence_ids':[identifier],'coverage_role':'supplement',
@@ -97,29 +99,36 @@ def compile_notes(request, notes, decisions):
                         reason='Exact supplied resource retained; the original taught attribution has no linked speech evidence and is not certified.')
                     attach_comments(note,[{'block_sha256':digest(note['blocks'][-1]),
                         'issue_code':'unverified_resource_teaching',
-                        'reason':'Il modello indicava questa risorsa come spiegata dal docente senza collegare il parlato. Conservati solo titolo e link delle slide; contenuto del video e attribuzione al docente non verificati.'}])
+                        'reason':'Il modello dice che il docente ha spiegato questa risorsa, ma nella registrazione non risulta: ci sono solo il titolo e il link presi dalle slide.'}])
         placed={b.get('visual_id') for b in note['blocks'] if b['kind']=='visual'}
         for identifier,decision in decisions.items():
             if identifier not in own or (decision.get('decision')!='include' and identifier not in required) or identifier in placed:continue
-            if decision.get('inspected') is not True or identifier not in visuals:
-                raise ProviderError('NEEDS_REVIEW: selected figure lacks source inspection')
             if request.style.get('image_policy')=='none' or request.style.get('image_limit')==0:
-                raise ProviderError('NEEDS_REVIEW: selected figure conflicts with frozen preferences')
+                degrade(ProviderError('NEEDS_REVIEW: selected figure conflicts with frozen preferences'))
+                continue
+            if identifier not in visuals:
+                degrade(ProviderError('NEEDS_REVIEW: selected figure has no source image'))
+                continue
+            if decision.get('inspected') is not True:
+                degrade(ProviderError('NEEDS_REVIEW: selected figure lacks source inspection'), 'figure_not_inspected',
+                        UNOPENED_FIGURE, evidence_id=identifier)
             source=sources[identifier]
             note['blocks'].append({'kind':'visual','visual_id':identifier,'evidence_ids':[identifier],
                 'coverage_role':'full','label':str(source.get('title') or ''),
                 'source_derivation':{'kind':'source_figure','source_evidence_id':identifier}})
             placed.add(identifier)
         if any(i in own and i not in placed for i in required):
-            raise ProviderError('NEEDS_REVIEW: explicitly required source figure is missing')
+            degrade(ProviderError('NEEDS_REVIEW: explicitly required source figure is missing'), 'required_figure_missing',
+                    'Manca una figura richiesta espressamente per questa lezione.', evidence_id=next(i for i in required if i in own and i not in placed))
         place_owned_blocks(note,request.source_pack['evidence'])
         choices={v['evidence_id']:v for v in note['visual_decisions']}
         coverage={v['evidence_id']:v for v in note['evidence_coverage']}
         for identifier in placed:
-            choices[identifier]={'evidence_id':identifier,'decision':'include','inspected':True,
-                'reason':decisions[identifier]['reason']}
+            decision=decisions.get(identifier,{})
+            choices[identifier]={'evidence_id':identifier,'decision':'include','inspected':decision.get('inspected') is True,
+                'reason':decision.get('reason') or 'Relevant course visual'}
             coverage[identifier]={'evidence_id':identifier,'disposition':'used',
-                'reason':'Inspected source figure retained in its owning lesson.'}
+                'reason':'Source figure retained in its owning lesson.'}
         note['visual_decisions']=list(choices.values());note['evidence_coverage']=list(coverage.values())
     return result
 

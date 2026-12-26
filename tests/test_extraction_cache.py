@@ -102,7 +102,7 @@ def test_renderer_binary_change_invalidates_cache(tmp_path, fake_extract, monkey
     source.write_text("Evidence")
     renderer = tmp_path / "soffice"
     renderer.write_bytes(b"binary version one")
-    monkeypatch.setenv("MYNOTES_LIBREOFFICE", str(renderer))
+    monkeypatch.setenv("MYNOTES_SOFFICE", str(renderer))
     cache = tmp_path / "cache"
     extraction_cache.extract_cached(source, cache, visual_dir=tmp_path / "visuals")
     extraction_cache.extract_cached(source, cache, visual_dir=tmp_path / "visuals")
@@ -242,7 +242,7 @@ def test_changed_source_descriptor_rejects_before_replacing_existing_pack(tmp_pa
         return [{"content": old}], []
     monkeypatch.setattr(sourcepack, "extract_cached", edit_after_extract)
     options = {"materials": [changing]} if role == "material" else {"personal_notes": changing} if role == "notes" else {"web_snapshots": [changing]}
-    with pytest.raises(sourcepack.SourcePackError, match="Source changed"):
+    with pytest.raises(sourcepack.SourcePackError, match="è cambiato mentre lo leggevo"):
         build_source_pack(workspace, "OPS-L01", **options)
     assert pack.read_bytes() == original_pack
 

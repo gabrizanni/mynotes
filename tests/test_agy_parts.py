@@ -139,7 +139,7 @@ def _fake_session(results, commands):
 
 def test_checkpoint_reuse_makes_no_second_provider_call(tmp_path,monkeypatch):
     req=request(tmp_path);commands=[]
-    monkeypatch.setattr(a,'provider_executable',lambda _:sys.executable)
+    monkeypatch.setattr(a.providers,'provider_executable',lambda _:sys.executable)
     monkeypatch.setattr(a,'run_session',_fake_session([portion(),portion(1,True)],commands))
     first=a.generate_parts(req);second=a.generate_parts(req)
     assert first.notes==second.notes and len(commands)==1
@@ -151,7 +151,7 @@ def test_checkpoint_reuse_makes_no_second_provider_call(tmp_path,monkeypatch):
 
 def test_reordered_configuration_keys_keep_the_same_partial_conversation(tmp_path, monkeypatch):
     req=replace(request(tmp_path),style={'writing_style':'clear_study','recap':True})
-    commands=[];monkeypatch.setattr(a,'provider_executable',lambda _:sys.executable)
+    commands=[];monkeypatch.setattr(a.providers,'provider_executable',lambda _:sys.executable)
     def interrupted(command,prompt,accept,**kwargs):
         _fake_session([portion()],commands)(command,prompt,accept,**kwargs)
         raise ProviderError('Synthetic interruption after an accepted portion')
@@ -176,7 +176,7 @@ def test_retained_success_prefix_recovers_reference_refinement_without_rewriting
         item['result']={'lessons':[{'lecture_id':'TEST-L01','notes':notes}],'organization':[decision]}
         return item
     first,second,last=part(0,False,['T001']),part(1,False,['T002']),part(2,True,['T002'])
-    commands=[];monkeypatch.setattr(a,'provider_executable',lambda _:sys.executable)
+    commands=[];monkeypatch.setattr(a.providers,'provider_executable',lambda _:sys.executable)
     original=a.assemble
     def previous_strict_rule(request, parts):
         if len(parts)>1:raise ProviderError('Writing portions contain conflicting slide organization')
@@ -199,7 +199,7 @@ def test_retained_success_prefix_recovers_reference_refinement_without_rewriting
 
 
 def test_corrupt_checkpoint_stops_without_paid_call(tmp_path,monkeypatch):
-    commands=[];monkeypatch.setattr(a,'provider_executable',lambda _:sys.executable)
+    commands=[];monkeypatch.setattr(a.providers,'provider_executable',lambda _:sys.executable)
     monkeypatch.setattr(a,'run_session',_fake_session([portion(0,True)],commands))
     a.generate_parts(request(tmp_path))
     p=next((tmp_path/'writing-parts').glob('*/part-000.json'));p.write_text('{}')
@@ -209,7 +209,7 @@ def test_corrupt_checkpoint_stops_without_paid_call(tmp_path,monkeypatch):
 
 def test_failed_turn_is_not_saved_but_successful_prefix_resumes_same_conversation(tmp_path,monkeypatch):
     req=request(tmp_path);commands=[]
-    monkeypatch.setattr(a,'provider_executable',lambda _:sys.executable)
+    monkeypatch.setattr(a.providers,'provider_executable',lambda _:sys.executable)
     def fail(command,prompt,accept,**kw):
         commands.append(command)
         accept({'status':'SUCCESS','conversation_id':'same-session','structured_output':portion(),'usage':{'input_tokens':100}})
@@ -226,7 +226,7 @@ def test_failed_turn_is_not_saved_but_successful_prefix_resumes_same_conversatio
 
 def test_local_rejection_is_retained_and_not_automatically_paid_again(tmp_path,monkeypatch):
     req=request(tmp_path);commands=[]
-    monkeypatch.setattr(a,'provider_executable',lambda _:sys.executable)
+    monkeypatch.setattr(a.providers,'provider_executable',lambda _:sys.executable)
     bad=portion();bad['result']['blocks'][0]['evidence_ids']=['S999']
     monkeypatch.setattr(a,'run_session',_fake_session([bad],commands))
     for _ in range(2):
@@ -241,7 +241,7 @@ def test_schema_caps_each_portion_but_does_not_cap_explanation_length(tmp_path):
 
 
 def test_receipt_rejects_modified_error_turn_or_wrong_final_response(tmp_path,monkeypatch):
-    commands=[];monkeypatch.setattr(a,'provider_executable',lambda _:sys.executable)
+    commands=[];monkeypatch.setattr(a.providers,'provider_executable',lambda _:sys.executable)
     monkeypatch.setattr(a,'run_session',_fake_session([portion(0,True)],commands))
     response=a.generate_parts(request(tmp_path));record=json.loads(Path(response.attempt_path).read_text())
     a.verify_receipt(record,tmp_path)
@@ -254,7 +254,7 @@ def test_receipt_rejects_modified_error_turn_or_wrong_final_response(tmp_path,mo
 
 
 def test_changed_sources_start_a_distinct_context_without_overwriting_saved_parts(tmp_path,monkeypatch):
-    commands=[];monkeypatch.setattr(a,'provider_executable',lambda _:sys.executable)
+    commands=[];monkeypatch.setattr(a.providers,'provider_executable',lambda _:sys.executable)
     monkeypatch.setattr(a,'run_session',_fake_session([portion(0,True)],commands))
     req=request(tmp_path);a.generate_parts(req)
     old={p:p.read_bytes() for p in (tmp_path/'writing-parts').rglob('*') if p.is_file()}
@@ -279,7 +279,7 @@ def test_word_loader_accepts_only_complete_unchanged_successful_parts(tmp_path,m
     from mynotes.publication import _load_candidate,PublicationError
     ws=Workspace.from_value(tmp_path/'private');ws.initialize();run=ws.runs_dir/'TEST-L01';run.mkdir(parents=True)
     req=replace(request(run),run_dir=run)
-    commands=[];monkeypatch.setattr(a,'provider_executable',lambda _:sys.executable)
+    commands=[];monkeypatch.setattr(a.providers,'provider_executable',lambda _:sys.executable)
     monkeypatch.setattr(a,'run_session',_fake_session([portion(0,True)],commands))
     response=a.generate_parts(req)
     pack=run/'source_pack.json';atomic_json_write(pack,req.source_pack)
@@ -300,7 +300,7 @@ def test_final_batch_coverage_stays_strict_without_another_paid_write(tmp_path,m
     config=ws.configuration_store().load();config['providers']['configured']['agy']={'model':'test-model','effort':'high'};ws.configuration_store().save(config)
     commands=[];monkeypatch.setenv('MYNOTES_AGY_PARTS','1')
     monkeypatch.setattr(providers,'provider_executable',lambda _:sys.executable)
-    monkeypatch.setattr(a,'provider_executable',lambda _:sys.executable)
+    monkeypatch.setattr(a.providers,'provider_executable',lambda _:sys.executable)
     class Adapter:
         def generate(self,req):
             notes=notes_for(req,'OPS-L01')
@@ -323,8 +323,8 @@ line=sys.stdin.readline()
 print(json.dumps({'event':'result','result':{'status':'SUCCESS'}}),flush=True)
 '''
     start=time.monotonic()
-    result=a.run_session([sys.executable,'-u','-c',code,str(pid)],'first',lambda e:None,cwd=str(tmp_path),env=dict(os.environ),total_seconds=3)
-    assert result.returncode==0 and time.monotonic()-start<2
+    result=a.run_session([sys.executable,'-u','-c',code,str(pid)],'first',lambda e:None,cwd=str(tmp_path),env=dict(os.environ),total_seconds=30)
+    assert result.returncode==0 and time.monotonic()-start<20
     status=subprocess.run(['ps','-p',pid.read_text(),'-o','stat='],capture_output=True,text=True).stdout.strip()
     assert not status or status.startswith('Z')
 

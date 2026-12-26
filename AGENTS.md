@@ -1,5 +1,8 @@
 # Working on MyNotes
 
+Read `docs/PRINCIPLES.md` first: it decides what to build, what may stop a
+delivery and what counts as done.
+
 Use `main` for stable releases and `develop` for integrated development.
 Start a focused `feat/`, `fix/`, `docs/`, `test/`, or `chore/` branch from the
 current `develop` before changing files. Inspect the working tree first and
@@ -15,4 +18,4 @@ course documents, private reports and deployment receipts.
 Use pull requests into `develop` for ongoing work. Promote tested changes from
 `develop` into `main` through a separate pull request. A Git push does not install
 the application, authorize paid model calls, or publish personal Word documents.
-Read `CONTRIBUTING.md` and `docs/GIT_WORKFLOW.md` for the workflow and checks.
+Read `CONTRIBUTING.md` for the workflow, the checks and the map of the documents.

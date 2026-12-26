@@ -2,13 +2,18 @@
 import hashlib
 import importlib.util
 import json
+import os
+import shutil
 import subprocess
+import sys
+import urllib.error
 from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
 
-spec = importlib.util.spec_from_file_location("setup_runtime", Path(__file__).parents[1] / "scripts/setup_runtime.py")
+SCRIPTS = Path(__file__).parents[1] / "scripts"
+spec = importlib.util.spec_from_file_location("setup_runtime", SCRIPTS / "setup_runtime.py")
 runtime = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(runtime)
 
@@ -215,6 +220,7 @@ def test_update_smoke_failure_restores_previous_selection_registry(tmp_path, mon
     assert json.loads((home / "setup.json").read_text()) == {"version": "0.1.1"}
 
 
+@pytest.mark.skipif(not Path("/bin/zsh").is_file(), reason="the macOS installer script runs under /bin/zsh")
 def test_retry_after_failed_smoke_uses_rollback_and_restores_launcher(tmp_path, monkeypatch):
     """Exercise the real rollback shell path; dependencies/smoke are synthetic."""
     import os
@@ -265,6 +271,7 @@ def test_retry_after_failed_smoke_uses_rollback_and_restores_launcher(tmp_path, 
     assert "fixture launcher works" in output.stdout
 
 
+@pytest.mark.skipif(not Path("/bin/zsh").is_file(), reason="the macOS installer script runs under /bin/zsh")
 def test_real_rollback_preserves_unmanaged_launcher_and_selection(tmp_path):
     import os
     import sys
@@ -393,3 +400,147 @@ def test_successful_update_preserves_existing_optional_local_engine(tmp_path,mon
     assert runtime.main(['--release-root',str(release),'--provider','codex'])==0
     assert json.loads((home/'tools.json').read_text())['fluidaudio']==str(engine)
     assert json.loads((home/'app/versions/0.2.1/managed-tools.json').read_text())['fluidaudio']==str(engine)
+
+
+def installer_double(home, calls):
+    """Stands in for the wheel installation and for the new engine's own checks."""
+    def run(command, **kwargs):
+        calls.append([str(part) for part in command])
+        if command[0] == "/bin/zsh":
+            version = home / "app/versions/0.2.1"
+            (version / "venv/bin").mkdir(parents=True)
+            (version / "venv/bin/python").write_text("fake")
+            (home / "app/current").unlink(missing_ok=True)
+            (home / "app/current").symlink_to(version)
+        return subprocess.CompletedProcess(command, 0, stdout="{}")
+    return run
+
+
+@pytest.mark.parametrize("workspace", ["there", "gone"])
+def test_an_update_keeps_the_students_folder_and_agent(tmp_path, monkeypatch, workspace):
+    """The new app over an older MyNotes: nothing is asked again and nothing of the student's is written."""
+    release, home = fake_release(tmp_path, monkeypatch)
+    mine = tmp_path / "My lessons"
+    if workspace == "there":
+        mine.mkdir()
+    runtime.atomic_json(home / "setup.json", {"schema_version": 1, "workspace": str(mine), "provider": "agy", "version": "0.1.1"})
+    calls = []
+    monkeypatch.setattr(runtime, "install_components", lambda *args: {"argmax": "/new/argmax"})
+    monkeypatch.setattr(runtime.subprocess, "run", installer_double(home, calls))
+    assert runtime.main(["--release-root", str(release)]) == 0
+    assert json.loads((home / "setup.json").read_text()) == {"schema_version": 1, "workspace": str(mine), "provider": "agy", "version": "0.2.1"}
+    assert not any("prepare_setup_preferences" in part for call in calls for part in call)
+    assert mine.exists() == (workspace == "there")
+
+
+def test_choosing_an_agent_again_does_not_leave_the_folder(tmp_path, monkeypatch):
+    release, home = fake_release(tmp_path, monkeypatch)
+    runtime.atomic_json(home / "setup.json", {"workspace": str(tmp_path / "Mine"), "provider": "agy"})
+    calls = []
+    monkeypatch.setattr(runtime, "install_components", lambda *args: {"argmax": "/new/argmax"})
+    monkeypatch.setattr(runtime.subprocess, "run", installer_double(home, calls))
+    assert runtime.main(["--release-root", str(release), "--provider", "codex"]) == 0
+    saved = json.loads((home / "setup.json").read_text())
+    assert (saved["workspace"], saved["provider"]) == (str(tmp_path / "Mine"), "codex")
+    assert any("prepare_setup_preferences" in part and call[-1] == "codex" for call in calls for part in call)
+
+
+@pytest.mark.parametrize("error, code", [
+    (OSError(28, "No space left on device"), "DISK_FULL"),
+    (runtime.SetupError("Not enough free space; free disk space and retry setup"), "DISK_FULL"),
+    (urllib.error.URLError("nodename nor servname provided"), "OFFLINE"),
+    (runtime.SetupError("Download interrupted; retry to resume"), "OFFLINE"),
+    (PermissionError(13, "Permission denied"), "NO_PERMISSION"),
+    (runtime.SetupError("Release integrity check failed: bin/uv"), "DAMAGED"),
+    (runtime.SetupError("Setup interrupted; retry to resume downloads and configuration."), "INTERRUPTED"),
+    (runtime.WordRendererError("Install LibreOffice Writer with your package manager"), "LIBREOFFICE_MISSING"),
+    (ValueError("anything else"), "OTHER"),
+])
+def test_every_stop_says_why_with_a_code(tmp_path, monkeypatch, capsys, error, code):
+    release, home = fake_release(tmp_path, monkeypatch)
+    monkeypatch.setattr(runtime, "install_components", Mock(side_effect=error))
+    assert runtime.main(["--release-root", str(release), "--provider", "codex"]) == 2
+    last = json.loads(capsys.readouterr().out.splitlines()[-1])
+    assert (last["stage"], last["code"]) == ("failed", code)
+
+
+def test_a_lesson_being_recorded_is_said_not_interrupted(tmp_path, monkeypatch, capsys):
+    release, home = fake_release(tmp_path, monkeypatch)
+    monkeypatch.delenv("MYNOTES_INSTALL_CAPTURE_GUARD")
+    monkeypatch.setattr(runtime.subprocess, "run", lambda command, **kwargs: subprocess.CompletedProcess(command, runtime.RECORDER_BUSY))
+    assert runtime.main(["--release-root", str(release)]) == 2
+    assert json.loads(capsys.readouterr().out.splitlines()[-1])["code"] == "RECORDING"
+
+
+FAKE_UV = """#!/bin/sh
+echo "$@" >> "$UV_LOG"
+case "$2" in
+  find) [ -x "$UV_PYTHON_INSTALL_DIR/python" ] && echo "$UV_PYTHON_INSTALL_DIR/python" ;;
+  install) [ -z "${UV_OFFLINE:-}" ] || exit 1; mkdir -p "$UV_PYTHON_INSTALL_DIR"; ln -s "$REAL_PYTHON" "$UV_PYTHON_INSTALL_DIR/python" ;;
+esac
+"""
+
+
+@pytest.fixture
+def package(tmp_path, monkeypatch):
+    """A package as the app carries it, on a computer without its Python: only /usr/bin and /bin are on PATH."""
+    root = tmp_path / "My App.app/Contents/Resources/payload"
+    (root / "bin").mkdir(parents=True)
+    (root / "scripts").mkdir()
+    (root / "bin/uv").write_text(FAKE_UV)
+    (root / "bin/uv").chmod(0o755)
+    shutil.copy2(SCRIPTS / "start_setup.sh", root / "scripts/start_setup.sh")
+    (root / "scripts/setup_runtime.py").write_text("import json, sys\nprint(json.dumps({'stage': 'ready', 'argv': sys.argv[1:]}))\n")
+    runtime.atomic_json(root / "setup-components.json", {"python_version": "3.12.13"})
+    runtime.atomic_json(root / "release-manifest.json", {"files": {"bin/uv": runtime.digest(root / "bin/uv")}})
+    home = tmp_path / "My home"
+    environment = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "MYNOTES_HOME": str(home), "UV_LOG": str(tmp_path / "uv.log"), "REAL_PYTHON": sys.executable}
+
+    def start(*arguments, **extra):
+        done = subprocess.run(["/bin/sh", str(root / "scripts/start_setup.sh"), *arguments], env={**environment, **extra}, capture_output=True, text=True, timeout=60)
+        return done.returncode, json.loads(done.stdout.splitlines()[-1]), (tmp_path / "uv.log").read_text().splitlines() if (tmp_path / "uv.log").exists() else []
+    return root, home, start
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows has its own installer")
+def test_first_start_needs_no_python(package):
+    root, home, start = package
+    code, last, uv = start("--provider", "claude")
+    assert code == 0 and last["argv"] == ["--release-root", str(root.resolve()), "--provider", "claude"]
+    assert any("install" in line for line in uv)
+    before = len(uv)
+    code, last, uv = start()  # Again, or an update: the Python that is there is used, also offline.
+    assert code == 0 and not any("install" in line for line in uv[before:])
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows has its own installer")
+def test_first_start_stops_with_a_reason(package):
+    root, home, start = package
+    assert start("--provider", "claude", UV_OFFLINE="1")[1]["code"] == "OFFLINE"
+    (root / "bin/uv").write_text("#!/bin/sh\ntouch \"$HOME/ran\"\n")
+    code, last, _ = start("--provider", "claude")
+    assert (code, last["code"]) == (2, "DAMAGED") and not (home.parent / "ran").exists()  # A changed tool never runs.
+
+
+def test_a_full_disk_is_said_also_when_nothing_can_be_written(tmp_path, monkeypatch, capsys):
+    """The progress file cannot be written either: the app hears why all the same, and the old version is selected again."""
+    release, home = fake_release(tmp_path, monkeypatch)
+    old = home / "app/versions/0.1.1"
+    old.mkdir(parents=True)
+    (home / "app/current").symlink_to(old)
+    runtime.atomic_json(home / "setup.json", {"workspace": str(tmp_path / "Mine"), "provider": "agy"})
+    runtime.atomic_json(home / "tools.json", {"argmax": "/old/argmax"})
+    monkeypatch.setattr(runtime, "install_components", lambda *args: {"argmax": "/new/argmax"})
+    installed = installer_double(home, [])
+    def full(*args, **kwargs):
+        raise OSError(28, "No space left on device")
+    def run(command, **kwargs):
+        if command[0] == "/bin/zsh":
+            installed(command)
+            monkeypatch.setattr(runtime.tempfile, "mkstemp", full)
+        return subprocess.CompletedProcess(command, 0, stdout="{}")
+    monkeypatch.setattr(runtime.subprocess, "run", run)
+    assert runtime.main(["--release-root", str(release)]) == 2
+    assert json.loads(capsys.readouterr().out.splitlines()[-1])["code"] == "DISK_FULL"
+    assert (home / "app/current").resolve() == old.resolve()
+    assert json.loads((home / "setup.json").read_text())["provider"] == "agy"

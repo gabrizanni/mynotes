@@ -19,9 +19,30 @@
     "stable_seconds": 90,
     "audio_extensions": [
       ".m4a",
-      ".wav",
       ".mp3",
-      ".caf"
+      ".wav",
+      ".aac",
+      ".aif",
+      ".aiff",
+      ".amr",
+      ".caf",
+      ".flac",
+      ".m4b",
+      ".mka",
+      ".mp2",
+      ".oga",
+      ".ogg",
+      ".opus",
+      ".wma",
+      ".3ga",
+      ".3gp",
+      ".avi",
+      ".m4v",
+      ".mkv",
+      ".mov",
+      ".mp4",
+      ".webm",
+      ".wmv"
     ]
   },
   "courses": [],
@@ -38,7 +59,7 @@
       "exercises": "standard",
       "formulas": "standard"
     },
-    "freeform_preferences": "Word design: margins 1.5 cm on every side; built-in Heading 1 for lesson titles, Heading 2 for sections and Heading 3 for subsections; orange key terms use the character style Termine tecnico.",
+    "freeform_preferences": "",
     "quality": "standard",
     "recap": true,
     "profile": {
@@ -49,7 +70,7 @@
       "image_limit": null,
       "question_count": 5,
       "recap": true,
-      "recap_language": "it"
+      "recap_language": "same_as_notes"
     }
   }
 }
