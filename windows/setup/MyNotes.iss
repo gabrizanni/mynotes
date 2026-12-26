@@ -66,6 +66,10 @@ it.CaptureNotRemoved=Il registratore di MyNotes non si è potuto togliere. Riavv
 Type: filesandordirs; Name: "{app}\desktop"
 Type: filesandordirs; Name: "{app}\runtime\Lib\site-packages\mynotes"
 Type: filesandordirs; Name: "{app}\runtime\Lib\site-packages\*.dist-info"
+; Up to 0.5.5 PyAV had x264 and x265 (GPL) here, under names that no later version writes over.
+Type: filesandordirs; Name: "{app}\runtime\Lib\site-packages\av"
+Type: filesandordirs; Name: "{app}\runtime\Lib\site-packages\av.libs"
+Type: filesandordirs; Name: "{app}\licenses"
 
 [Files]
 Source: "{#StageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs

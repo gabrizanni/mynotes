@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import platform
+import re
 import shutil
 import struct
 import subprocess
@@ -55,7 +56,7 @@ def stage_app(stage: Path) -> None:
         shutil.copyfile(shell / original, app / name)
 
 
-def stage_runtime(build: Path, stage: Path, version: str) -> None:
+def stage_runtime(build: Path, stage: Path, version: str, pyav: Path) -> None:
     distributions = build / "python"
     env = dict(os.environ, UV_PYTHON_INSTALL_DIR=str(distributions))
     env.pop("VIRTUAL_ENV", None)
@@ -72,12 +73,14 @@ def stage_runtime(build: Path, stage: Path, version: str) -> None:
     run(python, "-I", "-c",
         "import struct, sys; assert sys.platform == 'win32' and struct.calcsize('P') == 8")
     requirements = build / "requirements.txt"
-    run("uv", "export", "--locked", "--no-dev", "--no-emit-project", "--output-file", requirements)
+    # Not PyAV: the wheel on PyPI carries x264 and x265 (see stage_pyav).
+    run("uv", "export", "--locked", "--no-dev", "--no-emit-project", "--no-emit-package", "av", "--output-file", requirements)
     run("uv", "build", "--wheel", "--out-dir", build / "wheel")
     wheel, = (build / "wheel").glob("mynotes-*.whl")
     lib = runtime / "Lib" / "site-packages"
     run("uv", "pip", "install", "--python", python, "--target", lib,
         "--require-hashes", "--no-deps", "-r", requirements)
+    stage_pyav(python, lib, pyav)
     run("uv", "pip", "install", "--python", python, "--target", lib, "--no-deps", wheel)
     publish(ROOT / "windows/launcher/MyNotes.Cli.csproj", build / "launcher",
             "-p:PublishSingleFile=true", "-p:EnableCompressionInSingleFile=true", f"-p:Version={version}")
@@ -148,6 +151,36 @@ def stage_diarization(stage: Path, segmentation: Path, embedding: Path, embeddin
     shutil.copyfile(embedding_license, destination / "EMBEDDING-LICENSE.txt")
 
 
+def stage_pyav(python: Path, lib: Path, wheel: Path) -> None:
+    """The PyAV of build_pyav.py, of the version that uv.lock gives to the other systems."""
+    verify_input(wheel, wheel.with_name(wheel.name + ".sha256").read_text(encoding="utf-8").split()[0])
+    lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
+    locked = next(row["version"] for row in lock["package"] if row["name"] == "av")
+    if wheel.name.split("-")[1] != locked:
+        raise ValueError(f"{wheel.name} is not the PyAV {locked} of uv.lock: update windows/setup/pyav.json")
+    run("uv", "pip", "install", "--python", python, "--target", lib, "--no-deps", wheel)
+
+
+# The libraries that make FFmpeg GPL (EXTERNAL_LIBRARY_GPL_LIST in its configure, and its own postproc), espeak-ng, which
+# sherpa-onnx had before 2.0, and Poppler.
+GPL_LIBRARIES = re.compile(
+    r"x26[45]|xvid|xavs|davs2|vidstab|rubberband|frei0r|avisynth|dvdread|dvdnav|libcdio|postproc|espeak|poppler|xpdf", re.IGNORECASE)
+
+
+def refuse_gpl(stage: Path) -> None:
+    """Nothing in the installer is linked with a GPL library: stop if one comes back, for example with a new PyAV."""
+    # LibreOffice opens a PDF with xpdfimport, a program of its own made from Poppler, which leaves with LibreOffice.
+    found = [path.relative_to(stage).as_posix() for path in stage.rglob("*") if GPL_LIBRARIES.search(path.name)]
+    found = [name for name in found if not re.match(r"office/(.+/)?xpdfimport", name)]
+    if found:
+        raise RuntimeError(f"GPL libraries in the installer: {', '.join(sorted(found))}")
+    # A library can also be inside another one: FFmpeg says how it was built.
+    run(stage / "runtime/python.exe", "-I", "-c",
+        "from av._core import library_meta as built; "
+        "assert {row['license'] for row in built.values()} == {'LGPL version 2.1 or later'}, built; "
+        "assert not any(flag in row['configuration'] for row in built.values() for flag in ('--enable-gpl', '--enable-lib')), built")
+
+
 def build_candidate(args: argparse.Namespace) -> Path:
     output = args.output.resolve()
     iscc = args.iscc.resolve()
@@ -165,15 +198,16 @@ def build_candidate(args: argparse.Namespace) -> Path:
         stage_app(stage)
         publish(ROOT / "windows/capture/MyNotes.Capture.csproj", stage / "capture", f"-p:Version={version}")
         print("Staging standalone Python and locked dependencies.", flush=True)
-        stage_runtime(build, stage, version)
+        stage_runtime(build, stage, version, args.pyav_wheel)
         print("Checking the bundled office and speech applications.", flush=True)
         stage_office(build, stage, args.libreoffice_msi, args.lessmsi_zip)
         stage_whisper(stage, args.whisper_zip, args.whisper_license)
         stage_diarization(stage, args.segmentation_tar, args.embedding_model, args.embedding_license)
         for name in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
             shutil.copyfile(ROOT / name, stage / name)
-        # x264 and x265 come with PyAV: their license goes with the installer (see third_party_sources.py).
-        shutil.copytree(ROOT / "licenses", stage / "licenses", dirs_exist_ok=True)
+        # GPL-2.0 is only for the source archive of the releases that had x264 and x265 (see third_party_sources.py).
+        shutil.copytree(ROOT / "licenses", stage / "licenses", ignore=shutil.ignore_patterns("GPL-2.0.txt"), dirs_exist_ok=True)
+        refuse_gpl(stage)
         run(iscc, "--quiet-progress", f"/DStageDir={stage}", f"/DOutputFolder={output}", f"/DMyNotesVersion={version}",
             ROOT / "windows/setup/MyNotes.iss", timeout=720)
     installer = output / "MyNotes-Setup-x64-internal.exe"
@@ -194,6 +228,7 @@ def main() -> None:
     parser.add_argument("--segmentation-tar", type=Path, required=True)
     parser.add_argument("--embedding-model", type=Path, required=True)
     parser.add_argument("--embedding-license", type=Path, required=True)
+    parser.add_argument("--pyav-wheel", type=Path, required=True)
     args = parser.parse_args()
     print(build_candidate(args))
 

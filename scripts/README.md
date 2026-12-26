@@ -6,7 +6,7 @@
 - `setup_runtime.py` installs the locked packages, the recorder, local transcription and LibreOffice, tries them and only then switches to the new version. Without `--provider` it is an update and keeps the saved choices. The student installs and signs in to the agent.
 - `build_linux_payload.py` makes the same payload for Linux x86-64 ([Linux](../docs/LINUX.md)).
 - `build_desktop_notices.py` lists the npm packages and Rust crates inside MyNotes, with their declared licenses, in `desktop/THIRD_PARTY.md`; run it after a dependency change (`--check` only compares the lock files).
-- `third_party_sources.py` builds the source archive of the copyleft libraries inside the Windows installer: attach it to every release that has the `.exe`.
+- `third_party_sources.py` builds the source archive of the copyleft libraries inside the Windows installer: attach it to every release that has the `.exe`. `--up-to-0.5.5` makes again the one of the releases that had x264 and x265. The PyAV of the installer is compiled by `windows/setup/build_pyav.py` from what `windows/setup/pyav.json` pins, in the workflow `pyav-windows.yml`; to change version, change `uv.lock` and that file together.
 - `build_release.py` checks the lockfile, builds wheel/sdist, validates public files and creates the versioned manual-install release ZIP.
 - `install-mynotes.sh` installs a standalone release into versioned external directories and creates a guarded launcher; this advanced ZIP path requires Python and uv.
 - `build_capture.py` compiles and signs the native recorder; `--native-only` builds the packaging machine's architecture.
