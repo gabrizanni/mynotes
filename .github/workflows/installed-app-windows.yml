@@ -23,8 +23,8 @@ concurrency:
 
 env:
   # The commit whose installer is tried: this one, once "Windows internal candidate" has built it.
-  PACKAGES_OF: ${{ github.sha }}
-  PACKAGES_BRANCH: feat/one-mynotes
+  PACKAGES_OF: 87808bc350a90f8a5b3055238864f4c7a580426f
+  PACKAGES_BRANCH: fix/tester-windows
   GH_TOKEN: ${{ github.token }}
 
 jobs:
