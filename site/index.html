@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>MyNotes · Dalla lezione al Word su cui studiare</title>
+<meta name="description" content="MyNotes trascrive le lezioni sul tuo computer e le trasforma in appunti Word, uno per corso. Versione di prova per Mac, Windows e Linux.">
+<link rel="icon" type="image/png" href="assets/mynotes-logo.png">
+<style>
+@font-face{font-family:"EB Garamond";src:url("assets/fonts/EBGaramond-Medium.woff2") format("woff2");font-weight:500;font-display:swap}
+@font-face{font-family:"Figtree";src:url("assets/fonts/Figtree-Variable.woff2") format("woff2");font-weight:300 900;font-display:swap}
+
+:root{
+  --blue:#163B66; --paper:#FFF8ED; --coral:#F47B62;
+  --canvas:#FCFBF5; --sunken:#F4F2E7; --card:#FFFFFC; --ink:#1B1A17; --muted:#67645C;
+  --line:rgba(27,26,23,.14); --link:#163B66; --hero:#163B66;
+  --lav:#F0D7FF; --lav-hover:#E8C6FF; --lav-line:#D6B2EF; --focus:#2D62FF;
+  --serif:"EB Garamond",Georgia,serif; --sans:"Figtree",system-ui,sans-serif;
+  --wrap:70rem; --gap:clamp(4rem,9vw,7.5rem);
+}
+@media (prefers-color-scheme:dark){
+  :root{--canvas:#171614;--sunken:#12110F;--card:#201F1C;--ink:#F2EFE6;--muted:#ACA79B;
+    --line:rgba(242,239,230,.15);--link:#8CC8FF;--hero:#112E50;--lav:#E2C8FA;--lav-hover:#EAD6FC;--focus:#7C9DFF}
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--canvas);color:var(--ink);font:1.0625rem/1.65 var(--sans);overflow-wrap:break-word}
+html[lang="it"] body [lang="en"],html[lang="en"] body [lang="it"]{display:none!important}
+::selection{background:var(--lav);color:#1B1A17}
+a{color:var(--link);text-underline-offset:.18em;text-decoration-thickness:1px}
+a:hover{text-decoration-thickness:2px}
+:focus-visible{outline:2px solid var(--focus);outline-offset:3px;border-radius:4px}
+h1,h2{font-family:var(--serif);font-weight:500;text-wrap:balance;margin:0}
+h1{font-size:clamp(2.6rem,6.4vw,4.75rem);line-height:1.02;letter-spacing:-.02em}
+h2{font-size:clamp(2rem,4.4vw,3rem);line-height:1.08;letter-spacing:-.01em;margin-bottom:1.25rem}
+h3{font-size:1.125rem;line-height:1.35;margin:0 0 .35rem}
+p{margin:0 0 1rem;max-width:68ch;text-wrap:pretty}
+.wrap{width:min(100% - 2.5rem,var(--wrap));margin-inline:auto}
+.skip{position:absolute;left:1rem;top:-5rem;background:var(--lav);color:#1B1A17;padding:.6rem 1rem;border-radius:8px;z-index:5}
+.skip:focus{top:.5rem}
+
+/* hero: the deep blue tile of the logo, at page scale */
+.top{background:var(--hero);color:#FFF8ED;overflow:hidden}
+.top a{color:#FFF8ED}
+.top :focus-visible{outline-color:#8CC8FF}
+.bar{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding-block:1rem}
+.brand{display:flex;align-items:center;gap:.6rem;font-weight:700;font-size:1.15rem;text-decoration:none}
+.brand img{width:40px;height:40px}
+.bar nav{display:flex;align-items:center;gap:1.6rem;font-size:.95rem}
+.bar nav>a{text-decoration:none}
+.bar nav>a:hover{text-decoration:underline}
+.langs{display:none;border:1px solid rgba(255,248,237,.35);border-radius:999px;padding:3px}
+.js .langs{display:flex}
+.langs button{font:600 .85rem var(--sans);min-width:2.75rem;min-height:2.25rem;border:0;border-radius:999px;background:none;color:#FFF8ED;cursor:pointer}
+.langs button[aria-pressed="true"]{background:#FFF8ED;color:#163B66}
+.hero{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,.95fr);gap:clamp(2rem,5vw,4.5rem);align-items:center;padding-block:clamp(2rem,6vw,5rem) clamp(3.5rem,7vw,6rem)}
+.lead{font-size:clamp(1.1rem,1.7vw,1.3rem);line-height:1.55;margin-block:1.4rem 2rem;max-width:34rem}
+.actions{display:flex;flex-wrap:wrap;align-items:center;gap:1rem 1.6rem}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:.55rem;min-height:3rem;padding:.6rem 1.25rem;border-radius:12px;border:1px solid var(--lav-line);background:var(--lav);color:#1B1A17!important;font-weight:650;line-height:1.3;text-decoration:none;text-align:center;transition:background-color .15s,transform .15s}
+.btn:hover{background:var(--lav-hover);transform:translateY(-1px)}
+.btn svg{width:1.15rem;height:1.15rem;flex:none}
+.note{margin:1.6rem 0 0;font-size:.95rem;max-width:34rem;border-top:1px solid rgba(255,248,237,.28);padding-top:1rem}
+.phone-only{display:none}
+
+/* the course Word: a stack of pages with the coral bookmark */
+.word{margin:0}
+.stack{position:relative;padding:0 1.1rem 1.1rem 0}
+.sheet{position:relative;background:#FFF8ED;color:#1B1A17;border-radius:6px 16px 16px 6px;padding:clamp(1.4rem,3vw,2.4rem);font-size:.95rem;line-height:1.6;box-shadow:0 24px 50px -18px rgba(3,14,30,.6)}
+.stack::before,.stack::after{content:"";position:absolute;inset:.55rem .55rem .55rem .55rem;background:#EFE3CF;border-radius:6px 16px 16px 6px}
+.stack::after{inset:1.1rem 0 0 1.1rem;background:#DCCBAF}
+.stack::before{z-index:1}
+.sheet{z-index:2}
+.ribbon{position:absolute;top:-8px;right:1.6rem;width:34px;height:74px;fill:var(--coral)}
+.sheet .doc{font-family:var(--serif);font-size:1.55rem;line-height:1.15;margin:0 3rem .2rem 0}
+.sheet .meta{color:#67645C;font-size:.85rem;margin-bottom:1.3rem}
+.sheet .topic{font:500 1.3rem/1.3 var(--serif);margin-bottom:.35rem}
+.sheet math{display:block;font-size:1.3rem;margin:1rem 0}
+.sheet mark{background:#F0D7FF;color:inherit;padding:.05em .15em;border-radius:3px}
+.sheet .mine{font-size:.85rem;color:#67645C;margin:0}
+figcaption{position:relative;font-size:.85rem;margin-top:1rem}
+@media (prefers-reduced-motion:no-preference){
+  .sheet .write{animation:write .9s cubic-bezier(.16,1,.3,1) both}
+  .sheet .w2{animation-delay:.45s}
+  .sheet .w3{animation-delay:.7s}
+  @keyframes write{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
+}
+
+section{padding-top:var(--gap);scroll-margin-top:1rem}
+
+.steps{list-style:none;counter-reset:s;margin:2.5rem 0 0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+.steps li{counter-increment:s;border-top:2px solid var(--ink);padding:1.1rem 1.5rem 0 0}
+.steps li::before{content:counter(s);display:block;font:500 3.2rem/1 var(--serif);margin-bottom:.8rem}
+.steps p{color:var(--muted);font-size:1rem}
+
+.split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(2rem,6vw,5rem);align-items:start}
+.facts{margin:0;padding:0;list-style:none}
+.facts li{padding:1rem 0;border-top:1px solid var(--line)}
+.facts li:last-child{border-bottom:1px solid var(--line)}
+
+.os{list-style:none;margin:2rem 0 0;padding:0;background:var(--card);border:1px solid var(--line);border-radius:16px}
+.os>li{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,19rem);gap:1rem 2rem;align-items:center;padding:clamp(1.25rem,3vw,2rem)}
+.os>li+li{border-top:1px solid var(--line)}
+.os>li.here{background:var(--sunken)}
+.os>li:first-child{border-radius:15px 15px 0 0}
+.os>li:last-child{border-radius:0 0 15px 15px}
+.os h3{font-family:var(--serif);font-weight:500;font-size:1.9rem;line-height:1.1}
+.os p{margin:0;color:var(--muted)}
+.os .yours{display:none;color:var(--ink);font-weight:650}
+.os .here .yours{display:block}
+.files{display:grid;gap:.9rem}
+.files .btn{width:100%}
+.files small{display:block;text-align:center;color:var(--muted);font-size:.85rem;margin-top:.3rem}
+
+.req{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2rem;margin-top:2rem}
+.req>div{border-top:2px solid var(--ink);padding-top:1rem}
+.req ul,.req ol{margin:0;padding-left:1.15rem}
+.req li{margin-bottom:.45rem}
+.req .btnlike{margin-top:1rem}
+code{display:block;background:var(--sunken);border:1px solid var(--line);border-radius:8px;padding:.6rem .75rem;margin:.4rem 0;font:.82rem/1.55 ui-monospace,monospace;overflow-wrap:anywhere;user-select:all}
+
+.privacy{margin-top:var(--gap);background:var(--sunken);padding-block:clamp(3.5rem,7vw,5.5rem)}
+.privacy h3{font-family:var(--serif);font-weight:500;font-size:1.6rem}
+.privacy .split>div{border-top:2px solid var(--ink);padding-top:1rem}
+
+table{border-collapse:collapse;width:100%;margin-top:1.5rem;font-size:1rem}
+th,td{text-align:left;vertical-align:top;padding:.9rem 1rem .9rem 0;border-bottom:1px solid var(--line);width:50%}
+thead th{border-bottom:2px solid var(--ink)}
+footer{margin-top:var(--gap);border-top:1px solid var(--line);padding-block:2.5rem 3rem;font-size:.95rem;color:var(--muted)}
+footer ul{display:flex;flex-wrap:wrap;gap:.5rem 1.5rem;list-style:none;margin:0 0 1rem;padding:0}
+
+@media (max-width:60rem){
+  .hero,.split{grid-template-columns:minmax(0,1fr)}
+  .steps{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:2rem}
+  .req{grid-template-columns:minmax(0,1fr)}
+  .bar nav>a{display:none}
+}
+@media (max-width:40rem){
+  .steps,.os>li{grid-template-columns:minmax(0,1fr)}
+  .actions .btn{width:100%}
+  .phone-only{display:block}
+}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
+</style>
+</head>
+<body>
+<a class="skip" href="#contenuto"><span lang="it">Vai al contenuto</span><span lang="en">Skip to content</span></a>
+
+<div class="top">
+  <header class="wrap bar">
+    <a class="brand" href="#"><img src="assets/mynotes-logo.png" alt="" width="40" height="40">MyNotes</a>
+    <nav aria-label="Sezioni / Sections">
+      <a href="#come-funziona"><span lang="it">Come funziona</span><span lang="en">How it works</span></a>
+      <a href="#scarica"><span lang="it">Scarica</span><span lang="en">Download</span></a>
+      <a href="#privacy">Privacy</a>
+      <div class="langs" role="group" aria-label="Lingua / Language">
+        <button type="button" data-set="it" aria-pressed="true" aria-label="Italiano">IT</button>
+        <button type="button" data-set="en" aria-pressed="false" aria-label="English">EN</button>
+      </div>
+    </nav>
+  </header>
+
+  <div class="wrap hero">
+    <div>
+      <h1><span lang="it">Dalla lezione al Word su cui studiare.</span><span lang="en">From the lecture to the Word you study from.</span></h1>
+      <p class="lead" lang="it">Registri la lezione, o aggiungi i file che hai già. MyNotes trascrive sul tuo computer, fa scrivere gli appunti all'assistente AI che paghi già e li aggiunge al Word del corso.</p>
+      <p class="lead" lang="en">Record the lecture, or add the files you already have. MyNotes transcribes on your computer, asks the AI assistant you already pay for to write the notes, and adds them to the course Word.</p>
+      <div class="actions">
+        <a class="btn" id="cta" href="#scarica"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></svg><span id="cta-label"><span lang="it">Scarica MyNotes</span><span lang="en">Download MyNotes</span></span></a>
+        <a href="#scarica"><span lang="it">Mac, Windows e Linux</span><span lang="en">Mac, Windows and Linux</span></a>
+      </div>
+      <p class="note phone-only" lang="it"><strong>MyNotes si installa su un computer,</strong> non sul telefono: riapri questa pagina da lì.</p>
+      <p class="note phone-only" lang="en"><strong>MyNotes installs on a computer,</strong> not on a phone: open this page there.</p>
+      <p class="note" lang="it"><strong>È una versione di prova (0.5.3).</strong> Serve l'abbonamento a Codex, Antigravity o Claude Code. Gli appunti possono sbagliare: confrontali con le slide.</p>
+      <p class="note" lang="en"><strong>This is a trial version (0.5.3).</strong> You need a subscription to Codex, Antigravity or Claude Code. The notes can be wrong: check them against the slides.</p>
+    </div>
+
+    <figure class="word">
+      <div class="stack"><div class="sheet">
+        <svg class="ribbon" viewBox="0 0 34 74" aria-hidden="true"><path d="M0 0h34v74L17 61 0 74z"/></svg>
+        <p class="doc" lang="it">Appunti del corso</p><p class="doc" lang="en">Course notes</p>
+        <p class="meta" lang="it">Lezione 3 · dopo la 1 e la 2</p><p class="meta" lang="en">Lesson 3 · after 1 and 2</p>
+        <p class="topic write" lang="it">Il pendolo semplice</p><p class="topic write" lang="en">The simple pendulum</p>
+        <p class="write w2" lang="it">Per piccole oscillazioni, il periodo dipende dalla lunghezza del filo e dalla gravità, <mark>non dalla massa</mark>.</p>
+        <p class="write w2" lang="en">For small swings, the period depends on the length of the string and on gravity, <mark>not on the mass</mark>.</p>
+        <math class="write w3" display="block"><mi>T</mi><mo>=</mo><mn>2</mn><mi>π</mi><msqrt><mfrac><mi>l</mi><mi>g</mi></mfrac></msqrt></math>
+        <p class="mine" lang="it">L'evidenziazione l'hai aggiunta tu: MyNotes la conserva.</p>
+        <p class="mine" lang="en">You added the highlight: MyNotes keeps it.</p>
+      </div></div>
+      <figcaption><span lang="it">Esempio inventato e disegnato per questa pagina, non è una schermata.</span><span lang="en">A made-up example drawn for this page, not a screenshot.</span></figcaption>
+    </figure>
+  </div>
+</div>
+
+<main id="contenuto">
+  <section class="wrap" id="come-funziona">
+    <h2><span lang="it">Come funziona</span><span lang="en">How it works</span></h2>
+    <ol class="steps">
+      <li><h3><span lang="it">Aggiungi il corso</span><span lang="en">Add the course</span></h3>
+        <p lang="it">E, se ce l'hai, la cartella con le slide.</p><p lang="en">And, if you have one, the folder with its slides.</p></li>
+      <li><h3><span lang="it">Porta la lezione</span><span lang="en">Bring the lecture</span></h3>
+        <p lang="it">Registrala, oppure aggiungi un audio o una trascrizione (TXT, MD, DOCX, PDF, SRT, VTT). Puoi aggiungere anche gli appunti a mano.</p><p lang="en">Record it, or add an audio file or a transcript (TXT, MD, DOCX, PDF, SRT, VTT). You can add handwritten notes too.</p></li>
+      <li><h3><span lang="it">Crea gli appunti</span><span lang="en">Generate the notes</span></h3>
+        <p lang="it">Prima di partire vedi le fonti e quante richieste all'assistente userà.</p><p lang="en">Before it starts you see the sources and how many requests to the assistant it will use.</p></li>
+      <li><h3><span lang="it">Apri il Word</span><span lang="en">Open the Word</span></h3>
+        <p lang="it">Studia e modifica: le tue modifiche restano e ogni aggiornamento si può annullare.</p><p lang="en">Study and edit: your edits are kept and every update can be undone.</p></li>
+    </ol>
+  </section>
+
+  <section class="wrap split">
+    <div>
+      <h2><span lang="it">Un corso, un solo Word</span><span lang="en">One course, one Word</span></h2>
+      <p lang="it">Ogni lezione si aggiunge allo stesso documento, così a fine corso non devi rimettere insieme i pezzi.</p>
+      <p lang="en">Each lesson goes into the same document, so at the end of the course there are no pieces to put together.</p>
+    </div>
+    <ul class="facts">
+      <li><span lang="it">Le formule sono equazioni di Word, che puoi modificare.</span><span lang="en">Formulas are Word equations that you can edit.</span></li>
+      <li><span lang="it">Più lezioni chieste insieme sono scritte una alla volta, e ognuna conosce gli appunti di quelle prima.</span><span lang="en">Several lessons asked together are written one at a time, and each one knows the notes of those before it.</span></li>
+      <li><span lang="it">Se qualcosa si ferma a metà, ciò che è già pagato resta, e MyNotes dice quanto costa continuare.</span><span lang="en">If something stops halfway, what was paid for is kept, and MyNotes says what going on costs.</span></li>
+      <li><span lang="it">Scrivere una lezione dovrebbe richiedere circa dieci minuti e si ferma a venti. La trascrizione è a parte.</span><span lang="en">Writing a lesson is meant to take about ten minutes and stops at twenty. Transcription comes on top.</span></li>
+    </ul>
+  </section>
+
+  <section class="wrap" id="scarica">
+    <h2><span lang="it">Scarica la versione 0.5.3</span><span lang="en">Download version 0.5.3</span></h2>
+    <p lang="it">I file arrivano da GitHub. È una pre-release: <strong>Windows e Linux non sono ancora stati provati su PC veri.</strong></p>
+    <p lang="en">The files come from GitHub. It is a pre-release: <strong>Windows and Linux have not yet been tried on real PCs.</strong></p>
+    <ul class="os">
+      <li data-os="mac">
+        <div><p class="yours" lang="it">Per il computer che stai usando</p><p class="yours" lang="en">For the computer you are using</p>
+          <h3>Mac</h3>
+          <p lang="it">Apple Silicon (M1 o successivo), macOS 14 o successivo. Non funziona sui Mac Intel.</p><p lang="en">Apple Silicon (M1 or newer), macOS 14 or later. It does not run on Intel Macs.</p></div>
+        <div class="files"><div><a class="btn" data-main="mac" href="https://github.com/gabrizanni/mynotes/releases/download/v0.5.3/MyNotes-0.5.3-macOS-arm64.dmg"><span lang="it">Scarica il .dmg</span><span lang="en">Download the .dmg</span></a>
+          <small>37 MB · <a href="https://github.com/gabrizanni/mynotes/releases/download/v0.5.3/MyNotes-0.5.3-macOS-arm64.dmg.sha256">SHA-256</a></small></div></div>
+      </li>
+      <li data-os="win">
+        <div><p class="yours" lang="it">Per il computer che stai usando</p><p class="yours" lang="en">For the computer you are using</p>
+          <h3>Windows</h3>
+          <p lang="it">Windows 11 x64. Pacchetto di prova, installer non firmato.</p><p lang="en">Windows 11 x64. Trial package, unsigned installer.</p></div>
+        <div class="files"><div><a class="btn" data-main="win" href="https://github.com/gabrizanni/mynotes/releases/download/v0.5.3/MyNotes-0.5.3-Windows-x64-trial.exe"><span lang="it">Scarica l'installer .exe</span><span lang="en">Download the .exe installer</span></a>
+          <small>629 MB · <a href="https://github.com/gabrizanni/mynotes/releases/download/v0.5.3/MyNotes-0.5.3-Windows-x64-trial.exe.sha256">SHA-256</a></small></div></div>
+      </li>
+      <li data-os="linux">
+        <div><p class="yours" lang="it">Per il computer che stai usando</p><p class="yours" lang="en">For the computer you are using</p>
+          <h3>Linux</h3>
+          <p lang="it">x86-64, pacchetti di prova. Su Ubuntu e Debian usa il .deb (consigliato Ubuntu 24.04), altrove l'AppImage.</p><p lang="en">x86-64, trial packages. On Ubuntu and Debian use the .deb (Ubuntu 24.04 recommended), elsewhere the AppImage.</p></div>
+        <div class="files">
+          <div><a class="btn" data-main="linux" href="https://github.com/gabrizanni/mynotes/releases/download/v0.5.3/MyNotes-0.5.3-Linux-amd64-trial.deb"><span lang="it">Scarica il .deb</span><span lang="en">Download the .deb</span></a>
+            <small>34 MB · <a href="https://github.com/gabrizanni/mynotes/releases/download/v0.5.3/MyNotes-0.5.3-Linux-amd64-trial.deb.sha256">SHA-256</a></small></div>
+          <div><a class="btn" href="https://github.com/gabrizanni/mynotes/releases/download/v0.5.3/MyNotes-0.5.3-Linux-x86_64-trial.AppImage"><span lang="it">Scarica l'AppImage</span><span lang="en">Download the AppImage</span></a>
+            <small>120 MB · <a href="https://github.com/gabrizanni/mynotes/releases/download/v0.5.3/MyNotes-0.5.3-Linux-x86_64-trial.AppImage.sha256">SHA-256</a></small></div>
+        </div>
+      </li>
+    </ul>
+  </section>
+
+  <section class="wrap">
+    <h2><span lang="it">Prima di scaricare</span><span lang="en">Before you download</span></h2>
+    <div class="split">
+      <div>
+        <h3><span lang="it">Un assistente AI in abbonamento</span><span lang="en">An AI assistant with a subscription</span></h3>
+        <p lang="it">Uno tra <a href="https://developers.openai.com/codex/cli/">Codex</a>, <a href="https://antigravity.google/docs/cli/">Antigravity</a> e <a href="https://code.claude.com/docs/en/setup">Claude Code</a>, installato come programma da Terminale e collegato al tuo account: la sua app o il sito non bastano. L'account Claude gratuito non comprende Claude Code.</p>
+        <p lang="en">One of <a href="https://developers.openai.com/codex/cli/">Codex</a>, <a href="https://antigravity.google/docs/cli/">Antigravity</a> or <a href="https://code.claude.com/docs/en/setup">Claude Code</a>, installed as a command-line tool and signed in with your account: its desktop or web app is not enough. A free Claude account does not include Claude Code.</p>
+      </div>
+      <div>
+        <h3><span lang="it">Spazio e tempo</span><span lang="en">Space and time</span></h3>
+        <p lang="it">Al primo avvio MyNotes scarica il resto da solo. Su Mac servono circa 5 GB liberi e il primo download è di circa 1 GB. Su Windows e Linux, senza una scheda grafica adatta, trascrivere un'ora di lezione può richiedere quasi due ore.</p>
+        <p lang="en">At first launch MyNotes downloads the rest by itself. On a Mac you need about 5 GB free and the first download is about 1 GB. On Windows and Linux, without a suitable graphics card, transcribing one hour of lecture can take almost two hours.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="wrap" id="primo-avvio">
+    <h2><span lang="it">Il primo avvio</span><span lang="en">First launch</span></h2>
+    <div class="req">
+      <div>
+        <h3>Mac</h3>
+        <p lang="it">macOS blocca l'app la prima volta, perché non è notarizzata da Apple.</p><p lang="en">macOS blocks the app the first time, because it is not notarized by Apple.</p>
+        <ol lang="it"><li>Trascina MyNotes in <strong>Applicazioni</strong> e prova ad aprirla.</li><li>Vai in <strong>Impostazioni di Sistema → Privacy e sicurezza</strong>.</li><li>Trova l'avviso su MyNotes e scegli <strong>Apri comunque</strong>.</li></ol>
+        <ol lang="en"><li>Drag MyNotes into <strong>Applications</strong> and try to open it.</li><li>Go to <strong>System Settings → Privacy &amp; Security</strong>.</li><li>Find the message about MyNotes and choose <strong>Open Anyway</strong>.</li></ol>
+        <p lang="it">Vale solo per questa app: non spegnere le protezioni di macOS. Un Mac gestito da una scuola o da un'azienda può non permetterlo. <a href="https://support.apple.com/it-it/102445">Guida di Apple</a></p>
+        <p lang="en">It is an exception for this app only: keep the protections of macOS on. A Mac managed by a school or company may not allow it. <a href="https://support.apple.com/102445">Apple's guide</a></p>
+      </div>
+      <div>
+        <h3>Windows</h3>
+        <p lang="it">L'installer non è firmato. Se Windows lo blocca, premi <strong>Ulteriori informazioni → Esegui comunque</strong>.</p>
+        <p lang="en">The installer is not signed. If Windows blocks it, choose <strong>More info → Run anyway</strong>.</p>
+      </div>
+      <div>
+        <h3>Linux</h3>
+        <p lang="it">Il .deb, dalla cartella in cui l'hai scaricato:</p><p lang="en">The .deb, from the folder you downloaded it to:</p>
+        <code>sudo apt install ./MyNotes-0.5.3-Linux-amd64-trial.deb</code>
+        <p lang="it">L'AppImage va resa eseguibile:</p><p lang="en">Make the AppImage executable:</p>
+        <code>chmod +x MyNotes-0.5.3-Linux-x86_64-trial.AppImage</code>
+      </div>
+    </div>
+  </section>
+
+  <section class="privacy" id="privacy">
+    <div class="wrap">
+      <h2><span lang="it">Che cosa resta sul computer, e che cosa no</span><span lang="en">What stays on your computer, and what does not</span></h2>
+      <div class="split">
+        <div>
+          <h3><span lang="it">Resta da te</span><span lang="en">Stays with you</span></h3>
+          <p lang="it">L'audio non esce mai dal computer. Restano lì anche il tuo quaderno, i file Word, i corsi, i link dei calendari e le impostazioni. MyNotes non ha account, server o statistiche e non vede mai la tua password.</p>
+          <p lang="en">Audio never leaves your computer. Your notebook, Word files, courses, calendar links and settings stay there too. MyNotes has no account, server or statistics and never sees your password.</p>
+        </div>
+        <div>
+          <h3><span lang="it">Va all'assistente che scegli</span><span lang="en">Goes to the assistant you choose</span></h3>
+          <p lang="it">Quando chiedi gli appunti o scrivi nella chat: la trascrizione, le slide e le pagine del tuo quaderno scelte per quella lezione, le immagini pertinenti, gli appunti delle lezioni precedenti e ciò che hai detto a MyNotes su studi e preferenze. Valgono il tuo account, le sue condizioni, la sua conservazione dei dati e i suoi eventuali costi: <strong>MyNotes non è un'AI offline.</strong></p>
+          <p lang="en">When you ask for notes or write in the chat: the transcript, the slides and notebook pages selected for that lesson, the relevant images, the notes of earlier lessons and what you told MyNotes about your studies and preferences. Your account, its terms, its retention rules and its possible costs apply: <strong>MyNotes is not an offline AI.</strong></p>
+        </div>
+      </div>
+      <p lang="it">Nella chat, Codex e Antigravity possono anche eseguire comandi sul computer, e l'app ti avvisa. Claude Code può solo leggere file ed eseguire comandi di MyNotes. <a href="https://github.com/gabrizanni/mynotes/blob/v0.5.3/docs/PRIVACY.md">Informativa completa (in inglese)</a></p>
+      <p lang="en">In the chat, Codex and Antigravity can also run commands on your computer, and the app warns you. Claude Code can only read files and run MyNotes commands. <a href="https://github.com/gabrizanni/mynotes/blob/v0.5.3/docs/PRIVACY.md">Full privacy notes</a></p>
+    </div>
+  </section>
+
+  <section class="wrap">
+    <h2><span lang="it">Che cosa è stato provato</span><span lang="en">What has been tried</span></h2>
+    <table lang="it">
+      <thead><tr><th scope="col">Provato</th><th scope="col">Non ancora</th></tr></thead>
+      <tbody>
+        <tr><td>L'app installata su Windows e Ubuntu, su computer di GitHub, dal primo avvio al Word, con un finto assistente</td><td>Un PC vero con Windows 11 o Linux, con il suo microfono, in aula</td></tr>
+        <tr><td>I registratori con un microfono virtuale, chiusi di forza a metà lezione e con il computer occupato</td><td>Un microfono vero dopo le ultime modifiche al registratore</td></tr>
+        <tr><td>La preparazione su Ubuntu 22.04, Debian 12 e Fedora</td><td>La finestra e il registratore su quei tre sistemi</td></tr>
+        <tr><td>Appunti di lezioni vere confrontati con trascrizione e slide</td><td>Una lezione intera registrata in aula con questa versione</td></tr>
+      </tbody>
+    </table>
+    <table lang="en">
+      <thead><tr><th scope="col">Tried</th><th scope="col">Not yet</th></tr></thead>
+      <tbody>
+        <tr><td>The installed app on Windows and Ubuntu, on GitHub's computers, from first launch to the Word, with a stand-in assistant</td><td>A real PC with Windows 11 or Linux, with its own microphone, in a classroom</td></tr>
+        <tr><td>The recorders with a virtual microphone, force-closed mid-lesson and with the computer busy</td><td>A real microphone after the latest changes to the recorder</td></tr>
+        <tr><td>Setup on Ubuntu 22.04, Debian 12 and Fedora</td><td>The window and the recorder on those three</td></tr>
+        <tr><td>Notes of real lessons compared with transcript and slides</td><td>A whole lecture recorded in class with this version</td></tr>
+      </tbody>
+    </table>
+    <p style="margin-top:1.5rem" lang="it">L'hai provata? <a href="https://github.com/gabrizanni/mynotes/issues">Racconta com'è andata</a> (serve un account GitHub e ciò che scrivi è pubblico: niente nomi, registrazioni o materiali del corso).</p>
+    <p style="margin-top:1.5rem" lang="en">Did you try it? <a href="https://github.com/gabrizanni/mynotes/issues">Tell us how it went</a> (you need a GitHub account and what you write is public: no names, recordings or course material).</p>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <ul>
+      <li><a href="https://github.com/gabrizanni/mynotes"><span lang="it">Codice sorgente</span><span lang="en">Source code</span></a></li>
+      <li><a href="https://github.com/gabrizanni/mynotes/releases/tag/v0.5.3"><span lang="it">Note della 0.5.3</span><span lang="en">0.5.3 release notes</span></a></li>
+      <li lang="it"><a href="https://github.com/gabrizanni/mynotes/blob/v0.5.3/docs/INSTALL.it.md">Guida e problemi</a></li>
+      <li lang="en"><a href="https://github.com/gabrizanni/mynotes/blob/v0.5.3/docs/INSTALL.md">Install and repair</a></li>
+      <li><a href="https://github.com/gabrizanni/mynotes/blob/v0.5.3/LICENSE"><span lang="it">Licenza MIT</span><span lang="en">MIT license</span></a></li>
+      <li><a href="assets/fonts/OFL-EBGaramond.txt">EB Garamond (OFL)</a></li>
+      <li><a href="assets/fonts/OFL-Figtree.txt">Figtree (OFL)</a></li>
+    </ul>
+    <p lang="it">Questa pagina non usa cookie o tracciamenti e non carica nulla da altri siti. Ricorda nel tuo browser solo la lingua che scegli. Codex, Antigravity e Claude Code sono prodotti dei rispettivi proprietari.</p>
+    <p lang="en">This page uses no cookies or tracking and loads nothing from other sites. It only remembers in your browser the language you pick. Codex, Antigravity and Claude Code are products of their respective owners.</p>
+  </div>
+</footer>
+
+<script>
+(function(){
+  var root=document.documentElement;
+  root.classList.add('js');
+  var titles={it:'MyNotes · Dalla lezione al Word su cui studiare',en:'MyNotes · From the lecture to the Word you study from'};
+  function setLang(l){
+    root.lang=l;document.title=titles[l];
+    document.querySelectorAll('[data-set]').forEach(function(b){b.setAttribute('aria-pressed',b.dataset.set===l)});
+  }
+  var saved;
+  try{saved=localStorage.getItem('mynotes-lang')}catch(e){}
+  var asked=new URLSearchParams(location.search).get('lang');
+  var pick=titles.hasOwnProperty(asked)?asked:titles.hasOwnProperty(saved)?saved:/^it/i.test(navigator.language||'it')?'it':'en';
+  setLang(pick);
+  document.querySelectorAll('[data-set]').forEach(function(b){
+    b.addEventListener('click',function(){
+      setLang(b.dataset.set);
+      try{localStorage.setItem('mynotes-lang',b.dataset.set)}catch(e){}
+    });
+  });
+
+  /* Offer the right file on a desktop computer; phones and tablets keep the link to the list. */
+  var ua=navigator.userAgent;
+  if(/Android|iPhone|iPad|iPod|Mobile|CrOS/.test(ua)||(/Mac/.test(ua)&&navigator.maxTouchPoints>1))return;
+  var os=/Windows/.test(ua)?'win':/Macintosh/.test(ua)?'mac':/Linux/.test(ua)?'linux':null;
+  if(!os)return;
+  document.querySelector('[data-os="'+os+'"]').classList.add('here');
+  var name={mac:'Mac',win:'Windows',linux:'Linux'}[os];
+  document.getElementById('cta-label').innerHTML='<span lang="it">Scarica per '+name+'</span><span lang="en">Download for '+name+'</span>';
+  /* On Linux the choice between .deb and AppImage is the reader's: stay on the list. */
+  if(os==='linux')return;
+  document.getElementById('cta').href=document.querySelector('[data-main="'+os+'"]').href;
+})();
+</script>
+</body>
+</html>
