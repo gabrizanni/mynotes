@@ -366,8 +366,7 @@ footer>p{width:100%;color:var(--cover-soft);font-size:.9rem;border-top:1px solid
 /* ---------- the opening is composed once */
 @media (prefers-reduced-motion:no-preference){
   .play .talk li{animation:say .6s var(--ease) both}
-  .play .talk li:nth-child(1){animation-delay:.1s}.play .talk li:nth-child(2){animation-delay:.28s}.play .talk li:nth-child(3){animation-delay:.46s}
-  .play .talk li:nth-child(4){animation-delay:.64s}.play .talk li:nth-child(5){animation-delay:.82s}.play .talk li:nth-child(n+6){animation-delay:1s}
+  .play .talk li:nth-child(1){animation-delay:0.20s}.play .talk li:nth-child(2){animation-delay:0.65s}.play .talk li:nth-child(3){animation-delay:1.10s}.play .talk li:nth-child(4){animation-delay:1.55s}.play .talk li:nth-child(5){animation-delay:2.00s}.play .talk li:nth-child(6){animation-delay:2.45s}.play .talk li:nth-child(7){animation-delay:2.90s}.play .talk li:nth-child(8){animation-delay:3.35s}
   .play .text .w{animation:setin .9s var(--ease) both .2s}
   .play .text .hyp.w{animation-delay:.5s}.play .text .hyp~p.w{animation-delay:.75s}.play .text .eq.w{animation-delay:1.05s}
   .play .text .cm.w{animation-name:fade;animation-delay:1.35s}
@@ -393,6 +392,9 @@ footer>p{width:100%;color:var(--cover-soft);font-size:.9rem;border-top:1px solid
   .text .cm::before{width:1.4rem;top:.65em}
 }
 @media (min-width:62.01rem) and (max-width:72rem){.bar nav .code span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}
+
+/* where there is no room for the whole sample, its first lines are enough */
+@media (max-width:62rem),(max-height:40rem){.talk li:nth-child(n+5){display:none}}
 
 /* ---------- phone and tablet: the fold turns horizontal */
 @media (max-width:62rem){
