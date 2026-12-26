@@ -106,6 +106,11 @@ CODEX_LIMITS = ("-c", 'approval_policy="never"', "-c", "sandbox_workspace_write.
 # Antigravity cannot allow `mynotes` alone: a deny rule wins over every other, and its strict mode refused
 # `mynotes` too. With commands open a slide could have made it run anything, so here it only answers.
 AGY_DENIED = ("mcp", "command", "write_file", "read_url", "execute_url")
+# In its own folder, which stays open: the sign-ins of agy where there is no keyring, those of its MCP servers with their
+# keys, and those of Gemini CLI, which has the same folder.
+AGY_SIGN_INS = ("antigravity-cli/antigravity-oauth-token", "antigravity-cli/mcp_oauth_tokens.json", "config/mcp_config.json",
+                "oauth_creds.json", "gemini-credentials.json", "mcp-oauth-tokens.json", "mcp-oauth-tokens-v2.json", ".env")
+AGY_SIGN_IN = re.compile(r"oauth|credential|token|secret|mcp_config", re.I)  # Others of the same kind, and their copies.
 AGY_PANEL_AGENT = "mynotes-panel"
 # Agents whose CLI enforces "`mynotes` commands and reading files, nothing else".
 RESTRICTED_PROVIDERS = frozenset({"claude", "agy"})
@@ -313,12 +318,15 @@ def agy_limits(workspace_root: Path) -> list[str]:
     """`AGY_DENIED`, and no reading of calendar links, keys and sign-ins.
 
     Antigravity takes whole paths, not patterns, and a rule on a folder covers what is in it. Its own folder
-    stays open, as `~/.claude` does for Claude Code.
+    stays open, as `~/.claude` does for Claude Code, except the files with sign-ins and keys.
     """
     places = [workspace_root / place for place in CALENDAR_LINKS]
     places += sorted(workspace_root.glob("config/capture.json.*"))  # Copies set aside as damaged.
     places += [Path.home() / place[2:].removesuffix("/**") for place in SECRET_PLACES
                if place.startswith("~/") and place != "~/.gemini/**"]
+    own = Path.home() / ".gemini"
+    places += sorted({*(own / name for name in AGY_SIGN_INS),
+                      *(path for pattern in ("*", "*/*") for path in own.glob(pattern) if AGY_SIGN_IN.search(path.name))})
     flag, value = agy_denied(*AGY_DENIED)
     settings = json.loads(value)
     # Antigravity drops the drive letter of a Windows path before it compares.

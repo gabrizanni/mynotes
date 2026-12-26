@@ -146,7 +146,11 @@ def classify(title, source, courses, details):
     if said and (said["courseCode"] is None or said["courseCode"] in courses):
         return said["courseCode"], [said["courseCode"]] if said["courseCode"] else []
     rules = [(m["match"], m["courseCode"]) for m in source.get("mappings", []) if not m.get("exact") and m["courseCode"] in courses]
-    names = [(name, c["code"]) for c in (details or [{"code": c, "name": c} for c in courses]) for name in [c["code"], c["name"], *c.get("aliases", [])]]
+    known = details or [{"code": c, "name": c} for c in courses]
+    # The name of a course is only its own, also when it is still the code of one that had it before.
+    real = {title_key(c["name"]) for c in known}
+    names = [(c["name"], c["code"]) for c in known]
+    names += [(other, c["code"]) for c in known for other in [c["code"], *c.get("aliases", [])] if title_key(other) not in real]
     found = [phrase for phrase, _ in rules + names if contains(title, phrase)]
     # "Economia" says nothing of a title that has the whole "Economia aziendale".
     whole = {phrase for phrase in found if not any(contains(longer, phrase) and not contains(phrase, longer) for longer in found)}

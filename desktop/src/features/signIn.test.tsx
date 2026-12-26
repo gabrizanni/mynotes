@@ -1,5 +1,5 @@
 /** Signing in: each assistant's own way, and no waiting for a sign-in that ended. */
-import { render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -101,6 +101,23 @@ describe("an assistant that is not installed", () => {
     expect(logins()).toEqual([]);
   });
 
+  it("does not send every Linux to apt for curl", async () => {
+    vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
+    await open("codex", () => ({ status: "missing", ...INSTALL }));
+    expect(await screen.findByText(/on Ubuntu or Debian first type sudo apt install curl; elsewhere install curl with the package manager/)).toBeTruthy();
+  });
+
+  it("brings back to MyNotes to sign in to Claude: its installer may leave a new terminal without the command", async () => {
+    let status = "missing";
+    const { user, logins } = await open("claude", () => ({ status, ...INSTALL }));
+    expect(await screen.findByText(/^Come back to MyNotes: .*Sign in/)).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/type claude/);
+    status = "login_required";
+    window.dispatchEvent(new Event("focus"));
+    await user.click(await screen.findByRole("button", { name: "Sign in" }));
+    expect(logins()).toHaveLength(1);
+  });
+
   it("is looked for again by itself, also on the return to the window, until it is there", async () => {
     let status = "missing";
     const { checks } = await open("claude", () => ({ status, ...INSTALL }));
@@ -121,7 +138,17 @@ describe("an assistant that is not installed", () => {
     expect(checks()).toBe(found);
   });
 
-  it("is looked for every few seconds, and an old one only has to be installed again", async () => {
+  it("gives an old one its own line, never the one that installs, or only the official page", async () => {
+    await open("agy", () => ({ status: "incompatible", ...INSTALL, update_command: "agy update" }));
+    expect(await screen.findByText("agy update")).toBeTruthy();
+    expect(screen.queryByText(INSTALL.install_command)).toBeNull();
+    cleanup();
+    await open("agy", () => ({ status: "incompatible", ...INSTALL }));
+    expect(await screen.findByRole("button", { name: "Not working? Open the official page" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Copy" })).toBeNull();
+  });
+
+  it("is looked for every few seconds, and an old one needs no new sign-in", async () => {
     vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
     const { checks } = await open("codex", () => ({ status: "incompatible", ...INSTALL }));
     expect(await screen.findByRole("heading", { name: "Update Codex" })).toBeTruthy();

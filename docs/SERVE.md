@@ -105,8 +105,10 @@ another course.
 It merges: top-level fields of `course` replace the saved ones,
 objects such as `style` and `folders` are merged key by key, and new
 `persistent_instructions` are added to the saved ones. A new `name` also adds the
-old one to `aliases` (unless a course has it as code or alias already), so that
-the events of the calendar, which keep the old title, stay of the course. A client
+old one to `aliases` (unless a course has it as name, code or alias already), so that
+the events of the calendar, which keep the old title, stay of the course. A name is
+only of the course that has it: at every read and save it leaves the `aliases` of the
+others, and in the title of an event it wins over the code of another. A client
 that sends back the whole record it read therefore also writes every field it did
 not change: without `expectedRevision` it silently undoes a change made since.
 Send `expectedRevision`, or only the changed fields. A course revision covers that
@@ -1092,6 +1094,8 @@ can say when it last worked instead of only "not verified".
 The same three carry `install_url` and `install_command`: the official page of the
 agent's command-line program and the line that installs it on this system (PowerShell
 on Windows, a terminal elsewhere), from the one table `providers.PROVIDER_INSTALL`.
+When the program is there, `update_command` is the line that updates it, which is not
+always the one that installs it; without it, show the page.
 The app shows the line to copy and never runs it; while `status` is `missing` or
 `incompatible` it asks again every few seconds. The check costs nothing. On Windows
 each check reads the user's and the computer's `PATH` from the registry again, so a
@@ -1170,7 +1174,7 @@ files without asking. `answersOnly` is `true` when the agent cannot run even
 | --- | --- | --- | --- |
 | Claude Code | `true` | Only `Bash(mynotes:*)`, `Read`, `Glob` and `Grep`; anything that would ask is denied (`dontAsk`), and so are `grep`, `rg` and reading calendar links, keys and sign-ins (below). The user's own Claude Code settings (allowed commands, hooks, plugins, MCP servers) are not loaded: `--setting-sources=`, `--strict-mcp-config` | Harmless read-only shell commands, and rules an organization manages on this computer. `Read` can open any other file the user can read |
 | Codex | `false` | The operating system's sandbox: writes only in the workspace and the temporary folder, no network. No escalation, whatever the user's `config.toml` says | Any command inside the workspace, `rm` included, and reading any file the user can read, calendar links included. The user's own MCP servers and settings are never loaded; web search and the apps connected to ChatGPT are off |
-| Antigravity | `true`, with `answersOnly: true` | It reads files and answers. For this session the CLI denies every command, file edits, web pages, MCP servers and reading calendar links, keys and sign-ins (`--settings`, a deny rule wins over every other rule), and the panel's own agent (`mynotes-panel`) has no web search | It can read any other file the CLI lets it read; its own `~/.gemini` stays open to it. The CLI cannot allow `mynotes` alone (its strict mode refused it too), and with commands open it ran `rm` and `cp` in real use, so it runs none: it tells the student where to act in MyNotes |
+| Antigravity | `true`, with `answersOnly: true` | It reads files and answers. For this session the CLI denies every command, file edits, web pages, MCP servers and reading calendar links, keys and sign-ins (`--settings`, a deny rule wins over every other rule), and the panel's own agent (`mynotes-panel`) has no web search | It can read any other file the CLI lets it read; its own `~/.gemini` stays open to it, except the files with sign-ins and keys (`AGY_SIGN_INS`). The CLI cannot allow `mynotes` alone (its strict mode refused it too), and with commands open it ran `rm` and `cp` in real use, so it runs none: it tells the student where to act in MyNotes |
 
 - **Calendar links.** The private link of a calendar reads all of it. In a
   workspace it is in `config/capture.json`, in its copies (`state/last-good`,
@@ -1228,14 +1232,15 @@ just pressed a button, and none needs a workspace.
 - `feedback.technical {app, language, screen, errors?}` collects the technical data: versions, system,
   state and code of the checks, assistant and models, recorder, codes of what failed in the last 14 days,
   and the errors that the window already cleaned. An error row with anything else is left out. It answers
-  `{status: "READY", technical}`, or `REFUSED` with `technical: null` when the home folder, a user name, a
-  personal path or a course is in them. It sends nothing.
+  `{status: "READY", technical}`, or `REFUSED` with `technical: null` when the home folder or a personal path is
+  in them, or a user name or a course in the message of an error, their only free text. It sends nothing.
 - `feedback.send {report}` checks the text again, keeps it, sends it and deletes the copy: `{status: "SENT",
   id}`. When it cannot leave: `{status: "SAVED", id, reason}`, with `reason` `OFFLINE` or `SERVICE` (something
   answered, but not the service). Redirects are not followed.
 - `feedback.pending` lists what waits, in `MYNOTES_HOME/feedback`: `{items: [{id, createdAt, kind, text,
-  report}]}`. `feedback.retry` sends it, the oldest first, and stops at the first that cannot leave: `{status:
-  "SENT" | "SAVED", sent: [id], reason?}`. `feedback.discard {id}` deletes one: `{status: "DISCARDED"}`.
+  report}]}`. `feedback.retry` sends it, the oldest first: `{status: "SENT" | "SAVED", sent: [id], reason?}`. It
+  stops when nothing can leave (no connection, HTTP 429 or 5xx); a report that is refused stays, and the ones after
+  it leave. `feedback.discard {id}` deletes one: `{status: "DISCARDED"}`.
 
 The address of the service is `ENDPOINT` in `src/mynotes/feedback.py` and nowhere else.
 `MYNOTES_FEEDBACK_URL` replaces it in the tests: https, or http on this computer.

@@ -130,17 +130,17 @@ def _texts(value: Any, key: str = "") -> Iterator[tuple[str, str]]:
 
 
 def personal(technical: dict, workspace: str) -> bool:
-    """Whether the technical data name the student, a folder of theirs or a course."""
+    """Whether the technical data name the student, a folder of theirs or a course.
+
+    A folder is looked for everywhere, a name only in the messages, the one free text: the other fields are codes,
+    versions and models of ours, and an account can be called "it", "max" or "Windows" as they are."""
     homes, people = _people()
-    courses = _courses(workspace)
-    ours = {_system(), platform.machine(), __version__}  # Many an account is called "Windows".
+    names = people | _courses(workspace)
     for key, text in _texts(technical):
-        if text in ours:
-            continue
         text = _plain(text)
         if PLACE.search(text) or any(home in text or home.replace("\\", "/") in text for home in homes):
             return True
-        if _says(text, people) or key == "message" and _says(text, courses):
+        if key == "message" and _says(text, names):
             return True
     return False
 
@@ -154,7 +154,9 @@ def _system() -> str:
         return f"Windows {platform.version()}"
     try:
         release = platform.freedesktop_os_release()
-        return f"Linux {release.get('NAME', '')} {release.get('VERSION_ID', '')}".strip()
+        name = f"Linux {release.get('NAME', '')} {release.get('VERSION_ID', '')}".replace("/", " ")
+        # "Debian GNU/Linux", "Pop!_OS": only the characters that the schema has, or the whole name would be left out.
+        return " ".join(re.sub(r"[^0-9A-Za-z ._()-]", "", name).split())[:TECHNICAL["system"]["maxLength"]]
     except OSError:
         return "Linux"
 
@@ -318,8 +320,9 @@ class _Stay(urllib.request.HTTPRedirectHandler):
         return None  # A hotel's sign-in page is not the service, and must not get the report.
 
 
-def _post(text: str, identifier: str) -> str | None:
-    """None when the service has it, otherwise why not: OFFLINE, or SERVICE when something answered, but not as it should."""
+def _post(text: str, identifier: str) -> tuple[str, bool] | None:
+    """None when the service has it. Otherwise why not, OFFLINE, or SERVICE when something answered, but not as it should;
+    and whether every other report would now meet the same: not when it is this one that was refused."""
     request = urllib.request.Request(endpoint(), data=text.encode("utf-8"), method="POST",
                                      headers={"Content-Type": "application/json", "User-Agent": "MyNotes-Feedback/1"})
     try:
@@ -328,13 +331,13 @@ def _post(text: str, identifier: str) -> str | None:
     except urllib.error.HTTPError as error:
         error.close()
         print(f"feedback: HTTP {error.code}", file=sys.stderr)
-        return "SERVICE"
+        return "SERVICE", error.code >= 500 or error.code == 429
     except (OSError, http.client.HTTPException) as error:
         print(f"feedback: {type(error).__name__}", file=sys.stderr)
-        return "OFFLINE"
+        return "OFFLINE", True
     except (ValueError, RecursionError):
-        return "SERVICE"
-    return None if isinstance(answer, dict) and answer.get("ok") is True and answer.get("id") == identifier else "SERVICE"
+        return "SERVICE", False
+    return None if isinstance(answer, dict) and answer.get("ok") is True and answer.get("id") == identifier else ("SERVICE", False)
 
 
 def _drop(path: Path) -> None:
@@ -358,10 +361,10 @@ def send(workspace: str, params: dict) -> dict:
         atomic_write(path, text.encode("utf-8"))
     except OSError as error:
         unsaved = error  # It may leave all the same.
-    if why := _post(text, report["id"]):
+    if fault := _post(text, report["id"]):
         if unsaved:
             raise unsaved
-        return {"status": "SAVED", "id": report["id"], "reason": why}
+        return {"status": "SAVED", "id": report["id"], "reason": fault[0]}
     _drop(path)
     return {"status": "SENT", "id": report["id"]}
 
@@ -371,14 +374,17 @@ def pending(_workspace: str, _params: dict) -> dict:
 
 
 def retry(_workspace: str, _params: dict) -> dict:
-    """The student asks again: all of them, until one cannot leave."""
-    sent = []
+    """The student asks again: all of them, until nothing can leave. One that is refused stays, and does not hold the others."""
+    sent, why = [], None
     for path, text, report in _saved():
-        if why := _post(text, report["id"]):
-            return {"status": "SAVED", "reason": why, "sent": sent}
+        if fault := _post(text, report["id"]):
+            why, everyone = fault
+            if everyone:
+                break
+            continue
         _drop(path)
         sent.append(report["id"])
-    return {"status": "SENT", "sent": sent}
+    return {"status": "SAVED", "reason": why, "sent": sent} if why else {"status": "SENT", "sent": sent}
 
 
 def discard(_workspace: str, params: dict) -> dict:

@@ -15,7 +15,7 @@ export const install = {
   paste: {
     mac: "Paste it in that window with ⌘V and press Return. Wait until it has finished.",
     windows: "Paste it in that window with Ctrl+V and press Enter. Wait until it has finished.",
-    linux: "Paste it in that window with Ctrl+Shift+V and press Enter. Wait until it has finished. If it says that “curl” is not found, first type sudo apt install curl.",
+    linux: "Paste it in that window with Ctrl+Shift+V and press Enter. Wait until it has finished. If it says that “curl” is not found, on Ubuntu or Debian first type sudo apt install curl; elsewhere install curl with the package manager of your system.",
   },
   newWindow: {
     mac: (command: string) => `Close that window, open a new one the same way, type ${command} and press Return.`,
@@ -30,7 +30,7 @@ export const install = {
   choose: {
     agy: "Choose to sign in with Google, then finish in your browser.",
     codex: "Choose “Sign in with ChatGPT”, then finish in your browser.",
-    claude: "Choose to sign in with your Claude subscription, then finish in your browser.",
+    claude: "Come back to MyNotes: when it finds Claude Code, a “Sign in” button appears. Press it, then finish in your browser.",
   },
   inBrowser: {
     agy: "In the browser, sign in with your Google account.",

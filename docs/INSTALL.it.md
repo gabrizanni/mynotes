@@ -19,13 +19,18 @@ MyNotes mostra questi passaggi, con il pulsante **Copia**, quando non trova il p
    Terminale, premi Invio. Windows: premi il tasto Start, scrivi PowerShell, premi Invio. Linux:
    premi Ctrl+Alt+T.
 2. Incolla la riga del tuo assistente, premi Invio e aspetta che abbia finito.
-3. Chiudi quella finestra, aprine una nuova, scrivi la parola di **Accesso** e premi Invio.
+3. Codex e Antigravity: chiudi quella finestra, aprine una nuova, scrivi la parola di **Accesso** e
+   premi Invio. Claude Code: torna in MyNotes, che lo trova da solo, e premi **Accedi**. Nel Terminale la
+   parola `claude` può non funzionare, perché il suo installer non cambia le impostazioni del Terminale.
 
 | Assistente | Mac e Linux | Windows (PowerShell) | Accesso |
 | --- | --- | --- | --- |
 | [Codex](https://learn.chatgpt.com/docs/codex/cli) | `curl -fsSL https://chatgpt.com/codex/install.sh \| sh` | `powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 \| iex"` | `codex`, poi Sign in with ChatGPT |
 | [Antigravity](https://antigravity.google/docs/cli/) | `curl -fsSL https://antigravity.google/cli/install.sh \| bash` | `irm https://antigravity.google/cli/install.ps1 \| iex` | `agy`, poi Google nel browser |
-| [Claude Code](https://code.claude.com/docs/en/setup) | `curl -fsSL https://claude.ai/install.sh \| bash` | `irm https://claude.ai/install.ps1 \| iex` | `claude`, poi il tuo account nel browser |
+| [Claude Code](https://code.claude.com/docs/en/setup) | `curl -fsSL https://claude.ai/install.sh \| bash` | `irm https://claude.ai/install.ps1 \| iex` | **Accedi** in MyNotes, poi il tuo account nel browser |
+
+Se MyNotes ti chiede di **aggiornare** l'assistente, ti dà un'altra riga da incollare: quella qui sopra
+aggiorna Codex, ma non Antigravity.
 
 MyNotes ricontrolla da solo. Se ancora non trova il programma, chiudi del tutto MyNotes (su
 Windows: clic destro sulla sua icona vicino all'orologio, poi **Esci da MyNotes**) e riaprilo.

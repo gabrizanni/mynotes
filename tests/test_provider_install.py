@@ -37,6 +37,32 @@ def test_a_missing_program_says_how_to_install_it(monkeypatch, provider):
     assert check["install_url"] in message and check["install_command"] in message and "non l’app o il sito" in message
 
 
+@pytest.mark.parametrize(("name", "provider", "folder", "line"), [
+    # The page of Codex gives the line that installs it for this too; the installer of agy stops when agy is there.
+    ("posix", "codex", ".local/bin", "curl -fsSL https://chatgpt.com/codex/install.sh | sh"),
+    ("nt", "codex", "Programs", 'powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex"'),
+    ("posix", "agy", "elsewhere", "agy update"),
+    ("nt", "agy", "agy/bin", "agy update"),
+    ("posix", "claude", "homebrew", "claude update"),
+    # The installer of Claude Code leaves the PATH as it is: a new terminal may not find it by its name alone.
+    ("posix", "claude", ".local/bin", "~/.local/bin/claude update"),
+    ("nt", "claude", ".local/bin", '& "$HOME\\.local\\bin\\claude.exe" update'),
+])
+def test_an_old_program_gets_a_line_that_updates_it(tmp_path, monkeypatch, name, provider, folder, line):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(providers, "os", SimpleNamespace(name=name))
+    assert providers.provider_update(provider, str(tmp_path / folder / provider)) == {"update_command": line}
+
+
+def test_the_check_of_an_old_program_carries_that_line(monkeypatch):
+    monkeypatch.setattr(providers, "provider_executable", lambda _: "/opt/bin/agy")
+    monkeypatch.setattr(onboarding, "_provider_probe", lambda *_, **__: SimpleNamespace(returncode=0, stdout="0.1", stderr=""))
+    check = onboarding.provider_check("agy")
+    assert (check["status"], check["update_command"]) == ("incompatible", "agy update")
+    monkeypatch.setattr(providers, "provider_executable", lambda _: None)
+    assert "update_command" not in onboarding.provider_check("agy")
+
+
 def test_the_app_opens_every_install_page_of_the_engine():
     rust = (ROOT / "desktop/src-tauri/src/external.rs").read_text(encoding="utf-8")
     allowed = re.findall(r'"([^"]+)"', re.search(r"ALLOWED_HOSTS: &\[&str\] =\s*&\[(.*?)\];", rust, re.S)[1])

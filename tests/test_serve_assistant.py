@@ -494,6 +494,24 @@ def test_antigravity_cannot_read_the_same_keys(tmp_path):
     assert f"read_file({home}/.gemini)" not in denied and "~/.gemini/**" in SECRET_PLACES, "its own folder stays open to it"
 
 
+def test_antigravity_cannot_read_a_sign_in_of_any_assistant_and_still_reads_its_own_work(tmp_path, monkeypatch):
+    """A computer without a keyring has them in files, and those of agy are in the folder that stays open to it."""
+    home = tmp_path / "home"
+    monkeypatch.setattr(Path, "home", lambda: home)
+    known = [".codex/auth.json", ".claude/.credentials.json", ".claude.json", ".gemini/antigravity-cli/antigravity-oauth-token",
+             ".gemini/antigravity-cli/mcp_oauth_tokens.json", ".gemini/oauth_creds.json", ".gemini/gemini-credentials.json",
+             ".gemini/config/mcp_config.json", ".gemini/.env"]
+    assert [name for name in known if not covered_for_agy(home / name, tmp_path)] == [], "also before they are there"
+    there = [".gemini/antigravity-cli/antigravity-oauth-token-2", ".gemini/config/mcp_config.json.bak", ".gemini/config/secret_MCP.json"]
+    own = [".gemini/config/AGENTS.md", ".gemini/config/skills/mynotes/SKILL.md", ".gemini/config/plugins/mynotes/skills/x/SKILL.md",
+           ".gemini/antigravity-cli/settings.json", ".gemini/antigravity-cli/brain/one/output.txt", ".gemini/antigravity-cli/conversations/one.db"]
+    for name in (*there, *own):
+        (home / name).parent.mkdir(parents=True, exist_ok=True)
+        (home / name).write_text("{}", encoding="utf-8")
+    assert [name for name in there if not covered_for_agy(home / name, tmp_path)] == []
+    assert [name for name in own if covered_for_agy(home / name, tmp_path)] == []
+
+
 def covered_for_claude(path: Path) -> bool:
     """The two shapes of rule that close the workspace's files: a folder, or a name that begins like this."""
     for rule in CLAUDE_DENIED.split(","):

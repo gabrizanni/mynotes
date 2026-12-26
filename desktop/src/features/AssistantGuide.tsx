@@ -53,7 +53,7 @@ export interface AssistantGuideProps {
   name: string;
   /** The program is not there, is too old, or is there and is signed in to by hand. */
   task: "install" | "update" | "signIn";
-  /** `install_url` and `install_command` of `provider.status`, for this system. */
+  /** `install_url` and, for the task, `install_command` or `update_command` of `provider.status`. Without a line, the page. */
   url?: string | null | undefined;
   command?: string | null | undefined;
 }
@@ -80,7 +80,8 @@ export function AssistantGuide({ provider, name, task, url, command }: Assistant
           )}
           {task !== "update" && (
             <>
-              <li>{getting ? i.newWindow[os](provider) : i.write[os](provider)}</li>
+              {/* A new terminal may not find `claude` (its installer leaves the PATH as it is); MyNotes does, and signs in by itself. */}
+              {provider !== "claude" && <li>{getting ? i.newWindow[os](provider) : i.write[os](provider)}</li>}
               <li>{i.choose[provider]}</li>
             </>
           )}

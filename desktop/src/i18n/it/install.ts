@@ -14,7 +14,7 @@ export const install = {
   paste: {
     mac: "Incollala in quella finestra con ⌘V e premi Invio. Aspetta che abbia finito.",
     windows: "Incollala in quella finestra con Ctrl+V e premi Invio. Aspetta che abbia finito.",
-    linux: "Incollala in quella finestra con Ctrl+Maiusc+V e premi Invio. Aspetta che abbia finito. Se risponde che «curl» non esiste, scrivi prima sudo apt install curl.",
+    linux: "Incollala in quella finestra con Ctrl+Maiusc+V e premi Invio. Aspetta che abbia finito. Se risponde che «curl» non esiste, su Ubuntu o Debian scrivi prima sudo apt install curl; altrove installa curl con il gestore del tuo sistema.",
   },
   newWindow: {
     mac: (command: string) => `Chiudi quella finestra, aprine una nuova allo stesso modo, scrivi ${command} e premi Invio.`,
@@ -29,7 +29,7 @@ export const install = {
   choose: {
     agy: "Scegli di accedere con Google, poi completa nel browser.",
     codex: "Scegli «Sign in with ChatGPT», poi completa nel browser.",
-    claude: "Scegli di accedere con il tuo abbonamento Claude, poi completa nel browser.",
+    claude: "Torna in MyNotes: quando trova Claude Code compare il pulsante «Accedi». Premilo e completa nel browser.",
   },
   inBrowser: {
     agy: "Nel browser entra con il tuo account Google.",
