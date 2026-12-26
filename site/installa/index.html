@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#163B66" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#141311" media="(prefers-color-scheme: dark)">
+<title>Installa MyNotes · MyNotes</title>
+<meta name="description" content="Tre passi per Mac, Windows e Linux: l’assistente, l’app, il primo avvio.">
+<link rel="canonical" href="https://mynotes-student.vercel.app/installa/">
+<link rel="alternate" hreflang="it" href="https://mynotes-student.vercel.app/installa/">
+<link rel="alternate" hreflang="en" href="https://mynotes-student.vercel.app/en/install/">
+<link rel="alternate" hreflang="x-default" href="https://mynotes-student.vercel.app/installa/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="MyNotes">
+<meta property="og:title" content="Dalla lezione al Word su cui studiare">
+<meta property="og:description" content="Tre passi per Mac, Windows e Linux: l’assistente, l’app, il primo avvio.">
+<meta property="og:url" content="https://mynotes-student.vercel.app/installa/">
+<meta property="og:locale" content="it_IT">
+<meta property="og:locale:alternate" content="en_GB">
+<meta property="og:image" content="https://mynotes-student.vercel.app/assets/og-it.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Un libro aperto: a sinistra «Dalla lezione», a destra «al Word su cui studiare».">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" type="image/png" href="/assets/icon-192.png" sizes="192x192">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="preload" href="/assets/fonts/EBGaramond-Medium.1.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/fonts/Figtree-Variable.1.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/site.css">
+<script src="/assets/head.js"></script>
+<script src="/assets/site.js" defer></script>
+</head>
+<body class="inner">
+<a class="skip" href="#contenuto">Vai al contenuto</a>
+<header class="top">
+  <div class="bar">
+    <a class="brand" href="/"><img src="/assets/logo-96.webp" alt="" width="38" height="38">MyNotes</a>
+    <nav aria-label="Principale">
+      <a href="/#scarica">Scarica</a>
+      <a href="/installa/">Installa</a>
+      <a href="/privacy/">Privacy</a>
+      <a class="lang" href="/en/install/" hreflang="en" lang="en"><span>English</span></a>
+    </nav>
+  </div>
+</header>
+
+<main class="sheet-page guide" id="contenuto">
+  <h1>Installa MyNotes</h1>
+  <p class="intro">Tre passi. Prima scegli il tuo computer.</p>
+  <fieldset class="seg">
+        <legend>Il tuo computer</legend>
+        <input type="radio" name="os" id="os-mac" checked><label for="os-mac">Mac</label>
+        <input type="radio" name="os" id="os-windows"><label for="os-windows">Windows</label>
+        <input type="radio" name="os" id="os-linux"><label for="os-linux">Linux</label>
+      </fieldset>
+
+  <ol class="how">
+    <li>
+      <h2>L’assistente</h2>
+      <p>Ne basta uno, quello che usi già. Se è già nel Terminale, passa oltre.</p>
+      <fieldset class="seg">
+        <legend>Il tuo assistente</legend>
+        <input type="radio" name="bot" id="bot-codex" checked><label for="bot-codex">Codex</label>
+        <input type="radio" name="bot" id="bot-agy"><label for="bot-agy">Antigravity</label>
+        <input type="radio" name="bot" id="bot-claude"><label for="bot-claude">Claude Code</label>
+      </fieldset>
+      <div class="do">
+        <p class="only-mac">Apri il Terminale (⌘ + Spazio, scrivi «Terminale»), incolla e premi Invio.</p>
+        <p class="only-windows">Apri PowerShell dal menu Start, incolla e premi Invio.</p>
+        <p class="only-linux">Apri il Terminale (Ctrl + Alt + T), incolla e premi Invio.</p>
+        <div class="only-codex">
+          <div class="line only-unix"><code>curl -fsSL https://chatgpt.com/codex/install.sh | sh</code><button class="copy" type="button" data-copy="Copiato" aria-live="polite" hidden>Copia</button></div>
+          <div class="line only-win"><code>powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex"</code><button class="copy" type="button" data-copy="Copiato" aria-live="polite" hidden>Copia</button></div>
+          <p>Poi apri una nuova finestra, scrivi <kbd>codex</kbd> e accedi con ChatGPT. <a href="https://learn.chatgpt.com/docs/codex/cli">Guida ufficiale</a></p>
+        </div>
+        <div class="only-agy">
+          <div class="line only-unix"><code>curl -fsSL https://antigravity.google/cli/install.sh | bash</code><button class="copy" type="button" data-copy="Copiato" aria-live="polite" hidden>Copia</button></div>
+          <div class="line only-win"><code>irm https://antigravity.google/cli/install.ps1 | iex</code><button class="copy" type="button" data-copy="Copiato" aria-live="polite" hidden>Copia</button></div>
+          <p>Poi apri una nuova finestra, scrivi <kbd>agy</kbd> e accedi con Google. Non è l’app Antigravity. <a href="https://antigravity.google/docs/cli/">Guida ufficiale</a></p>
+        </div>
+        <div class="only-claude">
+          <div class="line only-unix"><code>curl -fsSL https://claude.ai/install.sh | bash</code><button class="copy" type="button" data-copy="Copiato" aria-live="polite" hidden>Copia</button></div>
+          <div class="line only-win"><code>irm https://claude.ai/install.ps1 | iex</code><button class="copy" type="button" data-copy="Copiato" aria-live="polite" hidden>Copia</button></div>
+          <p>Poi apri una nuova finestra, scrivi <kbd>claude</kbd> e accedi. Serve un piano Claude a pagamento. <a href="https://code.claude.com/docs/en/setup">Guida ufficiale</a></p>
+        </div>
+      </div>
+    </li>
+    <li>
+      <h2>MyNotes</h2>
+      <div class="do">
+        <p class="only-mac"><a class="btn" href="/download/mac/"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5"/><path d="M5 20h14"/></svg>Scarica per Mac</a></p>
+        <p class="only-windows"><a class="btn" href="/download/windows/"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5"/><path d="M5 20h14"/></svg>Scarica per Windows</a></p>
+        <p class="only-linux"><a class="btn" href="/download/deb/"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5"/><path d="M5 20h14"/></svg>Scarica il .deb</a> <a class="alt" href="/download/appimage/">Oppure l’AppImage</a></p>
+      </div>
+    </li>
+    <li>
+      <h2>Primo avvio</h2>
+      <div class="do">
+        <ul class="only-mac"><li>Apri il .dmg e trascina MyNotes in Applicazioni.</li><li>La prima volta macOS la blocca: Impostazioni di Sistema → Privacy e sicurezza → <strong>Apri comunque</strong>.</li></ul>
+        <ul class="only-windows"><li>Apri l’installer scaricato.</li><li>Se Windows lo blocca: Ulteriori informazioni → <strong>Esegui comunque</strong>.</li></ul>
+        <ul class="only-linux"><li>Nella cartella del file: <kbd>sudo apt install ./MyNotes-*.deb</kbd></li><li>Con l’AppImage: rendila eseguibile e aprila.</li></ul>
+        <p>Poi scegli lingua e assistente: il resto lo scarica MyNotes (1–2 GB).</p>
+      </div>
+    </li>
+  </ol>
+  <p class="after">Per aggiornare installa la versione nuova sopra la vecchia: i tuoi file restano.</p>
+</main>
+
+<footer>
+  <a class="brand" href="/"><img src="/assets/logo-96.webp" alt="" width="38" height="38">MyNotes</a>
+  <ul>
+    <li><a href="/installa/">Installa</a></li>
+    <li><a href="/privacy/">Privacy</a></li>
+    <li><a href="https://github.com/gabrizanni/mynotes">GitHub</a></li>
+    <li><a href="https://github.com/gabrizanni/mynotes/issues">Segnala un problema</a></li>
+    <li><a href="https://github.com/gabrizanni/mynotes/blob/main/LICENSE">Licenza MIT</a></li>
+    <li><a href="/en/install/" hreflang="en" lang="en">English</a></li>
+  </ul>
+  <p>Questo sito non ha tracciamenti.</p>
+</footer>
+</body>
+</html>

@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-import importlib.util
 import json
 import re
 import shutil
+import subprocess
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -13,32 +13,20 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 SITE = ROOT / "site"
-PAGES = ("index.html", "en/index.html")
+ADDRESS = "https://mynotes-student.vercel.app"
+RELEASES = "https://github.com/gabrizanni/mynotes/releases"
+# Each Italian page and its English twin.
+TWINS = {
+    "index.html": "en/index.html",
+    "installa/index.html": "en/install/index.html",
+    "privacy/index.html": "en/privacy/index.html",
+}
+PAGES = (*TWINS, *TWINS.values())
+SYSTEMS = {"mac", "windows", "deb", "appimage"}
+ENDINGS = ("macOS-arm64.dmg", "Windows-x64-trial.exe", "Linux-amd64-trial.deb", "Linux-x86_64-trial.AppImage")
 
 # The release ZIP carries the tests and not the site.
 pytestmark = pytest.mark.skipif(not SITE.is_dir(), reason="needs the site")
-
-
-def _script():
-    spec = importlib.util.spec_from_file_location("site_release", ROOT / "scripts" / "site_release.py")
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-def _release(tag: str = "v9.8.7") -> dict:
-    version = tag[1:]
-    names = (
-        f"MyNotes-{version}-macOS-arm64.dmg",
-        f"MyNotes-{version}-Windows-x64-trial.exe",
-        f"MyNotes-{version}-Linux-amd64-trial.deb",
-        f"MyNotes-{version}-Linux-x86_64-trial.AppImage",
-    )
-    assets = [{"name": name, "size": (number + 1) * 11_400_000, "digest": f"sha256:{str(number) * 64}"}
-              for number, name in enumerate(names)]
-    checksums = [{"name": f"{name}.sha256", "size": 100, "digest": f"sha256:{'f' * 64}"} for name in names]
-    return {"tagName": tag, "isPrerelease": True, "assets": [*checksums, *assets]}
 
 
 class _Page(HTMLParser):
@@ -46,7 +34,6 @@ class _Page(HTMLParser):
         super().__init__()
         self.elements: list[tuple[str, dict[str, str | None]]] = []
         self.inline: list[str] = []
-        self.structured: list[dict] = []
         self._open = ""
         self.feed(path.read_text(encoding="utf-8"))
 
@@ -62,7 +49,7 @@ class _Page(HTMLParser):
         if self._open in ("script", "style") and data.strip():
             self.inline.append(data)
         elif self._open == "data":
-            self.structured.append(json.loads(data))
+            json.loads(data)
 
     def every(self, name: str) -> list[str]:
         return [value for _, attributes in self.elements if (value := attributes.get(name)) is not None]
@@ -80,86 +67,14 @@ class _Page(HTMLParser):
         return [address for address in found if address and not address.startswith("#")]
 
 
-@pytest.fixture
-def site(tmp_path: Path) -> Path:
-    copy = tmp_path / "site"
-    shutil.copytree(SITE, copy, ignore=shutil.ignore_patterns("shots", "fonts"))
-    return copy
+def _public(name: str) -> str:
+    return "/" + name.removesuffix("index.html")
 
 
-def test_a_new_release_reaches_both_pages_and_check_sees_the_old_one(site: Path) -> None:
-    script, release = _script(), _release()
-    assert script.differences(release, site)
-    assert script.update(release, site) == list(PAGES)
-    assert script.differences(release, site) == [] and script.update(release, site) == []
-    assert script.named_tag(site) == "v9.8.7"
-    for name in PAGES:
-        page = (site / name).read_text(encoding="utf-8")
-        for asset in release["assets"][4:]:
-            assert f'/releases/download/v9.8.7/{asset["name"]}"' in page
-            assert f'>{asset["digest"][7:]}<' in page
-        assert ">11\N{NO-BREAK SPACE}MB<" in page and ">46\N{NO-BREAK SPACE}MB<" in page
-        assert f"/blob/v9.8.7/docs/{script.PAGES[name]}" in page
-        [data] = _Page(site / name).structured
-        assert data["softwareVersion"] == "9.8.7" and data["downloadUrl"].endswith("/releases/tag/v9.8.7")
-
-
-def test_the_version_is_written_nowhere_else(site: Path) -> None:
-    script = _script()
-    version = script.named_tag(site)[1:]
-    script.update(_release(), site)
-    for name in PAGES:
-        assert version not in (site / name).read_text(encoding="utf-8"), name
-
-
-@pytest.mark.parametrize("break_it", (
-    lambda release: release.update(isPrerelease=False),
-    lambda release: release["assets"].pop(),
-    lambda release: release["assets"][-1].update(name="MyNotes-9.8.7-Linux-x86_64.AppImage"),
-    lambda release: release["assets"][-1].update(digest=None),
-))
-def test_a_release_the_page_would_describe_wrongly_changes_nothing(site: Path, break_it) -> None:
-    script, release = _script(), _release()
-    before = [(site / name).read_bytes() for name in PAGES]
-    break_it(release)
-    with pytest.raises(script.SiteError):
-        script.update(release, site)
-    assert [(site / name).read_bytes() for name in PAGES] == before
-
-
-def test_the_address_is_set_everywhere_and_can_change(site: Path) -> None:
-    script = _script()
-    for address in ("https://notes.example.org", "https://other.example.org"):
-        script.set_address(f"{address}/", site)
-        for name in script.ADDRESSED:
-            text = (site / name).read_text(encoding="utf-8")
-            assert address in text and script.PLACEHOLDER not in text, name
-    assert "notes.example.org" not in (site / "sitemap.xml").read_text(encoding="utf-8")
-    for wrong in ("http://example.org", "example.org", "https://example.org/page"):
-        with pytest.raises(script.SiteError):
-            script.set_address(wrong, site)
-
-
-def test_ready_waits_for_the_address_and_check_does_not(site: Path, monkeypatch, capsys) -> None:
-    script, release = _script(), _release()
-    script.update(release, site)
-    now = script.address(site)
-    for name in script.ADDRESSED:
-        text = (site / name).read_text(encoding="utf-8")
-        (site / name).write_text(text.replace(now, script.PLACEHOLDER), encoding="utf-8")
-    monkeypatch.setattr(script, "read_release", lambda tag: release)
-    for function in (script.differences, script.address, script.named_tag, script.set_address):
-        monkeypatch.setattr(function, "__defaults__", (site,))
-    assert script.main(["--check"]) == 0 and script.main(["--ready"]) == 1
-    assert "--url" in capsys.readouterr().err
-    assert script.main(["--url", "https://notes.example.org"]) == 0 and script.main(["--ready"]) == 0
-
-
-def test_the_two_languages_have_the_same_structure() -> None:
-    italian, english = (_Page(SITE / name) for name in PAGES)
-    assert italian.structured[0].keys() == english.structured[0].keys()
-    shape = [[(tag, attributes.get("class"), attributes.get("data-release")) for tag, attributes in page.elements]
-             for page in (italian, english)]
+@pytest.mark.parametrize("name", TWINS)
+def test_the_two_languages_have_the_same_structure(name: str) -> None:
+    italian, english = (_Page(SITE / page) for page in (name, TWINS[name]))
+    shape = [[(tag, attributes.get("class")) for tag, attributes in page.elements] for page in (italian, english)]
     assert shape[0] == shape[1]
 
 
@@ -170,28 +85,138 @@ def test_a_page_is_whole_local_and_allowed_by_its_own_policy(name: str) -> None:
     assert not [key for _, attributes in page.elements for key in attributes if key.startswith("on")]
     for address in page.loaded():
         parts = urlsplit(address)
-        assert not parts.scheme and not parts.netloc, address
-        base = SITE if address.startswith("/") else (SITE / name).parent
-        assert (base / parts.path.lstrip("/")).is_file(), address
+        assert not parts.scheme and not parts.netloc and parts.path.startswith("/"), address
+        assert (SITE / parts.path.lstrip("/")).is_file(), address
     ids = page.every("id")
     assert len(ids) == len(set(ids))
-    for address in page.every("href"):
-        if address.startswith("#"):
-            assert address[1:] in ids, address
     for tag, attributes in page.elements:
         if tag == "img":
             assert attributes.get("width") and attributes.get("height") and "alt" in attributes
 
 
-def test_vercel_publishes_a_static_folder_with_a_strict_policy() -> None:
+@pytest.mark.parametrize("name", PAGES)
+def test_every_link_inside_the_site_leads_somewhere(name: str) -> None:
+    for address in _Page(SITE / name).every("href"):
+        parts = urlsplit(address)
+        if parts.scheme or parts.netloc or parts.path.startswith("/assets/") or parts.path == "/favicon.ico":
+            continue
+        if parts.path.startswith("/download/"):
+            assert parts.path.split("/")[2] in SYSTEMS and parts.path.endswith("/"), address
+            continue
+        target = SITE / parts.path.lstrip("/") / "index.html" if parts.path else SITE / name
+        assert target.is_file(), address
+        if parts.fragment:
+            assert parts.fragment in _Page(target).every("id"), address
+
+
+@pytest.mark.parametrize(("italian", "english"), TWINS.items())
+def test_a_page_names_its_own_address_and_no_release(italian: str, english: str) -> None:
+    for name in (italian, english):
+        text = (SITE / name).read_text(encoding="utf-8")
+        assert f'<link rel="canonical" href="{ADDRESS}{_public(name)}">' in text
+        assert f'hreflang="it" href="{ADDRESS}{_public(italian)}"' in text
+        assert f'hreflang="en" href="{ADDRESS}{_public(english)}"' in text
+        # Versions and files come from GitHub while the visitor reads: written here they would grow old.
+        assert "/releases/download/" not in text and not re.search(r"MyNotes-\d|softwareVersion", text)
+
+
+def test_the_sitemap_lists_the_pages() -> None:
+    sitemap = (SITE / "sitemap.xml").read_text(encoding="utf-8")
+    assert sorted(re.findall(r"<loc>(.*?)</loc>", sitemap)) == sorted(ADDRESS + _public(name) for name in PAGES)
+    assert f"Sitemap: {ADDRESS}/sitemap.xml" in (SITE / "robots.txt").read_text(encoding="utf-8")
+
+
+def test_vercel_publishes_the_pages_with_a_strict_policy() -> None:
     settings = json.loads((SITE / "vercel.json").read_text(encoding="utf-8"))
     headers = {item["key"]: item["value"] for rule in settings["headers"] for item in rule["headers"]
                if rule["source"] == "/(.*)"}
     policy = headers["Content-Security-Policy"]
     assert "default-src 'none'" in policy and "unsafe" not in policy and "http" not in policy
+    assert "connect-src 'self'" in policy, "the pages ask their own site which release is current"
     assert headers["X-Content-Type-Options"] == "nosniff"
     skip = settings["ignoreCommand"]
-    assert "git diff --quiet" in skip and "__SITE_URL__" in skip and len(skip) <= 256, "the limit of Vercel"
+    assert "git diff --quiet" in skip and len(skip) <= 256, "the limit of Vercel"
+    assert settings["rewrites"] == [{"source": "/download/:os/", "destination": "/api/release/?os=:os"}]
     css = (SITE / "assets/site.css").read_text(encoding="utf-8")
     for address in re.findall(r"url\(\"?([^)\"]+)", css):
         assert (SITE / "assets" / address).is_file(), address
+
+
+# The function behind the downloads, run with a GitHub made up here.
+_HARNESS = """
+const [file, input] = process.argv.slice(1);
+const { releases, feed, addresses } = JSON.parse(input);
+global.fetch = async (url) => {
+  if (url.startsWith('https://api.github.com/'))
+    return { ok: releases !== null, status: releases ? 200 : 403, json: async () => releases };
+  if (url.endsWith('/releases.atom')) {
+    const links = (feed?.tags ?? []).map((tag) => `<link href="${url.slice(0, -5)}/tag/${tag}"/>`);
+    return { ok: feed !== null, status: feed ? 200 : 503, text: async () => links.join('') };
+  }
+  return { status: feed.files.includes(url.split('/').pop()) ? 302 : 404 };
+};
+console.error = () => {};
+const handler = require(file);
+(async () => {
+  const answers = [];
+  for (const url of addresses) {
+    const answer = { headers: {}, setHeader(key, value) { this.headers[key] = value; }, end(body) { this.body = body ?? ''; } };
+    await handler({ url }, answer);
+    answers.push({ status: answer.statusCode, headers: answer.headers, body: answer.body });
+  }
+  console.log(JSON.stringify(answers));
+})();
+"""
+
+
+def _ask(releases: list | None, *addresses: str, feed: dict | None = None) -> list[dict]:
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("needs Node")
+    given = json.dumps({"releases": releases, "feed": feed, "addresses": addresses})
+    done = subprocess.run([node, "-e", _HARNESS, str(SITE / "api" / "release.js"), given],
+                          capture_output=True, text=True, check=True, timeout=60)
+    return json.loads(done.stdout)
+
+
+def _release(version: str, day: int, endings: tuple[str, ...], draft: bool = False) -> dict:
+    names = [f"MyNotes-{version}-{ending}" for ending in endings]
+    return {
+        "tag_name": f"v{version}", "draft": draft, "published_at": f"2026-01-{day:02d}T00:00:00Z",
+        "assets": [{"name": name, "size": 1_000_000, "browser_download_url": f"{RELEASES}/download/v{version}/{name}"}
+                   for name in (*(f"{name}.sha256" for name in names), *names)],
+    }
+
+
+def test_the_downloads_lead_to_the_newest_file_of_each_system() -> None:
+    releases = [
+        _release("2.0.0", 9, ENDINGS, draft=True),
+        _release("1.0.0", 1, ENDINGS),
+        _release("1.0.1", 2, ENDINGS[:1]),  # a fix for the Mac alone
+    ]
+    *redirects, about = _ask(releases, *(f"/download/{system}/" for system in ("mac", "windows", "deb", "appimage")),
+                             "/api/release/")
+    assert [answer["status"] for answer in redirects] == [302] * 4
+    assert [answer["headers"]["Location"].removeprefix(f"{RELEASES}/download/") for answer in redirects] == [
+        f"v1.0.1/MyNotes-1.0.1-{ENDINGS[0]}",
+        *(f"v1.0.0/MyNotes-1.0.0-{ending}" for ending in ENDINGS[1:]),
+    ]
+    assert about["status"] == 200 and "s-maxage=300" in about["headers"]["Cache-Control"]
+    body = json.loads(about["body"])
+    assert body["version"] == "1.0.1" and set(body["files"]) == SYSTEMS
+
+
+def test_when_the_api_refuses_the_release_feed_still_gives_the_files() -> None:
+    feed = {"tags": ["v1.0.1", "v1.0.0"], "files": [f"MyNotes-1.0.1-{ENDINGS[0]}", f"MyNotes-1.0.0-{ENDINGS[1]}"]}
+    mac, windows, deb, about = _ask(None, "/download/mac/", "/download/windows/", "/download/deb/", "/api/release/",
+                                    feed=feed)
+    assert mac["headers"]["Location"] == f"{RELEASES}/download/v1.0.1/MyNotes-1.0.1-{ENDINGS[0]}"
+    assert windows["headers"]["Location"] == f"{RELEASES}/download/v1.0.0/MyNotes-1.0.0-{ENDINGS[1]}"
+    assert deb["headers"]["Location"] == RELEASES
+    assert about["status"] == 200 and json.loads(about["body"])["version"] == "1.0.1"
+
+
+def test_without_github_the_downloads_lead_to_the_releases_page() -> None:
+    download, unknown, about = _ask(None, "/api/release/?os=mac", "/download/nothing/", "/api/release/")
+    assert download["headers"]["Location"] == unknown["headers"]["Location"] == RELEASES
+    assert about["status"] == 503 and about["headers"]["Cache-Control"] == "no-store"
