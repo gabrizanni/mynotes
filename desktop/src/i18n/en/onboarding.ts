@@ -440,7 +440,7 @@ export const onboarding = {
 
   automatic: {
     lede: "MyNotes starts and stops with each lesson on your schedule.",
-    awake: "Your computer must be awake, lid open.",
+    awake: "Your computer must be awake, lid open. Turning it on adds a task that starts when you sign in to the computer: turning recording off removes it.",
     status: "Automatic recording",
     off: "Off",
     on: "On",

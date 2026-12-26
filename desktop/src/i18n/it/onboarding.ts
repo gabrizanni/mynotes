@@ -442,7 +442,7 @@ export const onboarding: Messages["onboarding"] = {
 
   automatic: {
     lede: "MyNotes avvia e ferma la registrazione a ogni lezione in orario.",
-    awake: "Il computer deve restare acceso, con il coperchio aperto.",
+    awake: "Il computer deve restare acceso, con il coperchio aperto. Attivandola, MyNotes aggiunge un’attività che parte quando accedi al computer: si toglie spegnendo la registrazione.",
     status: "Registrazione automatica",
     off: "Disattivata",
     on: "Già attiva",

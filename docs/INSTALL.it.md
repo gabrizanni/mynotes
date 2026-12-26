@@ -124,6 +124,18 @@ controlli.
 mostra nel Finder. Spostala nel Cestino, altrimenti puoi aprirla per sbaglio: ti proporrebbe di
 rimettere la sua versione.
 
+## Disinstallare
+
+La registrazione automatica aggiunge un'attività che parte quando accedi al computer.
+
+- **Windows:** **Impostazioni → App → App installate → MyNotes → Disinstalla**. Prima chiudi MyNotes del tutto
+  (icona vicino all'orologio → **Esci da MyNotes**). Disinstallando si toglie anche quell'attività.
+- **Mac e Linux:** prima spegni **Impostazioni → Registrazione → Registra in automatico le lezioni in programma**,
+  che toglie l'attività: cancellare l'app non basta. Poi chiudi MyNotes e spostalo nel Cestino (Mac), oppure
+  `sudo apt remove my-notes` (pacchetto `.deb`) o cancella il file `.AppImage`.
+
+Corsi, registrazioni e Word restano sul computer: se non ti servono più, cancellali a mano.
+
 ## Se qualcosa non funziona
 
 | Che cosa vedi | Che cosa fare |

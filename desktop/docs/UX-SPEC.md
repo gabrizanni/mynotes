@@ -194,7 +194,7 @@
 - **Permission requests:** inline cards with Allow once / Deny.
 - **Composer:** ⏎ sends, ⇧⏎ adds a new line, dropped files become path chips, Stop button. If Stop does not get through, a notice says that the reply goes on.
 - **Footer:** "Messages go to Claude Code (Anthropic)."
-- **Notice above the composer:** when `restrictedToMyNotes` is false and the agent can act (Codex), one sentence says that it can also run other commands without asking first; an agent that only reads (Antigravity, `answersOnly`) says that it only answers.
+- **Notice above the composer:** when `restrictedToMyNotes` is false and the agent can act (Codex), one sentence says that it can also run other commands without asking first; an agent that only reads (Antigravity, `answersOnly`) says that it only answers. For an agent that can act (Codex) a faint line also stays under the composer.
 - **Backend:** each prompt starts `mynotes chat "<message>"`. A real streaming adapter doesn't exist yet (see Gaps). Fallback for v1: a themed embedded terminal (PTY + xterm.js) running `mynotes chat`.
 
 ### Recording capsule and tray

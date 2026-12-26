@@ -56,4 +56,13 @@ Un solo motore in Python (`src/mynotes`) fa il lavoro; l'app in `desktop/` (Taur
 parla con `mynotes serve`. Parti da [CONTRIBUTING.md](CONTRIBUTING.md), che elenca gli altri
 documenti.
 
+## Si usa a proprio rischio
+
+MyNotes è un progetto personale, gratuito e open source (licenza MIT), ancora in pre-release e fornito
+così com'è: può sbagliare e perdere dati, tieni una copia di ciò che conta. Chi la usa è responsabile
+di avere il diritto di registrare e del rispetto del diritto d'autore su lezioni e materiali. Restano
+ferme le responsabilità che la legge non consente di escludere. MyNotes non è affiliata a OpenAI,
+Google, Anthropic, Apple o Microsoft né approvata da loro; i nomi dei prodotti sono marchi dei
+rispettivi titolari.
+
 [Licenza MIT](LICENSE) · [Licenze di terzi](THIRD_PARTY_NOTICES.md) · [Novità](docs/UPDATES.md)

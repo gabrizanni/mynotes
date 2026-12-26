@@ -118,6 +118,16 @@ describe("AssistantPanel", () => {
       expect(screen.getByRole("button", { name: "Got it" })).toBeTruthy();
     });
 
+    it("keeps a faint line under the composer for Codex, also after \"Got it\"", async () => {
+      const user = userEvent.setup();
+      await configured({ default: "codex" }, "it");
+      await user.click(screen.getByRole("button", { name: "Ho capito" }));
+      expect(screen.getByText("Codex può leggere i tuoi file ed eliminare quelli di MyNotes senza chiedere.")).toBeTruthy();
+      cleanup();
+      await configured({ default: "claude" });
+      expect(screen.queryByText(/without asking\.$/)).toBeNull();
+    });
+
     it("says nothing about Claude Code, which only runs MyNotes commands", async () => {
       const { input } = await configured({ default: "claude" });
       expect(screen.queryByText(/other commands/)).toBeNull();

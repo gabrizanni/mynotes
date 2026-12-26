@@ -78,7 +78,7 @@ export const settings = {
     recorder: "Recorder",
     recorderBody: "Turn off to stop every recording, scheduled or not.",
     automatic: "Record scheduled lessons automatically",
-    automaticBody: "Your computer must be awake, with the lid open.",
+    automaticBody: "Your computer must be awake, with the lid open. MyNotes adds a task that starts when you sign in to the computer: turning this off removes it.",
     margins: "Minutes before and after the lesson",
     before: "Start early",
     after: "Keep recording after the end",

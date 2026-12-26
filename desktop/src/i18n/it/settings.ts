@@ -80,7 +80,7 @@ export const settings: Messages["settings"] = {
     recorder: "Registratore",
     recorderBody: "Spegni per fermare ogni registrazione, programmata o no.",
     automatic: "Registra in automatico le lezioni in programma",
-    automaticBody: "Il computer deve essere acceso, con lo schermo aperto.",
+    automaticBody: "Il computer deve essere acceso, con lo schermo aperto. MyNotes aggiunge un’attività che parte quando accedi al computer: spegnendo questa voce la toglie.",
     margins: "Minuti prima e dopo la lezione",
     before: "Inizia prima",
     after: "Continua dopo la fine",

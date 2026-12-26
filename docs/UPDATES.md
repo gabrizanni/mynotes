@@ -12,6 +12,15 @@ What changed for who studies with MyNotes. How to install or update is in [INSTA
   company of the assistant you chose: see [PRIVACY.md](PRIVACY.md).
 - The assistant answers in one language and says to connect the calendar first.
 
+Licenses and notices
+
+- A new Word says in its footer that AI wrote it and can be wrong.
+- With Codex, a faint line under the chat says that it can read your files and delete those of MyNotes without asking.
+- Before turning on automatic recording, MyNotes says that it adds a task that starts when you sign in; INSTALL says
+  how to uninstall.
+- The Windows installer carries FFmpeg with x264 and x265 (GPL), inside PyAV: the license texts are installed with it
+  and the source archive is attached to the release.
+
 ## 0.5.4 · Clearer for who starts, and only lessons are recorded
 
 Calendar

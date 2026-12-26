@@ -87,6 +87,7 @@ export const assistant = {
   answersOnly: (name: string) => `Here ${name} can only read and answer: it runs no commands and changes nothing.`,
   /** The agent's CLI does not keep it to MyNotes commands (`restrictedToMyNotes: false`). */
   unrestricted: (name: string) => `${name} works in your MyNotes folder. It can also run other commands there, such as changing or deleting files, without asking you first.`,
+  faintWarning: (name: string) => `${name} can read your files and delete those of MyNotes without asking.`,
   gotIt: "Got it",
   /** Opens the same words again, once they have been read. */
   whatItCanDo: "What it can do",

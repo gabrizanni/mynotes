@@ -84,6 +84,7 @@ export const assistant: Messages["assistant"] = {
   fixes: { retry: "Riprova", signIn: "Accedi", settings: "Apri le Impostazioni" },
   answersOnly: (name: string) => `Qui ${name} può solo leggere e rispondere: non esegue comandi e non modifica nulla.`,
   unrestricted: (name: string) => `${name} lavora nella tua cartella di MyNotes. Può eseguire anche altri comandi, per esempio modificare o eliminare file, senza chiederti conferma.`,
+  faintWarning: (name: string) => `${name} può leggere i tuoi file ed eliminare quelli di MyNotes senza chiedere.`,
   gotIt: "Ho capito",
   whatItCanDo: "Cosa può fare",
   footer: (assistantName: string, company: string) => `I messaggi vanno ${to(assistantName)} (${company}).`,

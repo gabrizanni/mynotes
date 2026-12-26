@@ -122,6 +122,18 @@ if an update is interrupted, the version you had stays in use until the new one 
 shows it in the Finder. Move it to the Trash, or you may open it by mistake: it would offer to put its
 own version back.
 
+## Uninstall
+
+Automatic recording adds a task that starts when you sign in to the computer.
+
+- **Windows:** **Settings → Apps → Installed apps → MyNotes → Uninstall**. First quit MyNotes completely
+  (icon near the clock → **Quit MyNotes**). Uninstalling also removes that task.
+- **Mac and Linux:** first turn off **Settings → Recording → Record scheduled lessons automatically**, which
+  removes the task: deleting the app is not enough. Then quit MyNotes and move it to the Trash (Mac), or run
+  `sudo apt remove my-notes` (`.deb` package) or delete the `.AppImage` file.
+
+Courses, recordings and Word files stay on the computer: delete them by hand if you no longer need them.
+
 ## If something does not work
 
 | What you see | What to do |

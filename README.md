@@ -56,4 +56,12 @@ One Python engine (`src/mynotes`) does the work; the app in `desktop/` (Tauri 2,
 it through `mynotes serve`. Start from [CONTRIBUTING.md](CONTRIBUTING.md), which lists the other
 documents.
 
+## Use it at your own risk
+
+MyNotes is a free, open-source personal project (MIT), still a pre-release, provided as is: it can be
+wrong and can lose data, so keep a copy of what matters. Who uses it is responsible for having the
+right to record and for the copyright of lectures and materials. Nothing here limits a liability that
+the law does not allow to exclude. MyNotes is not affiliated with or endorsed by OpenAI, Google,
+Anthropic, Apple or Microsoft; product names are trademarks of their owners.
+
 [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [What's new](docs/UPDATES.md)
