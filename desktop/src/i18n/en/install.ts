@@ -15,7 +15,7 @@ export const install = {
   paste: {
     mac: "Paste it in that window with ⌘V and press Return. Wait until it has finished.",
     windows: "Paste it in that window with Ctrl+V and press Enter. Wait until it has finished.",
-    linux: "Paste it in that window with Ctrl+Shift+V and press Enter. Wait until it has finished.",
+    linux: "Paste it in that window with Ctrl+Shift+V and press Enter. Wait until it has finished. If it says that “curl” is not found, first type sudo apt install curl.",
   },
   newWindow: {
     mac: (command: string) => `Close that window, open a new one the same way, type ${command} and press Return.`,

@@ -14,7 +14,7 @@ export const install = {
   paste: {
     mac: "Incollala in quella finestra con ⌘V e premi Invio. Aspetta che abbia finito.",
     windows: "Incollala in quella finestra con Ctrl+V e premi Invio. Aspetta che abbia finito.",
-    linux: "Incollala in quella finestra con Ctrl+Maiusc+V e premi Invio. Aspetta che abbia finito.",
+    linux: "Incollala in quella finestra con Ctrl+Maiusc+V e premi Invio. Aspetta che abbia finito. Se risponde che «curl» non esiste, scrivi prima sudo apt install curl.",
   },
   newWindow: {
     mac: (command: string) => `Chiudi quella finestra, aprine una nuova allo stesso modo, scrivi ${command} e premi Invio.`,
