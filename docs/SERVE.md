@@ -1113,10 +1113,27 @@ files without asking. `answersOnly` is `true` when the agent cannot run even
 
 | Agent | `restrictedToMyNotes` | Limit | Not limited |
 | --- | --- | --- | --- |
-| Claude Code | `true` | Only `Bash(mynotes:*)`, `Read`, `Glob` and `Grep`; anything that would ask is denied (`dontAsk`). The user's own Claude Code settings (allowed commands, hooks, plugins, MCP servers) are not loaded: `--setting-sources=`, `--strict-mcp-config` | Harmless read-only shell commands, and rules an organization manages on this computer. `Read` can open any file the user can read |
-| Codex | `false` | The operating system's sandbox: writes only in the workspace and the temporary folder, no network. No escalation, whatever the user's `config.toml` says | Any command inside the workspace, `rm` included. The user's own MCP servers and settings are never loaded; web search and the apps connected to ChatGPT are off |
-| Antigravity | `true`, with `answersOnly: true` | It reads files and answers. For this session the CLI denies every command, file edits, web pages and MCP servers (`--settings`, a deny rule wins over every other rule), and the panel's own agent (`mynotes-panel`) has no web search | It can read any file the CLI lets it read. The CLI cannot allow `mynotes` alone (its strict mode refused it too), and with commands open it ran `rm` and `cp` in real use, so it runs none: it tells the student where to act in MyNotes |
+| Claude Code | `true` | Only `Bash(mynotes:*)`, `Read`, `Glob` and `Grep`; anything that would ask is denied (`dontAsk`), and so are `grep`, `rg` and reading calendar links, keys and sign-ins (below). The user's own Claude Code settings (allowed commands, hooks, plugins, MCP servers) are not loaded: `--setting-sources=`, `--strict-mcp-config` | Harmless read-only shell commands, and rules an organization manages on this computer. `Read` can open any other file the user can read |
+| Codex | `false` | The operating system's sandbox: writes only in the workspace and the temporary folder, no network. No escalation, whatever the user's `config.toml` says | Any command inside the workspace, `rm` included, and reading any file the user can read, calendar links included. The user's own MCP servers and settings are never loaded; web search and the apps connected to ChatGPT are off |
+| Antigravity | `true`, with `answersOnly: true` | It reads files and answers. For this session the CLI denies every command, file edits, web pages, MCP servers and reading calendar links, keys and sign-ins (`--settings`, a deny rule wins over every other rule), and the panel's own agent (`mynotes-panel`) has no web search | It can read any other file the CLI lets it read; its own `~/.gemini` stays open to it. The CLI cannot allow `mynotes` alone (its strict mode refused it too), and with commands open it ran `rm` and `cp` in real use, so it runs none: it tells the student where to act in MyNotes |
 
+- **Calendar links.** The private link of a calendar reads all of it. In a
+  workspace it is in `config/capture.json`, in its copies (`state/last-good`,
+  `state/capture/history`, `state/recording-library/migrations`) and in what the
+  app hands to a command (`state/desktop-requests`, `state/desktop-jobs`).
+  Claude Code and Antigravity are denied these files, and in the panel
+  `mynotes capture source`, the one command that prints a link, refuses. Codex
+  has no such limit: `codex exec --sandbox` cannot close a file to reading. Its
+  beta permission profiles can (`default_permissions`, a `deny` rule), but they
+  replace `--sandbox`, need a recent Codex and, on Windows, its `elevated`
+  sandbox; MyNotes does not use them until a real reply has been checked on each
+  system. The rules of Antigravity have not been tried in a real reply either,
+  nor whether its `grep_search` obeys them.
+- **Screens.** Every agent is given the table of the app's screens
+  (`resources/assistant-map.json`) and told there are no others. A reply offers
+  one as `[name](mynotes:/settings/calendars)`; the app makes a button of an
+  address in the table, and leaves any other as text. A new screen is one row of
+  the table.
 - Codex always gets a model by name: the one chosen in MyNotes, else `model` in the
   user's `config.toml` (the only thing read from it), else the one MyNotes proposes.
 - The first prompt asks every agent to use only `mynotes` commands and never to

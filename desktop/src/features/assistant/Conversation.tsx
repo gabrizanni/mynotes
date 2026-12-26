@@ -1,10 +1,11 @@
 import { Ban, ChevronDown, ChevronRight, CircleAlert, CircleCheck, LoaderCircle, type LucideIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 
-import { Banner, Icon } from "../../components";
+import { Banner, Button, Icon } from "../../components";
 import { cx } from "../../design/cx";
-import { useT, type Messages } from "../../i18n";
-import { useActions } from "../../state";
+import { useI18n, useT, type Messages } from "../../i18n";
+import { shallowEqual, useActions, useAppState } from "../../state";
+import { courseNameOf } from "../lesson/model";
 import { openWebPage } from "../lesson/platform";
 import { useOpenFile } from "../lesson/useOpenFile";
 import type { Link } from "./links";
@@ -27,11 +28,25 @@ import styles from "./Conversation.module.css";
 
 const STATUS_ICONS: Record<ToolStatus, LucideIcon> = { running: LoaderCircle, completed: CircleCheck, failed: CircleAlert, denied: Ban };
 
-/** A document or a page named in a reply. Always a button: an `<a>` could take the whole window away. */
+/** A screen of the app: the words are the app's, whatever the reply called the link. */
+function ScreenLink({ link }: { link: Extract<Link, { kind: "screen" }> }) {
+  const { t, lang } = useI18n();
+  const actions = useActions();
+  const names = useAppState((state) => ({ config: state.config.config, dashboard: state.capture.dashboard }), shallowEqual);
+  const name = link.course ? `${courseNameOf(link.course, names)} · ${link.name[lang]}` : link.name[lang];
+  return (
+    <Button size="sm" variant="soft" onClick={() => actions.ui.navigate(link.route)}>
+      {t.assistant.openScreen(name)}
+    </Button>
+  );
+}
+
+/** A document, a page or a screen named in a reply. Always a button: an `<a>` could take the whole window away. */
 function ReplyLink({ text, link }: { text: string; link: Link }) {
   const t = useT();
   const actions = useActions();
   const { openFile } = useOpenFile();
+  if (link.kind === "screen") return <ScreenLink link={link} />;
   if (link.kind === "file") {
     return (
       <button type="button" className={styles.link} title={link.path} onClick={() => void openFile(link.path)}>

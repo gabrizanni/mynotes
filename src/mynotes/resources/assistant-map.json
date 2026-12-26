@@ -1,0 +1,22 @@
+{
+  "destinations": [
+    {"path": "today", "label": "nav.today", "it": "Oggi", "en": "Today", "does": "what needs attention now, today's lessons, record a lesson that is not on the calendar"},
+    {"path": "calendar", "label": "nav.calendar", "it": "Calendario", "en": "Calendar", "does": "lessons by week or month: give one its course, change its time, leave it unrecorded, schedule one by hand"},
+    {"path": "courses", "label": "nav.courses", "it": "Corsi", "en": "Courses", "does": "the list of courses"},
+    {"path": "courses/new/course", "label": "courses.addCourse", "it": "Aggiungi corso", "en": "Add course", "does": "add a course"},
+    {"path": "courses/{course}/lessons", "label": "courses.tabs.lessons", "it": "Lezioni", "en": "Lessons", "does": "the lessons of a course: select them and generate their notes"},
+    {"path": "courses/{course}/notes", "label": "courses.tabs.notes", "it": "Appunti", "en": "Notes", "does": "the course Word: open it, its history, undo the last update"},
+    {"path": "courses/{course}/style", "label": "courses.tabs.style", "it": "Stile", "en": "Style", "does": "how the notes of a course read"},
+    {"path": "courses/{course}/profile", "label": "courses.tabs.profile", "it": "Profilo", "en": "Profile", "does": "name, languages, exam and hard topics of a course"},
+    {"path": "courses/{course}/files", "label": "courses.tabs.files", "it": "File", "en": "Files", "does": "where the course's slides, recordings, own notes and Word are"},
+    {"path": "library", "label": "nav.library", "it": "Raccolta", "en": "Library", "does": "recordings and transcripts: import audio or text, transcribe, add one to a course"},
+    {"path": "activity", "label": "nav.activity", "it": "Attività", "en": "Activity", "does": "transcriptions and notes in progress or to check: stop, retry, pause"},
+    {"path": "settings/calendars", "label": "settings.sections.calendars", "it": "Calendari", "en": "Calendars", "does": "in Settings. Connect or remove a class calendar and choose which of its events are lessons: the mode \"Only the lessons of your courses\" (\"Solo le lezioni dei corsi\"), and in the list of events by title, \"It's a lesson\" (\"È una lezione\")"},
+    {"path": "settings/assistant", "label": "settings.sections.assistant", "it": "Assistente AI", "en": "AI assistant", "does": "in Settings. Choose the AI assistant and model, install it and sign in"},
+    {"path": "settings/recording", "label": "settings.sections.recording", "it": "Registrazione", "en": "Recording", "does": "in Settings. Turn recording on or off, margins, microphone test, recordings folder"},
+    {"path": "settings/transcription", "label": "settings.sections.transcription", "it": "Trascrizione", "en": "Transcription", "does": "in Settings. Speech engine, how many at once, pause"},
+    {"path": "settings/general", "label": "settings.sections.general", "it": "Generali", "en": "General", "does": "in Settings. Language of the app, theme, folders"},
+    {"path": "settings/profile", "label": "settings.sections.profile", "it": "Su di te", "en": "About you", "does": "in Settings. What the student studies"},
+    {"path": "settings/diagnostics", "label": "settings.sections.diagnostics", "it": "Diagnostica", "en": "Check setup", "does": "in Settings. Check that what MyNotes needs works"}
+  ]
+}

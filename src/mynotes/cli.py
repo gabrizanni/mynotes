@@ -1175,6 +1175,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(json.dumps(result, ensure_ascii=False, indent=2) if arguments.json else render_markdown(result))
             return 0
         if arguments.command == "capture":
+            # The one command that prints a calendar's link. What the panel's assistant reads goes to its company.
+            if arguments.capture_command == "source" and os.environ.get("MYNOTES_ASSISTANT_PANEL") == "1":
+                print("mynotes: Per sicurezza l’assistente non legge i link dei calendari: li gestisci tu in MyNotes, Impostazioni, Calendari.")
+                return 2
             from .capture import run_cli
             return run_cli(arguments)
         if arguments.command == "setup":

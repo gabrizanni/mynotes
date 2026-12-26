@@ -33,6 +33,8 @@ export const assistant = {
   restoring: "Opening your last conversation…",
   codeLabel: "Code",
   linkFailed: "The page didn't open in the browser.",
+  /** A button under a reply that goes to a screen of the app. */
+  openScreen: (name: string) => `Open ${name}`,
   tool: {
     show: "Show command",
     hide: "Hide command",

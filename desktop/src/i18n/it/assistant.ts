@@ -36,6 +36,7 @@ export const assistant: Messages["assistant"] = {
   restoring: "Apro l'ultima conversazione…",
   codeLabel: "Codice",
   linkFailed: "La pagina non si è aperta nel browser.",
+  openScreen: (name: string) => `Apri ${name}`,
   tool: {
     show: "Mostra il comando",
     hide: "Nascondi il comando",
