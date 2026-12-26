@@ -126,7 +126,8 @@ def app_map() -> str:
     table = json.loads(files("mynotes.resources").joinpath("assistant-map.json").read_text(encoding="utf-8"))
     return (" This panel is the only chat in the app. When you send the user somewhere, name only the screens listed below: "
             "never another chat, a command or a screen that is not listed. If something cannot be done in MyNotes, say so "
-            "in one sentence. To offer a screen, put its link on a line of its own, such as "
+            "in one sentence. Write the names of screens and buttons only in the language you answer in, never in both. "
+            "To offer a screen, put its link on a line of its own, such as "
             "[Calendari](mynotes:/settings/calendars): the panel shows it as a button that opens it. In place of {course} "
             "put the course code. Screens, as [name in Italian](link) / name in English:"
             + "".join(f"\n- [{row['it']}](mynotes:/{row['path']}) / {row['en']}: {row['does']}" for row in table["destinations"]))
