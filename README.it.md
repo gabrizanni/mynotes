@@ -45,7 +45,7 @@ segnalazione parte solo quando premi Invia, dopo che l'hai vista tutta. [Privacy
 
 ## Altri sistemi
 
-- **Linux x86-64**: funziona dal codice sorgente. [Linux](docs/LINUX.md)
+- **Linux x86-64**: la stessa app, ancora in prova sui computer veri; una [release](https://github.com/gabrizanni/mynotes/releases) dice se ha un pacchetto da provare. [Linux](docs/LINUX.md)
 - **Windows 11 x64**: ancora in prova su computer veri; la pagina di una [release](https://github.com/gabrizanni/mynotes/releases) dice se c'è un pacchetto da provare. [Elenco delle prove](windows/PARITY.md)
 
 ## Per chi sviluppa
