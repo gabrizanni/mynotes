@@ -157,6 +157,35 @@ describe("an assistant that is not installed", () => {
   });
 });
 
+describe("an assistant for the notes alone", () => {
+  it("can be signed in to from here, like the main one", async () => {
+    const preferences = structuredClone(preferencesFixture) as { data: { default: object; overrides: object } };
+    preferences.data.default = { provider: "codex", model: "", effort: "" };
+    preferences.data.overrides = { chat: null, notes: { provider: "claude", model: "", effort: "" } };
+    const { app } = mockApp("default", {
+      now: NOW,
+      fixtures: { "preferences.get": preferences },
+      answers: {
+        "provider.status": (params) => {
+          const { provider } = params as { provider: string };
+          return { exitCode: 0, data: { provider, status: provider === "claude" ? "login_required" : "ready" } };
+        },
+      },
+    });
+    await loadAll(app);
+    const call = vi.spyOn(app.rpc, "call");
+    render(
+      <StoreProvider value={app}>
+        <I18nProvider lang="it">
+          <SettingsPage route={{ name: "settings", section: "assistant" }} />
+        </I18nProvider>
+      </StoreProvider>,
+    );
+    await userEvent.setup({ delay: null }).click(await screen.findByRole("button", { name: "Accedi" }));
+    expect(call).toHaveBeenCalledWith("provider.login", { provider: "claude" });
+  });
+});
+
 describe("thinking depth", () => {
   it("states the only level of a model, without a control that cannot change anything", async () => {
     await open("assistant", { status: "unverified" });

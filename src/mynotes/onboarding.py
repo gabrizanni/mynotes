@@ -224,13 +224,13 @@ def _provider_probe(command: list[str], *, timeout: float, env: dict[str, str]):
 def provider_check(provider: str | None) -> dict:
     if not provider:
         return {"status": "missing", "action": "Scegli l’assistente AI che scrive gli appunti nelle Impostazioni."}
-    from .providers import provider_executable, provider_environment, provider_install
+    from .providers import provider_executable, provider_environment, provider_install, provider_update
     install = provider_install(provider)
     executable = provider_executable(provider)
     if not executable:
         return {"status": "missing", "provider": provider, **install,
                 "action": f"Installa il programma da Terminale di {provider} (l’app o il sito non bastano), accedi con il tuo account, poi controlla di nuovo."}
-    result = {"status": "unverified", "provider": provider, "executable": executable, **install,
+    result = {"status": "unverified", "provider": provider, "executable": executable, **install, **provider_update(provider, executable),
               "action": f"Apri {provider} e accedi con il tuo account, poi controlla di nuovo. Il controllo non costa nulla."}
     try:
         version = _provider_probe([executable, "--version"], timeout=10, env=provider_environment())

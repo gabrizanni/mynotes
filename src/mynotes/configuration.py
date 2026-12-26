@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import re
+import unicodedata
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
@@ -371,13 +372,17 @@ def merge_course(existing: dict[str, Any], patch: dict[str, Any]) -> dict[str, A
     return normalize_course(merged)
 
 
+def name_key(name: str) -> str:
+    """The same for a name whatever its capitals, spaces and way of writing accents."""
+    return " ".join(unicodedata.normalize("NFKC", unicodedata.normalize("NFKC", name).casefold()).split())
+
+
 def keep_old_name(course: dict[str, Any], old: str, others: list[dict[str, Any]]) -> None:
     """A renamed course goes on answering to its old name: the events of the calendar still carry it.
 
-    Never a name that the course has already, nor a code or an alias of any course: the settings refuse one twice."""
-    key = lambda value: " ".join(value.casefold().split())  # noqa: E731
-    taken = {key(course["name"]), *(key(value) for item in [course, *others] for value in [item["code"], *item["aliases"]])}
-    if key(old) not in taken:
+    Never a name that it has already, nor one that a course has as name, code or alias."""
+    taken = {name_key(value) for item in [course, *others] for value in [item["name"], item["code"], *item["aliases"]]}
+    if name_key(old) not in taken:
         course["aliases"] = [*course["aliases"], old]
 
 
@@ -473,6 +478,9 @@ def validate_configuration(raw: dict[str, Any]) -> dict[str, Any]:
     codes = [course["code"] for course in normalized_courses]
     if len(codes) != len(set(codes)):
         raise ConfigurationError("Un altro corso usa già questa sigla: scegline un’altra.")
+    for course in normalized_courses:  # A name is of the course that has it: as an alias of another, the lessons would be of neither.
+        others = {name_key(other["name"]) for other in normalized_courses if other is not course}
+        course["aliases"] = [alias for alias in course["aliases"] if name_key(alias) not in others]
     names = [course["code"].casefold() for course in normalized_courses]
     names.extend(alias.casefold() for course in normalized_courses for alias in course["aliases"])
     if len(names) != len(set(names)):

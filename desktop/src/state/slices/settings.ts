@@ -23,6 +23,7 @@ export interface ProviderState {
   /** Where its command-line program comes from, and the line that installs it here. */
   readonly installUrl: string | null;
   readonly installCommand: string | null;
+  readonly updateCommand: string | null;
 }
 
 export interface SettingsState {
@@ -115,6 +116,7 @@ export function settingsActions(ctx: SliceContext<"settings">) {
       lastSuccessAt: data.last_success_at ?? null,
       installUrl: data.install_url ?? null,
       installCommand: data.install_command ?? null,
+      updateCommand: data.update_command ?? null,
     };
     ctx.set((state) => ({ providers: { ...state.providers, [provider]: value } }));
     return { ok: true, value };

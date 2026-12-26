@@ -391,6 +391,8 @@ export const providerStatusSchema = z.looseObject({
   /** The official page of its command-line program, and the line that installs it on this system. */
   install_url: optStr,
   install_command: optStr,
+  /** The line that updates the program that is there. Absent: an older engine. */
+  update_command: optStr,
 });
 
 export const setupStatusSchema = z.looseObject({

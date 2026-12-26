@@ -270,7 +270,7 @@ export function SignInStep() {
       </Card>
       {guide && (
         <Card padding="lg">
-          <AssistantGuide provider={provider} name={providerName} task={guide} url={answer?.install_url} command={answer?.install_command} />
+          <AssistantGuide provider={provider} name={providerName} task={guide} url={answer?.install_url} command={guide === "update" ? answer?.update_command : answer?.install_command} />
         </Card>
       )}
     </StepLayout>

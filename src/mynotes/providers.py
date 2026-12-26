@@ -511,7 +511,8 @@ def _agy_schema(schema: dict[str, Any]) -> dict[str, Any]:
 
 
 # Where each agent's command-line program comes from, as its official page says: the one table, which the app shows as it
-# is. The desktop app or the website of the same name is not that program. `unix` is macOS and Linux.
+# is. The desktop app or the website of the same name is not that program. `unix` is macOS and Linux. `update` is there when
+# the program updates itself (its own `--help`): the installer of agy stops when agy is there. For Codex the page gives one line for both.
 PROVIDER_INSTALL = {
     "codex": {
         "url": "https://learn.chatgpt.com/docs/codex/cli",
@@ -522,11 +523,13 @@ PROVIDER_INSTALL = {
         "url": "https://antigravity.google/docs/cli/",
         "unix": "curl -fsSL https://antigravity.google/cli/install.sh | bash",
         "windows": "irm https://antigravity.google/cli/install.ps1 | iex",
+        "update": "agy update",
     },
     "claude": {
         "url": "https://code.claude.com/docs/en/setup",
         "unix": "curl -fsSL https://claude.ai/install.sh | bash",
         "windows": "irm https://claude.ai/install.ps1 | iex",
+        "update": "claude update",
     },
 }
 
@@ -537,6 +540,17 @@ def provider_install(provider: str) -> dict[str, str]:
     if not entry:
         return {}
     return {"install_url": entry["url"], "install_command": entry["windows" if os.name == "nt" else "unix"]}
+
+
+def provider_update(provider: str, executable: str) -> dict[str, str]:
+    """The line that updates the program that was found here."""
+    line = PROVIDER_INSTALL.get(provider, {}).get("update")
+    if not line:
+        return {"update_command": command} if (command := provider_install(provider).get("install_command")) else {}
+    if Path(executable).parent == Path.home() / ".local/bin":
+        # A terminal may not look there: the installer of Claude Code says so, and leaves the PATH as it is.
+        line = f'& "$HOME\\.local\\bin\\{provider}.exe" update' if os.name == "nt" else f"~/.local/bin/{line}"
+    return {"update_command": line}
 
 
 def windows_search_path(inherited: str, stored: list[str], known: list[str], environment: dict[str, str]) -> str:

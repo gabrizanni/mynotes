@@ -1,10 +1,12 @@
 """Reports to the maintainer: exactly what the student saw leaves, only when they ask, and never their name."""
 import json
 import os
+import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -150,6 +152,22 @@ def test_without_a_connection_reports_wait_until_the_student_asks(runtime, servi
     assert [body for _, _, body in service.got] == [later.encode()]
 
 
+@pytest.mark.parametrize("says, stops", [
+    ((400, {}, b'{"ok": false, "error": "invalid"}'), False), ((413, {}, b""), False), ((200, {}, b"<html>"), False),
+    ((429, {}, b""), True), ((503, {}, b""), True),
+], ids=["not accepted", "too long", "a page instead", "too many", "fault"])
+def test_a_report_that_is_refused_does_not_hold_the_ones_after_it(runtime, service, says, stops):
+    first, second = written(), written("bbbbbbbbbbbbbbbb", createdAt="2026-12-21T10:00:00Z")
+    good, service.says = service.says, lambda _: (500, {}, b"")
+    for text in (first, second):
+        call(runtime, "feedback.send", report=text)
+    service.got.clear()
+    service.says = lambda body: says if body == first.encode() else good(body)
+    assert call(runtime, "feedback.retry") == {"status": "SAVED", "reason": "SERVICE", "sent": [] if stops else ["bbbbbbbbbbbbbbbb"]}
+    assert len(service.got) == (1 if stops else 2)
+    assert [item["id"] for item in call(runtime, "feedback.pending")["items"]] == ["0123456789abcdef", *(["bbbbbbbbbbbbbbbb"] if stops else [])]
+
+
 def test_a_full_disk_does_not_stop_a_report_that_can_leave(runtime, service, monkeypatch):
     from mynotes import utils
 
@@ -200,6 +218,33 @@ def test_an_account_that_names_nobody_can_send_the_technical_data(runtime, servi
     monkeypatch.setenv("USERNAME", account)
     monkeypatch.setattr(feedback, "_system", lambda: "Windows 10.0.26100")
     assert call(runtime, "feedback.send", report=written(technical=technical(system="Windows 10.0.26100")))["status"] == "SENT"
+
+
+@pytest.mark.parametrize("account", ["max", "it", "notes", "Codex"])
+def test_an_account_that_is_a_word_of_mynotes_can_send_the_technical_data(runtime, service, monkeypatch, account):
+    """The codes, the versions and the model are never written by the student: only a message can have their name."""
+    monkeypatch.setattr(Path, "home", lambda: Path("/" + f"Users/{account}"))
+    for key in ("USER", "USERNAME", "LOGNAME"):
+        monkeypatch.setenv(key, account)
+    mine = technical(assistant={"chat": {"provider": "codex", "model": "gpt-5.1-codex-max"}, "notes": None})
+    assert call(runtime, "feedback.send", report=written(technical=mine))["status"] == "SENT"
+    for bad in (message(f"{account} is not defined"), {**mine, "assistant": {"chat": {"provider": "codex", "model": "x/" + f"home/{account}/model"}, "notes": None}},
+                {**mine, "assistant": {"chat": {"provider": "codex", "model": "x/" + "Users/luigi"}, "notes": None}}):
+        with pytest.raises(RpcError) as refused:
+            call(runtime, "feedback.send", report=written(technical=bad))
+        assert refused.value.data["code"] == "FEEDBACK_PRIVATE", "a name in a message, or a folder anywhere"
+
+
+@pytest.mark.parametrize("release, said", [
+    ({"NAME": "Debian GNU/Linux", "VERSION_ID": "12"}, "Linux Debian GNU Linux 12"), ({"NAME": "Pop!_OS", "VERSION_ID": "22.04"}, "Linux Pop_OS 22.04"),
+    ({"NAME": "Fedora Linux", "VERSION_ID": "43"}, "Linux Fedora Linux 43"), ({"NAME": "Arch Linux"}, "Linux Arch Linux"),
+    ({"NAME": "麒麟", "VERSION_ID": "V10"}, "Linux V10"), ({"NAME": "x" * 200}, "Linux " + "x" * 74),
+])
+def test_every_linux_can_be_named(monkeypatch, release, said):
+    monkeypatch.setattr(feedback, "sys", SimpleNamespace(platform="linux", stderr=sys.stderr))
+    monkeypatch.setattr(feedback, "os", SimpleNamespace(name="posix"))
+    monkeypatch.setattr(feedback.platform, "freedesktop_os_release", lambda: release)
+    assert feedback._system() == said and feedback.fits(said, feedback.TECHNICAL["system"])
 
 
 def test_the_technical_data_say_what_does_not_work_and_not_whose_it_is(tmp_path, monkeypatch):

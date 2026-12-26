@@ -194,9 +194,9 @@ export function AssistantSection() {
     if (!result.ok) actions.ui.toast({ message: why(result, a.statusFailed), tone: "danger" });
     else if (toInstall(status ?? undefined) && !toInstall(result.value.status)) void actions.settings.loadCatalog(draft.main.provider);
   };
-  const signIn = async () => {
+  const signIn = async (provider: string) => {
     setBusy("signin");
-    const result = await actions.settings.signIn(draft.main.provider);
+    const result = await actions.settings.signIn(provider);
     setBusy(null);
     actions.ui.toast(result.ok ? { message: a.signingIn, tone: "neutral" } : { message: why(result, a.statusFailed), tone: "danger" });
   };
@@ -209,6 +209,12 @@ export function AssistantSection() {
     else place(why(result, t.settings.saveFailed));
     return result.ok;
   };
+
+  const signInButton = (provider: string) => (
+    <Button size="sm" variant="soft" icon={KeyRound} loading={busy === "signin"} onClick={() => void signIn(provider)}>
+      {a.signIn}
+    </Button>
+  );
 
   const readAt = backendDate(mainCatalog?.value?.fetched_at);
   const catalogNote = () => {
@@ -230,9 +236,7 @@ export function AssistantSection() {
             {providers[draft.main.provider]?.version && <span className={styles.muted}>{providers[draft.main.provider]?.version}</span>}
             <span className={styles.spacer} />
             {status === "login_required" ? (
-              <Button size="sm" variant="soft" icon={KeyRound} loading={busy === "signin"} onClick={() => void signIn()}>
-                {a.signIn}
-              </Button>
+              signInButton(draft.main.provider)
             ) : (
               <Button size="sm" variant="ghost" icon={RotateCw} loading={busy === "check"} onClick={() => void check()}>
                 {a.checkAgain}
@@ -271,7 +275,7 @@ export function AssistantSection() {
             name={a.providers[provider] ?? provider}
             task={providers[provider]?.status === "missing" ? "install" : "update"}
             url={providers[provider]?.installUrl}
-            command={providers[provider]?.installCommand}
+            command={providers[provider]?.status === "missing" ? providers[provider]?.installCommand : providers[provider]?.updateCommand}
           />
         </Card>
       ))}
@@ -280,6 +284,13 @@ export function AssistantSection() {
         <div className={styles.cardStack}>
           <Toggle label={a.separateNotes} description={a.separateNotesBody} checked={draft.separate} onChange={(separate) => setDraft({ ...draft, separate })} />
           {draft.separate && <ChoiceFields idPrefix="notes" value={draft.notes} catalog={catalogs[draft.notes.provider]?.value ?? null} onChange={(notes) => setDraft({ ...draft, notes })} />}
+          {draft.separate && draft.notes.provider !== draft.main.provider && providers[draft.notes.provider]?.status === "login_required" && (
+            <div className={styles.statusLine}>
+              <StatusChip kind="assistant" status="login_required" />
+              <span className={styles.spacer} />
+              {signInButton(draft.notes.provider)}
+            </div>
+          )}
         </div>
       </Card>
 

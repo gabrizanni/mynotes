@@ -21,6 +21,22 @@ describe("startSync", () => {
     stop();
   });
 
+  it("asks an assistant again as soon as its sign-in ends", async () => {
+    const { app } = mockApp("default", { answers: { "provider.status": () => ({ exitCode: 0, data: { provider: "claude", status: "ready" } }) } });
+    const listeners = new Map<string, (event: unknown) => void>();
+    const on = app.rpc.on.bind(app.rpc);
+    vi.spyOn(app.rpc, "on").mockImplementation(((name: string, listener: (event: unknown) => void) => {
+      listeners.set(name, listener);
+      return on(name as never, listener as never);
+    }) as never);
+    const stop = startSync(app, { onBackendStatus: () => () => undefined });
+    listeners.get("job.started")?.({ jobId: "job-login", method: "provider.login", params: { provider: "claude" } });
+    listeners.get("job.finished")?.({ jobId: "job-login", state: "COMPLETED", exitCode: 0, result: { exitCode: 0, data: { provider: "claude", status: "ready" } } });
+    await settle();
+    expect(app.store.getState().settings.providers.claude?.status).toBe("ready");
+    stop();
+  });
+
   it("reads everything again for each new backend generation, once per generation", async () => {
     const { app, rpc } = mockApp("default");
     const call = vi.spyOn(rpc, "call");

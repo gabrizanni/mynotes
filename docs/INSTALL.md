@@ -18,13 +18,18 @@ MyNotes shows these steps, with a **Copy** button, when it does not find the pro
 1. Open the window where you type commands. Mac: press ⌘ and the space bar, type Terminal, press
    Return. Windows: press the Start key, type PowerShell, press Enter. Linux: press Ctrl+Alt+T.
 2. Paste the line of your assistant, press Enter and wait until it has finished.
-3. Close that window, open a new one, type the word in **Sign in** and press Enter.
+3. Codex and Antigravity: close that window, open a new one, type the word in **Sign in** and press
+   Enter. Claude Code: come back to MyNotes, which finds it by itself, and press **Sign in**. In a
+   terminal the word `claude` may not work, because its installer does not change the terminal's settings.
 
 | Assistant | Mac and Linux | Windows (PowerShell) | Sign in |
 | --- | --- | --- | --- |
 | [Codex](https://learn.chatgpt.com/docs/codex/cli) | `curl -fsSL https://chatgpt.com/codex/install.sh \| sh` | `powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 \| iex"` | `codex`, then Sign in with ChatGPT |
 | [Antigravity](https://antigravity.google/docs/cli/) | `curl -fsSL https://antigravity.google/cli/install.sh \| bash` | `irm https://antigravity.google/cli/install.ps1 \| iex` | `agy`, then Google in the browser |
-| [Claude Code](https://code.claude.com/docs/en/setup) | `curl -fsSL https://claude.ai/install.sh \| bash` | `irm https://claude.ai/install.ps1 \| iex` | `claude`, then your account in the browser |
+| [Claude Code](https://code.claude.com/docs/en/setup) | `curl -fsSL https://claude.ai/install.sh \| bash` | `irm https://claude.ai/install.ps1 \| iex` | **Sign in** in MyNotes, then your account in the browser |
+
+If MyNotes asks you to **update** the assistant, it gives you another line to paste: the one above
+updates Codex, but not Antigravity.
 
 MyNotes looks for the program again by itself. If it still does not find it, close MyNotes
 completely (on Windows: right-click its icon near the clock, then **Quit MyNotes**) and open it again.
