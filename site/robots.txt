@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://mynotes-app-fawn.vercel.app/sitemap.xml

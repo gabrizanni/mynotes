@@ -14,6 +14,7 @@
 - `validate_word_pipeline.py` verifies a synthetic Word pipeline separately from provider quality.
 - `bench_backend.py` measures CLI cold starts, import time, the former polling cycle and the `mynotes serve` round trips on a synthetic workspace; `--compare` prints a before/after table. No provider, network, ASR or Word renderer is used.
 - `cli_snapshot.py` records the exit code, stdout and stderr of deterministic commands on a synthetic workspace, so two checkouts can be compared with `diff -u`.
+- `site_release.py <tag>` writes the version, links, sizes and SHA-256 of a GitHub release into the pages of `site/`; run it after every release. `--check` changes nothing and fails if they differ, `--url https://…` sets the public address, `--ready` also fails while that address is missing. It needs `gh` and publishes nothing.
 - `build_base_template.py` extracts only Word design definitions from an operator-supplied reference into a content-free template; the reference is excluded from distribution.
 
 Keep scripts generic: no personal paths, credentials, calendar tokens or course-processing content. Packaging downloads must be versioned and verified, and must not read tools from a personal legacy project. [What was tried](../docs/VALIDATION.md).

@@ -1,17 +1,20 @@
 # Privacy
 
-**On your computer, always:** audio, transcription, your notebook, the Word files, courses, calendar
-links and settings. MyNotes has no account, no server and no statistics.
+**On your computer, always:** audio, transcription, the files of your notebook, the Word files,
+calendar links and settings. MyNotes has no account, no server and no statistics.
 
 **Sent to the assistant you chose, only when you ask for notes or write in its chat:** the transcript,
-the selected slides and pages of your notebook about that lesson, the relevant images, the notes of
-the earlier lessons of the course and what you told MyNotes about your studies and preferences. Your
+the selected slides, the pages of your notebook about that lesson (all of it, if it has no headings
+such as "Lesson 3"), the relevant images, the notes of the earlier lessons of the course, the name of
+the course with its modules and teachers, and what you wrote about the course, your studies and your
+preferences. In the chat, also what you write and the files the assistant opens to answer. Your
 account, its terms, its retention rules and its possible costs apply. MyNotes is therefore not an
 offline AI.
 
 **The assistant in the chat can do more than write.** Claude Code can only read files and run
-`mynotes` commands. Codex and Antigravity can also run other commands: the app warns you. The exact
-limits are in [SERVE.md](SERVE.md#what-the-agent-can-do).
+`mynotes` commands. Antigravity can only read and answer. Codex can also run other commands in the
+MyNotes folder, deleting files included: the app warns you. The exact limits are in
+[SERVE.md](SERVE.md#what-the-agent-can-do).
 
 **Other connections:** the components downloaded by setup (Python and its packages, the speech model,
 LibreOffice) and the calendars you connect. A calendar link can contain a private key: do not publish
