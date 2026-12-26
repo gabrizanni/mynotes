@@ -45,7 +45,7 @@ export const status = {
   assistant: {
     missing: "Not installed",
     incompatible: "Update needed",
-    signIn: "Sign in",
+    signIn: "Not signed in",
     unchecked: "Not checked",
     ready: "Ready",
   },
@@ -55,7 +55,7 @@ export const status = {
     missing: "Needs you",
     optional: "Optional",
     incompatible: "Update needed",
-    signIn: "Sign in",
+    signIn: "Not signed in",
   },
   unknown: "Status unknown",
 };

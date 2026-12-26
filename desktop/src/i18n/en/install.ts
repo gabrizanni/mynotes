@@ -2,7 +2,7 @@
 export const install = {
   title: (name: string) => `Install ${name}`,
   updateTitle: (name: string) => `Update ${name}`,
-  notTheApp: (name: string) => `It isn't the ${name} app or website: MyNotes needs the program that runs in a terminal.`,
+  notTheApp: (name: string) => `The ${name} app and website are not enough: MyNotes uses a separate program, installed with a command.`,
   open: {
     mac: "Open Terminal: press ⌘ and the space bar, type Terminal and press Return.",
     windows: "Open PowerShell: press the Start key, type PowerShell and press Enter.",
@@ -44,6 +44,6 @@ export const install = {
     linux: "Finished and it still doesn't find it? Close MyNotes completely (Quit MyNotes, from its icon) and open it again.",
   },
   page: "Not working? Open the official page",
-  signInUnchecked: "You sign in from a terminal, just once. MyNotes can't check it: you see it at the first message.",
+  signInUnchecked: "You sign in just once, with a command. MyNotes can't check it: if it is missing, it tells you at the first message.",
   howToSignIn: "How to sign in",
 };

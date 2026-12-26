@@ -7,6 +7,24 @@ import type { Page } from "@playwright/test";
 
 import type { Messages } from "../../src/i18n/en";
 
+/** The system the page thinks it is on: its words, its keys and the way to install an assistant change with it. */
+export type Os = "mac" | "windows" | "linux";
+
+const SYSTEMS: Record<Os, { platform: string; userAgent: string }> = {
+  mac: { platform: "MacIntel", userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)" },
+  windows: { platform: "Win32", userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36 Edg/140.0.0.0" },
+  linux: { platform: "Linux x86_64", userAgent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15" },
+};
+
+/** Before the page is opened; without it the page is on the system that takes the picture. */
+export async function onSystem(page: Page, os: Os | undefined): Promise<void> {
+  if (!os) return;
+  await page.addInitScript((system) => {
+    Object.defineProperty(navigator, "platform", { get: () => system.platform });
+    Object.defineProperty(navigator, "userAgent", { get: () => system.userAgent });
+  }, SYSTEMS[os]);
+}
+
 export interface Scene {
   name: string;
   /** Path before the hash: "/" or "/__gallery". */
@@ -15,6 +33,7 @@ export interface Scene {
   scenario: string;
   /** Fixed clock (UTC); fixtures describe Thursday 26 November 2026 in Europe/Rome. */
   time: string;
+  os?: Os;
   fullPage?: boolean;
   /** Interaction before the shot (open a dialog, a popover, the palette). */
   act?: (page: Page) => Promise<void>;
@@ -42,6 +61,28 @@ export const THEMES = ["light", "dark"] as const;
 // Rendered by onboarding.shots.ts as tests/shots/onboarding-<step>-<state>-<lang>-<theme>.png.
 // `seed` writes the app's onboarding.json (local storage) before load; `act` drives the page.
 export { ONBOARDING_SCENES, type OnboardingScene } from "./onboarding.scenes";
+/** The button of the sidebar that opens "Report a problem or an idea". */
+const openFeedback = async (page: Page) => {
+  await page.getByRole("button", { name: /^(Feedback|Segnala)$/ }).click();
+  await page.getByRole("dialog").getByRole("textbox").first().waitFor();
+};
+const writeFeedback = async (page: Page) => {
+  await openFeedback(page);
+  await page.getByRole("dialog").getByRole("textbox").first().fill("La registrazione di Microeconomics si è fermata dopo dieci minuti.");
+};
+const send = (page: Page) => page.getByRole("dialog").getByRole("button", { name: /^(Send|Invia)$/ }).click();
+const openAssistant = async (page: Page) => {
+  await page.keyboard.press("ControlOrMeta+j");
+  await page.getByRole("complementary").getByRole("textbox").waitFor();
+};
+/** The page scrolls inside the window: all of a long one is seen in a taller window. */
+const tall = async (page: Page) => {
+  await page.setViewportSize({ width: 1200, height: 1100 });
+};
+const ask = async (page: Page) => {
+  await page.locator("main").getByRole("button", { name: /^(It's a lesson|È una lezione)/ }).first().click();
+};
+
 const SETTINGS_SECTIONS = ["assistant", "transcription", "recording", "calendars", "general", "profile", "diagnostics"] as const;
 
 export const WORKSPACE_SCENES: Scene[] = [
@@ -179,6 +220,155 @@ export const WORKSPACE_SCENES: Scene[] = [
     scenario: "workspace",
     time: "2026-11-26T09:42:00Z",
   })),
+  // The assistant's program is not there, or is signed in to by hand: the steps are not the same on every system.
+  { name: "settings-assistant-missing-windows", path: "/", hash: "#/settings/assistant", scenario: "agy-missing-windows", time: "2026-11-26T09:42:00Z", os: "windows", act: tall },
+  { name: "settings-assistant-missing-mac", path: "/", hash: "#/settings/assistant", scenario: "agy-missing", time: "2026-11-26T09:42:00Z", os: "mac", act: tall },
+  { name: "settings-assistant-missing-linux", path: "/", hash: "#/settings/assistant", scenario: "agy-missing", time: "2026-11-26T09:42:00Z", os: "linux", act: tall },
+  {
+    name: "settings-assistant-by-hand",
+    path: "/",
+    hash: "#/settings/assistant",
+    scenario: "agy-unverified",
+    time: "2026-11-26T09:42:00Z",
+    os: "windows",
+    act: async (page) => {
+      await page.getByRole("button", { name: /^(How to sign in|Come accedere)$/ }).click();
+    },
+  },
+  { name: "settings-assistant-login", path: "/", hash: "#/settings/assistant", scenario: "signin-login", time: "2026-11-26T09:42:00Z", os: "windows" },
+  // What each calendar records and what it does not, and the question for one connected before that was asked.
+  {
+    name: "settings-calendars-empty",
+    path: "/",
+    hash: "#/settings/calendars",
+    scenario: "no-calendar",
+    time: "2026-11-26T09:42:00Z",
+    act: async (page) => {
+      await page.locator("main form button[aria-expanded]").click();
+    },
+  },
+  { name: "settings-calendars-mixed", path: "/", hash: "#/settings/calendars", scenario: "calendar-mixed", time: "2026-11-26T09:42:00Z" },
+  { name: "settings-calendars-ask", path: "/", hash: "#/settings/calendars", scenario: "calendar-mixed", time: "2026-11-26T09:42:00Z", act: ask },
+  { name: "settings-calendars-nothing", path: "/", hash: "#/settings/calendars", scenario: "calendar-nothing", time: "2026-11-26T09:42:00Z" },
+  { name: "settings-calendars-old", path: "/", hash: "#/settings/calendars", scenario: "calendar-old", time: "2026-11-26T09:42:00Z" },
+  {
+    name: "settings-calendars-old-narrow",
+    path: "/",
+    hash: "#/settings/calendars",
+    scenario: "calendar-old",
+    time: "2026-11-26T09:42:00Z",
+    act: async (page) => {
+      await page.setViewportSize({ width: 960, height: 640 });
+      await openAssistant(page);
+    },
+  },
+  { name: "today-calendar-old", path: "/", hash: "#/today", scenario: "calendar-old", time: "2026-11-26T09:42:00Z" },
+  { name: "calendar-nothing", path: "/", hash: "#/calendar", scenario: "calendar-nothing", time: "2026-11-26T09:42:00Z" },
+  // The ⋯ of a course, beside its title and in the sidebar.
+  {
+    name: "courses-menu",
+    path: "/",
+    hash: "#/courses/STAT/lessons",
+    scenario: "course",
+    time: "2026-11-26T09:42:00Z",
+    act: async (page) => {
+      await page.locator("main").getByRole("button", { name: /Statistics$/ }).first().click();
+      await page.getByRole("menu").waitFor();
+    },
+  },
+  {
+    name: "courses-menu-sidebar",
+    path: "/",
+    hash: "#/courses/STAT/lessons",
+    scenario: "course",
+    time: "2026-11-26T09:42:00Z",
+    act: async (page) => {
+      await page.getByRole("navigation").first().getByRole("button", { name: /Microeconomics$/ }).click();
+      await page.getByRole("menu").waitFor();
+    },
+  },
+  {
+    name: "courses-general-assistant",
+    path: "/",
+    hash: "#/courses/STAT/general",
+    scenario: "course",
+    time: "2026-11-26T09:42:00Z",
+    act: async (page) => {
+      await page.setViewportSize({ width: 960, height: 640 });
+      await openAssistant(page);
+    },
+  },
+  { name: "feedback", path: "/", hash: "#/today", scenario: "default", time: "2026-11-26T09:42:00Z", act: openFeedback },
+  {
+    name: "feedback-preview",
+    path: "/",
+    hash: "#/today",
+    scenario: "default",
+    time: "2026-11-26T09:42:00Z",
+    act: async (page) => {
+      await writeFeedback(page);
+      await page.getByRole("dialog").getByRole("button", { name: /^(See exactly|Vedi esattamente)/ }).click();
+    },
+  },
+  {
+    name: "feedback-empty",
+    path: "/",
+    hash: "#/today",
+    scenario: "default",
+    time: "2026-11-26T09:42:00Z",
+    act: async (page) => {
+      await openFeedback(page);
+      await send(page);
+    },
+  },
+  {
+    name: "feedback-sent",
+    path: "/",
+    hash: "#/today",
+    scenario: "default",
+    time: "2026-11-26T09:42:00Z",
+    act: async (page) => {
+      await writeFeedback(page);
+      await send(page);
+      await page.getByRole("dialog").getByRole("status").first().waitFor();
+    },
+  },
+  {
+    name: "feedback-saved",
+    path: "/",
+    hash: "#/today",
+    scenario: "feedback-offline",
+    time: "2026-11-26T09:42:00Z",
+    act: async (page) => {
+      await writeFeedback(page);
+      await send(page);
+      await page.getByRole("dialog").getByRole("status").first().waitFor();
+    },
+  },
+  {
+    name: "feedback-narrow",
+    path: "/",
+    hash: "#/today",
+    scenario: "default",
+    time: "2026-11-26T09:42:00Z",
+    act: async (page) => {
+      await page.setViewportSize({ width: 960, height: 640 });
+      await openAssistant(page);
+      await openFeedback(page);
+    },
+  },
+  {
+    // The narrowest window, with enlarged text: the button of the sidebar beside the assistant.
+    name: "feedback-button-narrow",
+    path: "/",
+    hash: "#/today",
+    scenario: "default",
+    time: "2026-11-26T09:42:00Z",
+    act: async (page) => {
+      await page.setViewportSize({ width: 768, height: 512 });
+      await openAssistant(page);
+    },
+  },
   {
     name: "palette",
     path: "/",

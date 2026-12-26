@@ -87,7 +87,7 @@ describe("an assistant that is not installed", () => {
     vi.spyOn(navigator, "platform", "get").mockReturnValue("Win32");
     const { user, logins } = await open("agy", () => ({ status: "missing", ...INSTALL }));
     expect(await screen.findByRole("heading", { name: "Install Antigravity" })).toBeTruthy();
-    expect(screen.getByText(/isn't the Antigravity app or website/)).toBeTruthy();
+    expect(screen.getByText(/The Antigravity app and website are not enough/)).toBeTruthy();
     expect(screen.getByText(/press the Start key, type PowerShell/)).toBeTruthy();
     expect(screen.getByText(/type agy and press Enter/)).toBeTruthy();
     expect(screen.getByText(/Close MyNotes completely/)).toBeTruthy();
@@ -121,7 +121,7 @@ describe("an assistant that is not installed", () => {
   it("is looked for again by itself, also on the return to the window, until it is there", async () => {
     let status = "missing";
     const { checks } = await open("claude", () => ({ status, ...INSTALL }));
-    expect(await screen.findByText(/isn't the Claude Code app or website/)).toBeTruthy();
+    expect(await screen.findByText(/The Claude Code app and website are not enough/)).toBeTruthy();
     const asked = checks();
     window.dispatchEvent(new Event("focus"));
     await waitFor(() => expect(checks()).toBe(asked + 1));

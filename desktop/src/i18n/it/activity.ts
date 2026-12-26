@@ -10,7 +10,7 @@ export const activity: Messages["activity"] = {
   notesJobs: "Lavori sugli appunti",
   pauseAll: "Metti tutto in pausa",
   resumeAll: "Riprendi tutto",
-  atTheSameTime: "In contemporanea",
+  atTheSameTime: "Trascrizioni insieme",
   atTheSameTimeHint: "Più lavori insieme sono più rapidi ma impegnano di più il computer.",
   transcribeAll: (n: number) => plural("it", n, { one: "Trascrivila", other: `Trascrivile tutte (${n})` }),
   showAll: (n: number) => `Mostrale tutte (${n})`,

@@ -8,6 +8,7 @@ import { AssistantGuide } from "../../AssistantGuide";
 import { useRecheck } from "../../useRecheck";
 import { useOnboarding } from "../controller";
 import { AUTO_ADVANCE_MS, commandReady, LOGIN_POLL_MS, LOGIN_TIMEOUT_MS, PROVIDERS, signInPhase, type Provider } from "../model";
+import { osFamily } from "../platform";
 import styles from "../Onboarding.module.css";
 import { jobOutcome, untilJobFinished } from "../../../rpc/jobs";
 import type { ProviderStatus } from "../../../rpc/schema";
@@ -100,7 +101,7 @@ export function AssistantStep() {
         </p>
       )}
       {setup.phase === "complete" && <p className={styles.note}>{speech.state ? a.modelToo : a.installed}</p>}
-      {setupKnown && (setup.phase === "idle" || setup.phase === "failed") && <p className={styles.note}>{a.startsSetup}</p>}
+      {setupKnown && (setup.phase === "idle" || setup.phase === "failed") && <p className={styles.note}>{a.startsSetup(osFamily() === "mac" ? 1 : 2)}</p>}
     </StepLayout>
   );
 }
@@ -191,12 +192,9 @@ export function SignInStep() {
     case "checking":
       primary = { label: s.action, onSelect: () => undefined, loading: true };
       break;
+    // The title and the chip say it already: the steps come at once, in sight also in a low window.
     case "missing":
-      message = { tone: "danger", text: s.missing(providerName) };
-      primary = { label: s.checkAgain, onSelect: () => void check(), loading: checking };
-      break;
     case "incompatible":
-      message = { tone: "warning", text: s.incompatible(providerName) };
       primary = { label: s.checkAgain, onSelect: () => void check(), loading: checking };
       break;
     case "unverified":
@@ -241,38 +239,36 @@ export function SignInStep() {
       secondary={phase === "ready" || phase === "installing" ? [] : [{ label: s.later, onSelect: () => skip("sign-in") }]}
     >
       <Card padding="lg">
-        <div className={styles.stack} aria-live="polite">
-          <div className={styles.offRow}>
-            <span className="type-heading">{providerName}</span>
-            {status !== null && !failed && <StatusChip kind="assistant" status={status} />}
+        <div className={styles.stack}>
+          <div className={styles.stack} aria-live="polite">
+            <div className={styles.offRow}>
+              <span className="type-heading">{providerName}</span>
+              {status !== null && !failed && <StatusChip kind="assistant" status={status} />}
+            </div>
+            {(phase === "checking" || phase === "installing") && (
+              <p className={styles.liveLine}>
+                <Icon icon={LoaderCircle} size={20} className={styles.spin} />
+                {phase === "installing" ? s.installing : s.checking}
+              </p>
+            )}
+            {phase === "waiting" && status !== "unverified" && (
+              <p className={styles.liveLine}>
+                <Icon icon={LoaderCircle} size={20} className={styles.spin} />
+                {s.waiting}
+              </p>
+            )}
+            {phase === "ready" && (
+              <p className={styles.liveLine}>
+                <Icon icon={CircleCheck} size={20} className={styles.success} />
+                {s.ready(providerName)}
+              </p>
+            )}
+            {message && <Banner tone={message.tone}>{message.text}</Banner>}
+            {provider !== "agy" && (phase === "login_required" || phase === "waiting") && <p className={styles.note}>{t.install.inBrowser[provider]}</p>}
           </div>
-          {(phase === "checking" || phase === "installing") && (
-            <p className={styles.liveLine}>
-              <Icon icon={LoaderCircle} size={20} className={styles.spin} />
-              {phase === "installing" ? s.installing : s.checking}
-            </p>
-          )}
-          {phase === "waiting" && status !== "unverified" && (
-            <p className={styles.liveLine}>
-              <Icon icon={LoaderCircle} size={20} className={styles.spin} />
-              {s.waiting}
-            </p>
-          )}
-          {phase === "ready" && (
-            <p className={styles.liveLine}>
-              <Icon icon={CircleCheck} size={20} className={styles.success} />
-              {s.ready(providerName)}
-            </p>
-          )}
-          {message && <Banner tone={message.tone}>{message.text}</Banner>}
-          {provider !== "agy" && (phase === "login_required" || phase === "waiting") && <p className={styles.note}>{t.install.inBrowser[provider]}</p>}
+          {guide && <AssistantGuide provider={provider} name={providerName} task={guide} url={answer?.install_url} command={guide === "update" ? answer?.update_command : answer?.install_command} />}
         </div>
       </Card>
-      {guide && (
-        <Card padding="lg">
-          <AssistantGuide provider={provider} name={providerName} task={guide} url={answer?.install_url} command={guide === "update" ? answer?.update_command : answer?.install_command} />
-        </Card>
-      )}
     </StepLayout>
   );
 }

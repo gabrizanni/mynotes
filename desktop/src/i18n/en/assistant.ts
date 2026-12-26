@@ -18,7 +18,7 @@ export const assistant = {
     },
     other: {
       study: ["What is left for me to do?", "Go over the last lessons with me"],
-      act: ["Prepare the notes of the last lesson", "Set up recordings from my calendar"],
+      act: ["Prepare the notes of the last lesson", "How do I connect my calendar?"],
     },
   },
   composerLabel: "Message",

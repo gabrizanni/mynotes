@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { recordShortcut } from "../../app/platform";
 import { useRecordShortcut } from "../../app/useRecordShortcut";
 import { useNow } from "../../app/useNow";
-import { Banner, Button, Card, Segmented, Select, StatusChip, Stepper, TextField, Toggle } from "../../components";
+import { Banner, Button, Card, Disclosure, Segmented, Select, StatusChip, Stepper, TextField, Toggle } from "../../components";
 import { useI18n } from "../../i18n";
 import type { CaptureSource } from "../../rpc";
 import { attempts } from "../../rpc/recorder";
@@ -462,6 +462,13 @@ export function CalendarsSection() {
       <Card title={c.add} description={c.addBody} headingLevel={3}>
         <form className={styles.cardStack} onSubmit={(event) => void submit(event)} noValidate>
           <TextField id="settings-calendar-url" label={c.url} type="url" placeholder={c.urlPlaceholder} value={url} error={error ?? undefined} onChange={(event) => setUrl(event.target.value)} />
+          <Disclosure label={t.onboarding.schedule.guideTitle}>
+            <ol className={styles.guide}>
+              {t.onboarding.schedule.guide.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ol>
+          </Disclosure>
           <div className={styles.fieldRow}>
             <TextField label={c.from} type="date" value={from} onChange={(event) => setFrom(event.target.value)} />
             <TextField label={c.until} type="date" value={until} error={datesError ? c.invalidDates : undefined} onChange={(event) => setUntil(event.target.value)} />

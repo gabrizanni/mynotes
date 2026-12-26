@@ -42,7 +42,7 @@ describe("AssistantPanel", () => {
     const { app, rpc } = renderPanel({ simulate: false });
     const offered = () => screen.getAllByRole("listitem").map((item) => item.textContent);
     await screen.findByRole("button", { name: "What is left for me to do?" });
-    expect(offered()).toContain("Set up recordings from my calendar");
+    expect(offered()).toContain("How do I connect my calendar?");
     act(() => app.actions.ui.navigate({ name: "lesson", id: "STAT-L06" }));
     expect(offered()).toEqual(["Quiz me on this lesson", "Explain this lesson in five lines", "What do I need from the earlier lessons to follow it?", "Make the notes of this lesson more concise", "Undo the last update"]);
     const { data } = await rpc.call("config.get");

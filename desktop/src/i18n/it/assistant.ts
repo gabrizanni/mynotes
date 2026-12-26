@@ -21,7 +21,7 @@ export const assistant: Messages["assistant"] = {
     },
     other: {
       study: ["Cosa mi resta da fare?", "Fammi un ripasso delle ultime lezioni"],
-      act: ["Prepara gli appunti dell'ultima lezione", "Imposta le registrazioni dal mio calendario"],
+      act: ["Prepara gli appunti dell'ultima lezione", "Come collego il mio calendario?"],
     },
   },
   composerLabel: "Messaggio",

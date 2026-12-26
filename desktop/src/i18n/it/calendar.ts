@@ -133,8 +133,8 @@ export const calendar: Messages["calendar"] = {
     empty: "Da oggi in poi questo calendario non ha niente in programma.",
     everything: (n: number, calendar: string) =>
       plural("it", n, {
-        one: `1 evento senza corso di «${calendar}» viene registrato col microfono: è una lezione?`,
-        other: `${n} eventi senza corso di «${calendar}» vengono registrati col microfono: sono lezioni?`,
+        one: `1 evento di «${calendar}» non ha un corso, ma viene registrato col microfono: è una lezione?`,
+        other: `${n} eventi di «${calendar}» non hanno un corso, ma vengono registrati col microfono: sono lezioni?`,
       }),
     everythingYes: "Sì, registra tutto",
     everythingNo: "No, solo le lezioni dei corsi",
