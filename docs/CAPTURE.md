@@ -9,8 +9,11 @@ Capture**. This page is about the Mac recorder and what the three systems share;
 ## From the app
 
 - **Settings → Calendars** connects an HTTPS, `webcal` or private Google iCal address, with the first
-  and last day of lessons. **Calendar** shows the lessons and lets you change time and title or leave
-  one out: your changes stay on this computer, survive a refresh and are never written to the calendar.
+  and last day of lessons. Only the events with the name of one of your courses are recorded: the page lists
+  them by name, with the ones that are not, and lets you move a name from one list to the other. You can also
+  have every event with a time recorded, for a calendar that has nothing but lessons.
+- **Calendar** shows the lessons and lets you change time and title or leave one out: your changes stay on
+  this computer, survive a refresh and are never written to the calendar.
 - **Settings → Recording** turns the recorder and the automatic recording on and off, sets the margins
   and the folder, and tests the microphone. Automatic recording starts turned off.
 - **The computer must be on and awake, with the lid open.** Capture keeps it from falling asleep only
@@ -83,7 +86,8 @@ mynotes capture sync
 mynotes capture schedule
 ```
 
-`match` is a case-insensitive substring of the event title. Only matched lectures
+`mappings` are for a calendar whose titles are not the names of the courses; without them the calendar is
+read as the next section says. `match` is a case-insensitive substring of the event title. Only matched lectures
 are imported; multiple matches require review. Known `L01`, `Lesson 1`,
 `Lecture 1`, and `Lezione 1` title forms supply official numbers. Otherwise the
 configured first number starts a stable sequence. Recurrence identity uses the
@@ -110,7 +114,26 @@ lesson still to come disappears at once the refresh fails and the schedule stays
 teaching period includes the day of a `periodEnd` at midnight. It is bounded to 550 days, feeds to ten sources and downloads to ten
 MB each. Refreshes require no AI runtime.
 
-In complete-calendar mode, malformed events and recurrence groups are isolated
+### Without mappings: which events are recorded
+
+`importMode` says what is recorded of a calendar that is read whole:
+
+- `courses`, when nothing is said: the events with the name, the code or an alias of a course. The others stay
+  in the schedule as `CANCELLED`, with `reasonCode` `NOT_A_LESSON`: a personal calendar can be connected
+  without the microphone ever opening for a dinner.
+- `all_timed`: every event with a time.
+
+```sh
+mynotes capture dashboard --json    # sources[].titles: what is recorded, by name
+mynotes capture set-import-mode --source ID --mode courses
+mynotes capture exclude-title --source ID --title "Office hours"
+```
+
+`set-import-mode` counts at once, without a network. `exclude-title` says that a name is not a lesson, whatever its
+words. The opposite is `capture assign` with `"rule": {"match": "NAME", "exact": true}`. Both last through every
+refresh. A calendar connected as `all_timed` before `courses` was there stays as it is, until somebody chooses.
+
+Malformed events and recurrence groups are isolated
 so unrelated valid lessons can still be scheduled. A cancellation needs only its
 calendar identity; missing timing fields in a cancellation do not make it a
 timing error. Course assignments are reconciled before validation. Changes to
@@ -244,8 +267,8 @@ audio segments are retained rather than overwritten when recording resumes.
 ## Connect and check in one step
 
 Use `mynotes capture connect --file calendar-source.json --json` for a verified
-connection. It accepts the subscription payload above, or `importMode: all_timed`
-with optional mappings. The command resolves the URL, downloads once and validates
+connection. It accepts the subscription payload above, or a link with no mappings:
+then only the lessons of the courses are recorded (see below). The command resolves the URL, downloads once and validates
 the calendar before writing a new source or schedule. A valid feed with no events
 in the selected period is a successful connection with a warning. The selected
 period/timezone is not replaced by Google display parameters.

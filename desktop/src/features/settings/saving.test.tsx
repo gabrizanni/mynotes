@@ -221,9 +221,9 @@ describe("what a button leads to", () => {
   });
 });
 
-it("counts one lesson and one course in the singular", () => {
-  expect(en.settings.calendars.summary(1, 1)).toBe("1 lesson · 1 course");
-  expect(italian.settings.calendars.summary(1, 2)).toBe("1 lezione · 2 corsi");
+it("counts one lesson and one event in the singular", () => {
+  expect(en.calendar.titles.lessons(1, "Mon Nov 30, 09:00")).toBe("1 lesson: Mon Nov 30, 09:00");
+  expect(italian.calendar.titles.everything(1, "Orario")).toBe("1 evento senza corso di «Orario» viene registrato col microfono: è una lezione?");
 });
 
 it("does not ask for a calendar whose end comes before its start", async () => {

@@ -17,7 +17,7 @@ from test_capture_queue import ws, audio, fake_registry, claim
 
 
 def source(**changes):
-    return subscription(importMode='all_timed',mappings=[],**changes)
+    return subscription(**{'importMode':'all_timed','mappings':[],**changes})
 
 
 def capable(store, monkeypatch):
@@ -151,11 +151,13 @@ def test_saved_rule_survives_sync_and_invalidates_old_http_validators(store,monk
     capture.sync(store);event=store.schedule()['events'][0]
     assert len(links.pending(store)['items'])==1
     links.assign(store,{'assignments':[{'recordingID':event['recordingID'],'courseCode':'MATH','lessonNumber':9,'rule':{'match':'New subject'}}]})
-    assert not capture.read_json(store.directory/'sync.json')['sources']
+    assert capture.read_json(store.directory/'sync.json')['sources']['teaching']['lastSuccess']  # The page still says when it was read.
     assert store.schedule()['events'][0]['recordingID']==event['recordingID']
     assert not links.pending(store)['items']
-    monkeypatch.setattr(capture,'download',lambda *_:(feed(component(title='New subject 9'),component(uid='second',title='New subject workshop',start='20261013T100000Z',end='20261013T110000Z')),{}))
-    capture.sync(store)
+    asked=[]
+    monkeypatch.setattr(capture,'download',lambda _,metadata:(asked.append(metadata) or feed(component(title='New subject 9'),component(uid='second',title='New subject workshop',start='20261013T100000Z',end='20261013T110000Z')),{}))
+    capture.sync(store,if_due=True)
+    assert asked==[{}]
     assert all(e['courseCode']=='MATH' for e in store.schedule()['events'])
 
 

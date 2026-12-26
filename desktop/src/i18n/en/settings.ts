@@ -108,7 +108,6 @@ export const settings = {
     empty: "No calendar connected yet.",
     lastRefresh: (when: string) => `Refreshed ${when}`,
     neverRefreshed: "Not refreshed yet",
-    summary: (lessons: number, courses: number) => `${plural("en", lessons, { one: "1 lesson", other: `${lessons} lessons` })} · ${plural("en", courses, { one: "1 course", other: `${courses} courses` })}`,
     leftOut: {
       count: (n: number) => plural("en", n, { one: "1 event left out", other: `${n} events left out` }),
       reasons: {
@@ -126,9 +125,6 @@ export const settings = {
       more: (n: number) => `and ${n} more`,
       untitled: "Untitled",
     },
-    mode: "Record",
-    modeMapped: "Matching courses",
-    modeAll: "Every timed event",
     refresh: "Refresh",
     remove: "Remove",
     removeTitle: (label: string) => `Remove ${label}?`,

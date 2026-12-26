@@ -110,7 +110,6 @@ export const settings: Messages["settings"] = {
     empty: "Ancora nessun calendario collegato.",
     lastRefresh: (when: string) => `Aggiornato ${when}`,
     neverRefreshed: "Non ancora aggiornato",
-    summary: (lessons: number, courses: number) => `${plural("it", lessons, { one: "1 lezione", other: `${lessons} lezioni` })} · ${plural("it", courses, { one: "1 corso", other: `${courses} corsi` })}`,
     leftOut: {
       count: (n: number) => plural("it", n, { one: "1 evento lasciato fuori", other: `${n} eventi lasciati fuori` }),
       reasons: {
@@ -128,9 +127,6 @@ export const settings: Messages["settings"] = {
       more: (n: number) => plural("it", n, { one: "e un altro", other: `e altri ${n}` }),
       untitled: "Senza titolo",
     },
-    mode: "Registra",
-    modeMapped: "I corsi riconosciuti",
-    modeAll: "Ogni evento con orario",
     refresh: "Aggiorna",
     remove: "Rimuovi",
     removeTitle: (label: string) => `Rimuovere ${label}?`,

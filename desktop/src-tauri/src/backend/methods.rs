@@ -55,6 +55,7 @@ pub const METHODS: &[(&str, Lane)] = &[
     ("capture.disable", Lane::Job),
     ("capture.editLesson", Lane::Slow),
     ("capture.enable", Lane::Job),
+    ("capture.excludeTitle", Lane::Slow),
     ("capture.import", Lane::Slow),
     ("capture.pause", Lane::Slow),
     ("capture.pending", Lane::Fast),

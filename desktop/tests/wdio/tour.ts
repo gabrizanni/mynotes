@@ -190,7 +190,7 @@ async function first(step: Do): Promise<void> {
   await step("files", async (w) => { await w.click(o.style.use); await w.see(o.steps.files, 180); }, "files");
   await step("word", async (w) => { await w.click(go, true); await w.see(o.steps.word); }, "word");
   await step("schedule", async (w) => { await w.click(go, true); await w.see(o.steps.schedule); }, "schedule");
-  await step("schedule-wrong", async (w) => { await w.fill(o.schedule.url, "http://example.org/timetable.ics"); await w.click(o.schedule.preview); await w.see(o.schedule.errors.scheme); });
+  await step("schedule-wrong", async (w) => { await w.fill(o.schedule.url, "http://example.org/timetable.ics"); await w.click(o.schedule.connect); await w.see(o.schedule.errors.scheme); });
   await step("microphone", async (w) => { await w.click(o.window.skip); await w.see(o.steps.microphone); }, "microphone");
   await step("microphone-live", async (w) => { await w.click(o.microphone.test); await w.see(o.microphone.left, 60); });
   await step("microphone-saved", (w) => w.see(o.microphone.question, 100));

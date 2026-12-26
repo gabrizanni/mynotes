@@ -674,6 +674,45 @@ show; `startsAt` is an instant, a day (`2026-10-12`) or `null`; `title` can be e
 | `INVALID_EVENT` | The calendar has data for it that cannot be read. |
 | `UNKNOWN_COURSE` | Its course is no longer in MyNotes. |
 
+### Which events are lessons
+
+A calendar can have the student's own events besides the lessons, and the recorder opens the microphone.
+`importMode` says what is recorded of it:
+
+| `importMode` | What is recorded |
+| --- | --- |
+| `courses`, for a new calendar unless it says otherwise | The events that have a course. The others are in `events` too, with `eligibility: "CANCELLED"` and `reasonCode: "NOT_A_LESSON"` |
+| `all_timed` | Every event with a time, except the names that the student said are not lessons |
+| `mapped`, also when `mappings` come without an `importMode` | The older way: only the titles of `mappings`, each with its `firstLesson`; the other events are not read |
+
+An event has a course when its title has the name, the code or an alias of one, by a `rule` of
+`capture.assign`, or because the student gave it one. `capture.editLesson` with `recordingEnabled: true` has
+one event recorded all the same; in `capture.dashboard` the `recordingEnabled` of a `NOT_A_LESSON` event is
+`false` until then.
+
+Each source of `capture.dashboard` has `titles`, worked out from the events at every read: what the calendar
+still has to come, by name, the most frequent first.
+
+```json
+{"title": "Diritto Internazionale", "courseCode": "DIR", "count": 48, "records": 47,
+ "next": "2027-01-12T09:30:00Z", "eventIDs": ["..."]}
+```
+
+`courseCode` can be `null`. `records` is how many of the `count` events are recorded: fewer when some are left
+out, or are at the time of another lesson. `next` is the first that is recorded, or the first when none is. The
+number of a lesson is not part of a name: "Statistics, Lesson 3" and "Statistics, Lesson 4" are one, "Physics 1"
+and "Physics 2" are two. What the calendar cancelled, or no longer has, is not there.
+
+- `capture.setImportMode` takes effect at once, without a download, and keeps what is known of the calendar.
+  It answers `{status: "UPDATED", sourceID, importMode, refresh}`; `refresh: true`, only to or from `mapped`,
+  means that the calendar has to be read again: `capture.sync` does it, or the next refresh by itself. A
+  recording under way goes on to its end.
+- `capture.excludeTitle {source, title}`: what has this name is not a lesson, now and at every refresh, also with
+  the words of a course in it. It answers `{status: "EXCLUDED", sourceID, title}`. `capture.assign` with a
+  `rule` for the same name undoes it. A lesson already begun keeps its course.
+- `modeChosen` of a source is `true` after `capture.setImportMode`. While it is `false`, nobody was asked whether the
+  events without a course of an `all_timed` calendar are lessons: ask, and send the answer, `courses` or `all_timed`.
+
 ## Connecting a course folder again
 
 `course.link` finds the course Word in the folder that was chosen when it is no
@@ -814,9 +853,10 @@ The list is inside the object that the command reads from its file, hence the
 name twice. One call takes recordings and calendar events (`recordingID`) or
 texts (`transcriptID`), not both, and saves all the rows or none. Without
 `lessonNumber` the engine reads the number in the title; `null` leaves it for
-later. `rule` gives the course to every later event of the same calendar whose
-title contains those words, before any other way of recognizing it: only for a
-calendar with `importMode: "all_timed"`.
+later. `rule` gives the course to every event still to come of the same calendar whose
+title contains those words, before any other way of recognizing it, at once and at every
+refresh: not for a calendar with `importMode: "mapped"`. With `exact: true` it takes only the
+events with that name (see Which events are lessons), and comes before the rules on words.
 
 `status: "ASSIGNED"` means that the next `library.list` shows the course and the
 number that were asked for, on the recording and on its lesson. Audio given to a
@@ -1162,6 +1202,7 @@ most 80 characters. `message` is 1 to 20 000 characters.
 | `capture.disable` | job | — | `{jobId, job}`; then `job.finished.result` = `{exitCode, data}` of `mynotes capture disable` | `job.started`, `job.progress`, `job.output`, `job.finished` | -32602; the command's error in `job.finished.error` (-32001) |
 | `capture.editLesson` | slow | `event`: string<br>`patch`: json | `{exitCode, data}` of `mynotes capture edit-lesson` | — | -32602, -32001 |
 | `capture.enable` | job | — | `{jobId, job}`; then `job.finished.result` = `{exitCode, data}` of `mynotes capture enable` | `job.started`, `job.progress`, `job.output`, `job.finished` | -32602; the command's error in `job.finished.error` (-32001) |
+| `capture.excludeTitle` | slow | `source`: string<br>`title`: string | `{exitCode, data}` of `mynotes capture exclude-title` | — | -32602, -32001 |
 | `capture.import` | slow | `events`: json | `{exitCode, data}` of `mynotes capture import` | — | -32602, -32001 |
 | `capture.pause` | slow | — | `{exitCode, data}` of `mynotes capture pause` | — | -32602, -32001 |
 | `capture.pending` | fast | — | `{exitCode, data}` of `mynotes capture pending` | — | -32602, -32001 |
@@ -1169,7 +1210,7 @@ most 80 characters. `message` is 1 to 20 000 characters.
 | `capture.resetLesson` | slow | `event`: string | `{exitCode, data}` of `mynotes capture reset-lesson` | — | -32602, -32001 |
 | `capture.resume` | slow | — | `{exitCode, data}` of `mynotes capture resume` | — | -32602, -32001 |
 | `capture.schedule` | fast | — | `{exitCode, data}` of `mynotes capture schedule` | — | -32602, -32001 |
-| `capture.setImportMode` | slow | `source`: string<br>`mode`: string (mapped \| all_timed) | `{exitCode, data}` of `mynotes capture set-import-mode` | — | -32602, -32001 |
+| `capture.setImportMode` | slow | `source`: string<br>`mode`: string (mapped \| courses \| all_timed) | `{exitCode, data}` of `mynotes capture set-import-mode` | — | -32602, -32001 |
 | `capture.source` | fast | `source`: string | `{exitCode, data}` of `mynotes capture source` | — | -32602, -32001 |
 | `capture.start` | slow | `course`?: string<br>`lesson`?: integer<br>`unassigned`?: boolean<br>`title`?: string<br>`language`?: string<br>`durationMinutes`: integer | `{exitCode, data}` of `mynotes capture start --wait-seconds 0` | `capture.requestCompleted` | -32602, -32001 |
 | `capture.status` | fast | — | `{exitCode, data}` of `mynotes capture status` | — | -32602, -32001 |

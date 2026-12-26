@@ -20,6 +20,7 @@
 import { RpcCode, RpcError } from "../errors";
 import { lectureIdOf } from "../lessons";
 import type { Json } from "./fixtures";
+import { addRule, ruleTakes, settleCalendars } from "./mockCalendar";
 import type { JsonObject, MockJobs } from "./mockJobs";
 import { courseInName, lessonNumberInName } from "./mockNames";
 
@@ -300,6 +301,10 @@ export function createLibraryMock(ctx: LibraryMockContext): Record<string, (para
       const course = text(row.courseCode);
       if (event) {
         Object.assign(event, { courseCode: course, lessonNumber: number });
+        if (event.reasonCode === "NOT_A_LESSON") {
+          Object.assign(event, { eligibility: "SCHEDULED", recordingEnabled: true });
+          delete event.reasonCode;
+        }
         if (event.reasonCode === "UNKNOWN_COURSE") {
           event.eligibility = "SCHEDULED";
           delete event.reasonCode;
@@ -308,7 +313,11 @@ export function createLibraryMock(ctx: LibraryMockContext): Record<string, (para
       if (file) Object.assign(file, { course_code: course, association_state: "resolved", lecture_id: lectureIdOf(course, number) });
       if (isObject(row.rule)) {
         const source = rows(dataOf("capture.dashboard").sources).find((candidate) => candidate.sourceID === event?.sourceID);
-        if (source?.importMode !== "all_timed") throw refuse(method, "Rules require a complete calendar source");
+        if (!source || source.importMode === "mapped") throw refuse(method, "Rules require a complete calendar source");
+        const rule: JsonObject = { ...row.rule, courseCode: course };
+        addRule(source, rule);
+        for (const other of events) if (other !== event && other.sourceID === source.sourceID && ruleTakes(rule, text(other.title))) Object.assign(other, { courseCode: course, lessonNumber: null });
+        settleCalendars(dataOf("capture.dashboard"));
       }
       if (holder) {
         holder[files] = [id];
