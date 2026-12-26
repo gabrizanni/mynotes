@@ -174,7 +174,7 @@ export const ONBOARDING_SCENES: OnboardingScene[] = [
     seed: (lang) => through("schedule", lang),
     act: async (page, lang) => {
       await page.locator("#calendar-url").fill("https://calendar.google.com/calendar/embed?src=classes");
-      await page.getByRole("button", { name: strings[lang].onboarding.schedule.preview, exact: true }).click();
+      await page.getByRole("button", { name: strings[lang].onboarding.schedule.connect, exact: true }).click();
       await page.getByRole("alert").waitFor();
     },
   },
@@ -186,7 +186,7 @@ export const ONBOARDING_SCENES: OnboardingScene[] = [
     seed: (lang) => through("schedule", lang),
     act: async (page, lang) => {
       await page.locator("#calendar-url").fill("https://timetable.example.org/statistics.ics");
-      await page.getByRole("button", { name: strings[lang].onboarding.schedule.preview, exact: true }).click();
+      await page.getByRole("button", { name: strings[lang].onboarding.schedule.connect, exact: true }).click();
       await page.getByRole("button", { name: strings[lang].onboarding.schedule.looksRight }).waitFor();
     },
   },

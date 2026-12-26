@@ -546,27 +546,6 @@
   line-height: 24px;
 }
 
-.summary {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3) var(--space-8);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.summaryItem {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  font: var(--text-body-strong);
-  font-variant-numeric: tabular-nums;
-}
-
-.summaryItem svg {
-  color: var(--color-text-muted);
-}
-
 /* ---------- Microphone ---------- */
 
 .micCard {

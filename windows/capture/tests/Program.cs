@@ -497,6 +497,17 @@ using (var lab = new Lab())
     Check(MicrophoneRecording.Live is not null, "The microphone is tried.");
     await Notice.Said();
 }
+// What a calendar has besides the lessons of the courses: no microphone, and no word that it was missed.
+using (var lab = new Lab())
+{
+    lab.Timetable(lab.Moved(0) with { Eligibility = "CANCELLED", ReasonCode = "NOT_A_LESSON" });
+    await lab.Tick();
+    await lab.Tick(60);
+    Check(MicrophoneRecording.Attempts == 0, "An event that is not a lesson is not recorded.");
+    await lab.Until(lab.Moved(0).StopAt);
+    Check(MicrophoneRecording.Attempts == 0 && lab.Recorded is [], "Nothing is kept of it.");
+    await Notice.Said();
+}
 foreach (var trouble in new[] { "refused", "never answered" })
 {
     using var lab = new Lab();

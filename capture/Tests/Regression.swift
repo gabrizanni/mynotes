@@ -607,6 +607,17 @@ struct Regression {
             }
         }
 
+        // What a calendar has besides the lessons of the courses: no microphone, and no word that it was missed.
+        do {
+            var dinner = unnumbered.at(today); dinner.eligibility = "CANCELLED"; dinner.reasonCode = "NOT_A_LESSON"
+            let lab = try Lab("not a lesson", in: root, tone: tone, dinner)
+            lab.engine.evaluate(now: Date())
+            precondition(!lab.engine.isRecording && ToneRecorder.made.isEmpty, "An event that is not a lesson is not recorded")
+            lab.engine.evaluate(now: today.addingTimeInterval(3720))
+            precondition(ToneRecorder.made.isEmpty && lab.engine.sessions.isEmpty, "Nothing is kept of it")
+            lab.close()
+        }
+
         // "Start selected lecture": the lesson on now or about to begin, never tomorrow's; one stopped by mistake goes on.
         do {
             var after = numbered.at(today.addingTimeInterval(3000)); after.id = "calendar:b"; after.lessonNumber = 6; after.recordingID = String(repeating: "b", count: 32)

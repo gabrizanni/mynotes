@@ -14,12 +14,12 @@ import {
   hourMarks,
   monthCells,
   monthDays,
-  nameMakesRule,
   originalTimeLabel,
   parseDayKey,
   placements,
   recorderTrouble,
   rivals,
+  ruleOf,
   sameNumber,
   startsByItself,
   sameName,
@@ -396,6 +396,19 @@ describe("which lessons are recorded by themselves", () => {
     expect([asked(null), asked("STAT")]).toEqual([true, false]);
   });
 
+  it("says that an event is not a lesson, not that its calendar cancelled it, and lets it have a course", async () => {
+    const { app } = mockApp("workspace", { now: NOW });
+    await loadAll(app);
+    await app.actions.capture.setImportMode("google-seminars", "courses");
+    const { dashboard } = app.store.getState().capture;
+    const lessons = calendarLessons({ dashboard, library: null, now: NOW });
+    const seminars = lessons.filter((row) => row.notALesson);
+    expect(seminars.map((row) => row.plan)).toEqual([0, 1].map(() => ({ records: false, why: "notALesson" })));
+    const [seminar] = seminars;
+    expect(seminar && [seminar.needsCourse, seminar.excluded, seminar.takesRules, seminar.recordingEnabled, sameName(seminar, lessons).length]).toEqual([false, true, true, false, 2]);
+    expect(startsByItself(dashboard, seminar?.start ?? NOW)?.id).not.toBe(seminar?.id);
+  });
+
   it("finds the lessons with one name and the calendars left behind", async () => {
     const { app } = mockApp("workspace", { now: NOW });
     await loadAll(app);
@@ -405,13 +418,14 @@ describe("which lessons are recorded by themselves", () => {
     expect(seminar && sameName(seminar, lessons).map((row) => row.start.toISOString().slice(0, 10))).toEqual(["2026-11-27", "2026-12-04"]);
     expect(seminar && sameName(seminar, lessons.map((row) => ({ ...row, live: row.id !== seminar.id }))).length).toBe(1);
     if (!seminar) throw new Error("no seminar");
-    expect(nameMakesRule(seminar, lessons)).toBe(true);
-    // Its words are in another name: a rule on them would take that lesson from its course.
+    expect(ruleOf(seminar, lessons)).toEqual({ match: seminar.title });
+    // Its words are in another name: a rule on them would take that lesson from its course, one on the whole name does not.
     const [other] = lessons.filter((row) => row.title === "Statistics");
     if (!other) throw new Error("no Statistics");
-    expect(nameMakesRule(seminar, [...lessons, { ...other, id: "x", title: "RESEARCH  methods seminar, Statistics" }])).toBe(false);
-    expect(nameMakesRule({ ...seminar, title: "Finance" }, lessons)).toBe(false);
-    expect(nameMakesRule({ ...seminar, title: "Fin" }, lessons)).toBe(true);
+    expect(ruleOf(seminar, [...lessons, { ...other, id: "x", title: "RESEARCH  methods seminar, Statistics" }])).toEqual({ match: seminar.title, exact: true });
+    expect(ruleOf({ ...seminar, title: "Finance" }, lessons)).toEqual({ match: "Finance", exact: true });
+    expect(ruleOf({ ...seminar, title: "Fin" }, lessons)).toEqual({ match: "Fin" });
+    expect(ruleOf({ ...seminar, takesRules: false }, lessons)).toBeNull();
     expect(dashboard && calendarTrouble(dashboard)).toEqual({ labels: ["Seminars"], since: at("2026-11-20T06:00:00Z") });
   });
 });

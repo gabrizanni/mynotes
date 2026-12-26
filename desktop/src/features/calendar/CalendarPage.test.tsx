@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -55,6 +55,39 @@ describe("a lesson without its course", () => {
     ]);
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.queryByRole("button", { name: /^Research methods seminar/ })).toBeNull();
+  });
+
+  it("is not recorded where only lessons are, until it has its course", async () => {
+    const page = await open("workspace");
+    await act(() => page.app.actions.capture.setImportMode("google-seminars", "courses"));
+    await page.user.click(seminar());
+    expect(within(panel()).getByText("Non si registra: non è una lezione dei tuoi corsi.")).toBeTruthy();
+    expect(within(panel()).getByText("È una lezione? Scegli il corso e si registra.")).toBeTruthy();
+    await page.user.selectOptions(within(panel()).getByRole("combobox", { name: "Corso" }), "STAT");
+    await page.user.click(within(panel()).getByRole("button", { name: "Assegna il corso" }));
+    await waitFor(() => expect(page.said()).toEqual(["2 lezioni assegnate a Statistics."]));
+    expect(page.app.store.getState().capture.dashboard?.events.filter((event) => event.recordingID === SEMINAR || event.recordingID === NEXT_SEMINAR).map((event) => event.eligibility)).toEqual(["SCHEDULED", "SCHEDULED"]);
+  });
+
+  it("can be recorded just once where only lessons are", async () => {
+    const page = await open("workspace");
+    await act(() => page.app.actions.capture.setImportMode("google-seminars", "courses"));
+    await page.user.click(seminar());
+    await page.user.click(within(panel()).getByRole("button", { name: "Registra solo questa volta" }));
+    await waitFor(() => expect(page.said()).toEqual(["Questa lezione verrà registrata."]));
+    expect(page.asked("capture.editLesson")).toEqual([{ event: "google-seminars:methods:2026-11-27T13:00:00Z", patch: { recordingEnabled: true } }]);
+  });
+
+  it("is asked about over the grid, when its calendar has always recorded everything", async () => {
+    const page = await open("workspace");
+    expect(screen.queryByText(/vengono registrati col microfono/)).toBeNull();
+    const { dashboard } = page.app.store.getState().capture;
+    if (!dashboard) throw new Error("no dashboard");
+    act(() => page.app.actions.capture.apply({ ...dashboard, sources: dashboard.sources.map((source) => ({ ...source, modeChosen: false })) }));
+    expect(screen.getByText("2 eventi senza corso di «Seminars» vengono registrati col microfono: sono lezioni?")).toBeTruthy();
+    await page.user.click(screen.getByRole("button", { name: "No, solo le lezioni dei corsi" }));
+    await waitFor(() => expect(page.asked("capture.setImportMode")).toEqual([{ source: "google-seminars", mode: "courses" }]));
+    await waitFor(() => expect(screen.queryByText(/vengono registrati col microfono/)).toBeNull());
   });
 
   it("goes alone when the student says so, with the number of its own name", async () => {

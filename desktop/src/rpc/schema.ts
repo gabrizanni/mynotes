@@ -108,6 +108,18 @@ export const captureEventSchema = z.looseObject({
   recordingID: str.optional(),
 });
 
+/** What a calendar still has to come, by name (the number of a lesson is not part of it): most frequent first. */
+const calendarTitleSchema = z.looseObject({
+  title: str,
+  courseCode: str.nullable(),
+  count: z.number(),
+  /** How many of them are recorded. */
+  records: z.number(),
+  /** The first that is recorded, or the first when none is. */
+  next: str,
+  eventIDs: z.array(str),
+});
+
 export const captureSourceSchema = z.looseObject({
   sourceID: str,
   label: str,
@@ -120,8 +132,12 @@ export const captureSourceSchema = z.looseObject({
   message: optStr,
   retryable: optBool,
   suggestedAction: optStr,
-  mappings: z.array(z.looseObject({ match: str, courseCode: str, firstLesson: optNum })),
+  /** `exact`: said of a whole name; without a course, what has that name is not a lesson. */
+  mappings: z.array(z.looseObject({ match: str, courseCode: str.nullable(), firstLesson: optNum, exact: optBool })),
   importMode: optStr,
+  /** The student said what is recorded of it. */
+  modeChosen: optBool,
+  titles: z.array(calendarTitleSchema).optional(),
   summary: z
     .looseObject({
       imported: z.number(),
@@ -712,8 +728,8 @@ export const calendarSourceInputSchema = z.object({
   periodStart: str,
   periodEnd: str,
   label: str.optional(),
-  /** `all_timed`: every event with a time is a lesson. `mapped`, what the engine takes when nothing is said, refuses a calendar without rules. */
-  importMode: z.enum(["mapped", "all_timed"]),
+  /** `courses`: only the lessons of the courses are recorded. `all_timed`: every event with a time. `mapped`, the older way, refuses a calendar without rules. */
+  importMode: z.enum(["mapped", "courses", "all_timed"]),
   mappings: z.array(z.object({ match: str, courseCode: str, firstLesson: z.number().int().optional() })).optional(),
 });
 
@@ -1027,14 +1043,14 @@ export type PendingAssignments = z.infer<typeof pendingAssignmentsSchema>;
 /**
  * One row of `capture.assign`. `lessonNumber: null` leaves it without a number; left out, the engine
  * reads one from the title. `rule`: every event of that calendar with `match` in its title is of this
- * course from now on (calendars whose every event is recorded only).
+ * course from now on; with `exact`, every event of that name. Not for a `mapped` calendar.
  */
 const assignmentSchema = z.strictObject({
   recordingID: str.optional(),
   transcriptID: str.optional(),
   courseCode: str,
   lessonNumber: z.number().int().nullable().optional(),
-  rule: z.strictObject({ match: str }).optional(),
+  rule: z.strictObject({ match: str, exact: z.boolean().optional() }).optional(),
 });
 
 export const methods = {
@@ -1154,7 +1170,10 @@ export const methods = {
   /** Job lane (it downloads the calendar): read the answer with `runJob` (rpc/jobs.ts). */
   "capture.connect": { params: z.object({ source: calendarSourceInputSchema }), result: jobRefSchema },
   "capture.unsubscribe": { params: z.object({ source: str }), result: cli(okSchema) },
-  "capture.setImportMode": { params: z.object({ source: str, mode: z.enum(["mapped", "all_timed"]) }), result: cli(okSchema) },
+  /** At once, without a download. `refresh`: the calendar has to be read again (`capture.sync`). */
+  "capture.setImportMode": { params: z.object({ source: str, mode: z.enum(["mapped", "courses", "all_timed"]) }), result: cli(z.looseObject({ status: str, refresh: optBool })) },
+  /** What has this name in this calendar is not a lesson, now and at every refresh. */
+  "capture.excludeTitle": { params: z.object({ source: str, title: str }), result: cli(okSchema) },
   /** Job lane, like `capture.connect`, `.enable` and `.disable` (network, OS services). */
   "capture.sync": { params: z.object({ ifDue: z.boolean().optional(), source: str.optional() }).optional(), result: jobRefSchema },
   "capture.enable": { params: none, result: jobRefSchema },

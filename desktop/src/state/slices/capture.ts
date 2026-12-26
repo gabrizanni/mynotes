@@ -15,6 +15,9 @@ export interface CaptureState {
   readonly startFailure: { readonly cause: unknown } | null;
 }
 
+/** The words of a title, or with `exact` the whole name of a series, whatever the number of the lesson. */
+export type NameRule = { readonly match: string; readonly exact?: true };
+
 export const captureInitial: CaptureState = { load: idle, dashboard: null, pendingAction: null, startFailure: null };
 
 export function captureActions(ctx: SliceContext<"capture">) {
@@ -49,14 +52,14 @@ export function captureActions(ctx: SliceContext<"capture">) {
     editLesson: (event: string, patch: LessonPatch) => attempt(async () => (await ctx.rpc.call("capture.editLesson", { event, patch })).data),
     resetLesson: (event: string) => attempt(async () => (await ctx.rpc.call("capture.resetLesson", { event })).data),
     /**
-     * Put lessons of the calendar in a course. `match`: from now on the calendars that take rules give it to
+     * Put lessons of the calendar in a course. `rule`: from now on the calendars that take rules give it to
      * every lesson with this name. `later`: one of them is being recorded, and nothing was changed.
      */
-    assignCourse: (lessons: ReadonlyArray<{ readonly recordingId: string; readonly takesRules: boolean }>, courseCode: string, match: string | null) =>
+    assignCourse: (lessons: ReadonlyArray<{ readonly recordingId: string; readonly takesRules: boolean }>, courseCode: string, rule: NameRule | null) =>
       attempt(async (): Promise<"assigned" | "later"> => {
         const save = (number: { lessonNumber?: null }) =>
           ctx.rpc.call("capture.assign", {
-            assignments: { assignments: lessons.map(({ recordingId, takesRules }) => ({ recordingID: recordingId, courseCode, ...number, ...(match !== null && takesRules ? { rule: { match } } : {}) })) },
+            assignments: { assignments: lessons.map(({ recordingId, takesRules }) => ({ recordingID: recordingId, courseCode, ...number, ...(rule && takesRules ? { rule } : {}) })) },
           });
         try {
           try {
@@ -86,11 +89,20 @@ export function captureActions(ctx: SliceContext<"capture">) {
         if (dashboard) ctx.set({ dashboard: { ...dashboard, sources: dashboard.sources.filter((item) => item.sourceID !== source) } });
         return data;
       }),
-    setImportMode: (source: string, mode: "mapped" | "all_timed") =>
+    /** What is recorded of a calendar: only the lessons of the courses, or every event with a time. */
+    setImportMode: (source: string, mode: "courses" | "all_timed") =>
       attempt(async () => {
         const { data } = await ctx.rpc.call("capture.setImportMode", { source, mode });
-        const dashboard = ctx.get().dashboard;
-        if (dashboard) ctx.set({ dashboard: { ...dashboard, sources: dashboard.sources.map((item) => (item.sourceID === source ? { ...item, importMode: mode } : item)) } });
+        await refresh();
+        // The choice is saved. The events that a `mapped` calendar never read come with its next refresh, if not with this one.
+        if (data.refresh) void runJob(ctx.rpc, "capture.sync", { source }).then(refresh, () => undefined);
+        return data;
+      }),
+    /** What has this name in a calendar is not a lesson. */
+    excludeTitle: (source: string, title: string) =>
+      attempt(async () => {
+        const { data } = await ctx.rpc.call("capture.excludeTitle", { source, title });
+        await refresh();
         return data;
       }),
     configure: (config: CaptureSettingsPatch) =>

@@ -19,7 +19,7 @@ export interface LessonPopoverProps {
   numbered?: readonly CalendarLesson[];
   /** The lessons with this name and no course, this one included. */
   same: readonly CalendarLesson[];
-  makesRule: boolean;
+  rule: AssignCourseProps["rule"];
   courses: AssignCourseProps["courses"];
   waiting?: AssignCourseProps["waiting"];
   fmt: CalendarFormat;
@@ -39,7 +39,7 @@ export interface LessonPopoverProps {
 }
 
 /** Lesson details from the calendar grid: whether it will be recorded, why not, and one fix each. */
-export function LessonPopover({ lesson, rivals, numbered = [], same, makesRule, courses, waiting = null, fmt, zone, locale, busy, now, onClose, onRestore, onEdit, onToggleRecording, onPrefer, removal }: LessonPopoverProps) {
+export function LessonPopover({ lesson, rivals, numbered = [], same, rule, courses, waiting = null, fmt, zone, locale, busy, now, onClose, onRestore, onEdit, onToggleRecording, onPrefer, removal }: LessonPopoverProps) {
   const { t, lang } = useI18n();
   const p = t.calendar.popover;
   const [failed, place] = usePlacedError();
@@ -52,9 +52,9 @@ export function LessonPopover({ lesson, rivals, numbered = [], same, makesRule, 
   const { plan } = lesson;
   const blocked = plan?.records === false ? plan.why : null;
   // Nothing is wrong with these, and nothing is lost.
-  const quiet = blocked === "excluded" || blocked === "cancelled" || blocked === "sameLesson" || blocked === "otherLesson";
+  const quiet = blocked === "excluded" || blocked === "notALesson" || blocked === "cancelled" || blocked === "sameLesson" || blocked === "otherLesson";
   // What its calendar cancelled or lost cannot be recorded from here, nor what another lesson stands for.
-  const canToggle = future && !lesson.clash && (!quiet || blocked === "excluded") && blocked !== "gone" && blocked !== "invalid";
+  const canToggle = future && !lesson.clash && (!quiet || blocked === "excluded" || blocked === "notALesson") && blocked !== "gone" && blocked !== "invalid";
   return (
     <div className={styles.popover}>
       <div className={styles.popoverHead}>
@@ -112,14 +112,14 @@ export function LessonPopover({ lesson, rivals, numbered = [], same, makesRule, 
         </div>
       )}
       {lesson.clash && plan === null && lesson.recording.status === "MISSED" && <p className={styles.noticeQuiet}>{p.missedForClash}</p>}
-      {lesson.needsCourse &&
+      {(lesson.needsCourse || (lesson.notALesson && lesson.recordingId)) &&
         (lesson.live || !lesson.recordingId ? (
           <div className={styles.notice}>
             <Icon icon={Tag} size={16} className={styles.noticeIcon} />
             <p>{lesson.live ? p.courseAfter : p.courseGone}</p>
           </div>
         ) : (
-          <AssignCourse key={lesson.id} lesson={lesson} same={same} makesRule={makesRule} courses={courses} waiting={waiting} onDone={onClose} />
+          <AssignCourse key={lesson.id} lesson={lesson} same={same} rule={rule} courses={courses} waiting={waiting} onDone={onClose} />
         ))}
       {lesson.failed?.failure && (
         <div className={styles.notice}>
@@ -165,7 +165,7 @@ export function LessonPopover({ lesson, rivals, numbered = [], same, makesRule, 
         )}
         {canToggle && (
           <Button size="sm" variant="ghost" icon={lesson.recordingEnabled ? CircleSlash : Mic} disabled={busy} onClick={() => void change(onToggleRecording(!lesson.recordingEnabled))}>
-            {lesson.recordingEnabled ? p.skip : p.record}
+            {lesson.recordingEnabled ? p.skip : lesson.notALesson ? p.recordOnce : p.record}
           </Button>
         )}
         {removal && (

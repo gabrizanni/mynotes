@@ -16,6 +16,7 @@
     "capture.disable",
     "capture.editLesson",
     "capture.enable",
+    "capture.excludeTitle",
     "capture.import",
     "capture.pause",
     "capture.pending",

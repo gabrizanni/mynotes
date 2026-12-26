@@ -1,4 +1,4 @@
-import { CalendarDays, LoaderCircle, Split, Tag } from "lucide-react";
+import { LoaderCircle } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { Banner, Card, Icon, Segmented, Select, TextField } from "../../../components";
@@ -6,9 +6,13 @@ import { useT } from "../../../i18n";
 import { useActions, useAppState, useRpc } from "../../../state";
 import { refusalOf } from "../../../rpc";
 import { runJob } from "../../../rpc/jobs";
+import { CalendarTitles } from "../../calendar/CalendarTitles";
+import { RemoveCalendar } from "../../calendar/RemoveCalendar";
+import { nothingRecorded } from "../../calendar/titles";
 import { LeftOut } from "../../LeftOut";
 import { useOnboarding } from "../controller";
-import { calendarProblem, defaultPeriod, schedulePreview, validateCalendarUrl, type CalendarCode, type CalendarFix } from "../model";
+import { calendarProblem, defaultPeriod, validateCalendarUrl, type CalendarCode, type CalendarFix } from "../model";
+import { consumeWaiting } from "../newCourse";
 import styles from "../Onboarding.module.css";
 import { StepLayout } from "../StepLayout";
 
@@ -16,14 +20,13 @@ type Tab = "link" | "google";
 
 const COMMON_ZONES = ["Europe/Rome", "Europe/London", "Europe/Paris", "Europe/Berlin", "Europe/Madrid", "America/New_York", "Asia/Kolkata"];
 
-/** 9 · Class schedule: paste a link, preview what it brings, keep it or remove it. */
+/** 9 · Class schedule: paste a link, see what is recorded of it and what is not, keep it or remove it. */
 export function ScheduleStep() {
   const t = useT();
   const rpc = useRpc();
   const actions = useActions();
   const { record, update, complete, skip, courseName, now } = useOnboarding();
   const s = t.onboarding.schedule;
-  const events = useAppState((state) => state.capture.dashboard?.events ?? null);
   const sources = useAppState((state) => state.capture.dashboard?.sources ?? null);
   const zone = useMemo(() => Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Rome", []);
   const [tab, setTab] = useState<Tab>(record.calendar?.url.includes("calendar.google.com") ? "google" : "link");
@@ -33,17 +36,19 @@ export function ScheduleStep() {
   const [touched, setTouched] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<{ code: CalendarCode; fix: CalendarFix } | null>(null);
+  const [removing, setRemoving] = useState(false);
   const [removeFailed, setRemoveFailed] = useState(false);
+  const [waiting] = useState(() => consumeWaiting("title"));
 
   // Removed since in Calendar: there is nothing to keep, and another one can be connected.
   const connected = record.calendar && (busy || !sources || sources.some((source) => source.sourceID === record.calendar?.sourceID)) ? record.calendar : null;
   const urlError = validateCalendarUrl(url);
-  const summary = connected && events ? schedulePreview(events, connected.sourceID) : null;
+  const source = connected && sources?.find((candidate) => candidate.sourceID === connected.sourceID);
   const zones = COMMON_ZONES.includes(timezone) ? COMMON_ZONES : [timezone, ...COMMON_ZONES];
 
   const focusLink = () => document.getElementById("calendar-url")?.focus();
 
-  const preview = async () => {
+  const connect = async () => {
     setTouched(true);
     setProblem(null);
     if (urlError) {
@@ -62,7 +67,7 @@ export function ScheduleStep() {
           periodStart: period.start,
           periodEnd: period.end,
           // No rule of its own: the engine finds a course by its name, and a rule would come before the names of the others.
-          importMode: "all_timed",
+          importMode: "courses",
         },
       });
       const sourceID = data.sourceID;
@@ -89,6 +94,7 @@ export function ScheduleStep() {
       setRemoveFailed(true);
     } finally {
       setBusy(false);
+      setRemoving(false);
     }
   };
 
@@ -101,7 +107,7 @@ export function ScheduleStep() {
       setProblem(null);
       focusLink();
     } else {
-      void preview();
+      void connect();
     }
   };
 
@@ -112,37 +118,25 @@ export function ScheduleStep() {
       <StepLayout
         title={t.onboarding.steps.schedule}
         lede={s.lede}
-        primary={{ label: s.looksRight, onSelect: () => complete("schedule") }}
-        secondary={[{ label: s.remove, onSelect: () => void remove(), loading: busy }]}
+        primary={{ label: source && nothingRecorded(source) ? s.withoutLessons : s.looksRight, onSelect: () => complete("schedule") }}
+        secondary={[{ label: s.remove, onSelect: () => setRemoving(true), loading: busy }]}
       >
         <Card title={s.summaryTitle} padding="lg">
           <div className={styles.stack}>
-            {summary ? (
-              <ul className={styles.summary} role="list">
-                <li className={styles.summaryItem}>
-                  <Icon icon={CalendarDays} size={20} />
-                  {s.lessons(summary.lessons)}
-                </li>
-                <li className={styles.summaryItem}>
-                  <Icon icon={Split} size={20} />
-                  {s.clashes(summary.clashes)}
-                </li>
-                <li className={styles.summaryItem}>
-                  <Icon icon={Tag} size={20} />
-                  {s.needCourse(summary.needCourse)}
-                </li>
-              </ul>
+            {source ? (
+              <CalendarTitles source={source} now={now} waiting={waiting} />
             ) : (
               <p className={styles.liveLine} role="status">
                 <Icon icon={LoaderCircle} size={20} className={styles.spin} />
                 {s.previewing}
               </p>
             )}
-            <LeftOut summary={sources?.find((source) => source.sourceID === connected.sourceID)?.summary} />
+            <LeftOut summary={source?.summary} />
           </div>
         </Card>
         <p className={styles.note}>{s.summaryHint}</p>
         {removeFailed && <Banner tone="danger">{s.removeFailed}</Banner>}
+        <RemoveCalendar open={removing} title={t.calendar.titles.removeTitle} busy={busy} onClose={() => setRemoving(false)} onConfirm={() => void remove()} />
       </StepLayout>
     );
   }
@@ -151,7 +145,7 @@ export function ScheduleStep() {
     <StepLayout
       title={t.onboarding.steps.schedule}
       lede={s.lede}
-      primary={{ label: s.preview, onSelect: () => void preview(), loading: busy }}
+      primary={{ label: s.connect, onSelect: () => void connect(), loading: busy }}
       secondary={[{ label: t.onboarding.window.skip, onSelect: () => skip("schedule") }]}
     >
       <Segmented<Tab>

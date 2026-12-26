@@ -14,6 +14,7 @@ import { useStartRecording } from "../useStartRecording";
 import { useStopRecording } from "../useStopRecording";
 import { useWhy } from "../useWhy";
 import { GenerateSheet } from "../lesson";
+import { CalendarQuestions } from "../calendar/CalendarQuestions";
 import { lessonsOf } from "../lesson/generate/model";
 import { assistantName } from "../lesson/platform";
 import { requestImport } from "../library/importRequest";
@@ -138,6 +139,7 @@ export function TodayPage() {
     <>
       {header}
       <div className={styles.page}>
+        <CalendarQuestions now={now} />
         <TodayHero hero={model.hero} now={now} busy={restarting || recovering || input.pending !== null} failed={failed} onAction={onAction} />
         <div className={cx(styles.grid, !hasAside && styles.single)}>
           <div className={styles.column}>
