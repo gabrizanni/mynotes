@@ -9,8 +9,10 @@ sanitized: ids are synthetic and paths, hooks and account data are removed.
 """
 from __future__ import annotations
 
+import fnmatch
 import json
 import os
+import shutil
 import signal
 import stat
 import sys
@@ -21,11 +23,13 @@ from pathlib import Path
 import pytest
 
 from mynotes import serve_assistant
-from mynotes.providers import agy_denied
-from mynotes.serve_assistant import (AGY_DENIED, AGY_PANEL_AGENT, ANSWER_NOTE, CLAUDE_ALLOWED, CLAUDE_DENIED, CLAUDE_TOOLS, CODEX_LIMITS, CONTEXT_NOTE, COURSE_NOTE, PANEL_NOTE, REPLAY_NOTE, SESSION_NOT_FOUND,
-                                     TURN_RUNNING, Assistant, TurnOutput, parse_agy, parse_codex, provider_failure)
+from mynotes.capture import CaptureStore
+from mynotes.cli import main
+from mynotes.serve_assistant import (AGY_PANEL_AGENT, ANSWER_NOTE, CLAUDE_ALLOWED, CLAUDE_DENIED, CLAUDE_TOOLS, CODEX_LIMITS, CONTEXT_NOTE, COURSE_NOTE, PANEL_NOTE, REPLAY_NOTE, SECRET_PLACES, SESSION_NOT_FOUND,
+                                     TURN_RUNNING, Assistant, TurnOutput, agy_limits, parse_agy, parse_codex, provider_failure)
 from mynotes.providers import RequestedModel, provider_override_flags
-from mynotes.serve_methods import INVALID_PARAMS, RpcError
+from mynotes.serve_methods import INVALID_PARAMS, RpcError, _request_file
+from mynotes.utils import atomic_json_write
 from mynotes.workspace import Workspace
 
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="fake provider scripts use POSIX shebangs and process groups")
@@ -407,7 +411,7 @@ def test_antigravity_streams_like_agy_progressive_and_resumes_the_conversation(f
     first = runs(log)[0]
     record = assistant.dispatch("assistant.get", {"sessionId": started["sessionId"]})
     overrides = provider_override_flags(RequestedModel("agy", record["model"], record["effort"], "standard"))
-    assert first["argv"] == ["--agent", AGY_PANEL_AGENT, "--mode", "accept-edits", "--add-dir", str(workspace.root), *agy_denied(*AGY_DENIED), *overrides,
+    assert first["argv"] == ["--agent", AGY_PANEL_AGENT, "--mode", "accept-edits", "--add-dir", str(workspace.root), *agy_limits(workspace.root), *overrides,
                              "--input-format", "stream-json", "--output-format", "stream-json", "--print-timeout", "0"]
     message = json.loads(first["stdin"])
     assert message["event"] == "user" and "User request: Hello" in message["message"]["content"]
@@ -474,8 +478,84 @@ def test_claude_cannot_read_keys_and_sign_ins_whatever_a_source_asks():
     denied = CLAUDE_DENIED.split(",")
     for place in ("~/.ssh/**", "~/.aws/**", "~/.codex/**", "~/.claude/.credentials.json", "~/.netrc", "~/Library/Keychains/**", "//**/.env"):
         assert f"Read({place})" in denied
-    assert all(rule.startswith("Read(") and rule.endswith(")") for rule in denied)
+    assert all(rule.startswith(("Read(", "Bash(")) and rule.endswith(")") for rule in denied)
+    assert [rule for rule in denied if rule.startswith("Bash(")] == ["Bash(grep:*)", "Bash(rg:*)"], "they read without naming the file"
     assert "Read(~/.claude/**)" not in denied, "Claude Code reads its own long command outputs back from there"
+
+
+def test_antigravity_cannot_read_the_same_keys(tmp_path):
+    flag, value = agy_limits(tmp_path)
+    assert flag == "--settings"
+    denied = json.loads(value)["permissions"]["deny"]
+    home = Path.home().as_posix()
+    for place in (".ssh", ".aws", ".codex", ".netrc", "Library/Keychains"):
+        assert f"read_file({home}/{place})" in denied
+    assert not any("*" in rule for rule in denied if rule.startswith("read_file(")), "it takes paths, not patterns"
+    assert f"read_file({home}/.gemini)" not in denied and "~/.gemini/**" in SECRET_PLACES, "its own folder stays open to it"
+
+
+def covered_for_claude(path: Path) -> bool:
+    """The two shapes of rule that close the workspace's files: a folder, or a name that begins like this."""
+    for rule in CLAUDE_DENIED.split(","):
+        if rule.startswith("Read(//**/"):
+            tail = rule[len("Read(//**/"):-1]
+            if (f"/{tail[:-2]}" in path.as_posix()) if tail.endswith("/**") else fnmatch.fnmatch(path.as_posix(), f"*/{tail}"):
+                return True
+    return False
+
+
+def covered_for_agy(path: Path, workspace_root: Path) -> bool:
+    rules = json.loads(agy_limits(workspace_root)[1])["permissions"]["deny"]
+    closed = [Path(rule[len("read_file("):-1]) for rule in rules if rule.startswith("read_file(")]
+    return any(path == place or place in path.parents for place in closed)
+
+
+def test_no_file_that_holds_a_calendar_link_is_left_open_to_an_agent(fakes):
+    """The assistant was seen reading the workspace when asked about the calendar, and the link is in there."""
+    workspace, plan, log = fakes
+    link = "https://calendar.example.org/private-0123456789abcdef/basic.ics"
+    store = CaptureStore(workspace)
+    config = {**store.config(), "sources": [{"sourceID": "one", "url": link, "timezone": "Europe/Rome"}]}
+    store.save_config(config)
+    store.save_config(config)  # The copy of the one before goes to the history.
+    workspace.mend()  # The last good copy.
+    _request_file(str(workspace.root), {"url": link})  # What the app hands to a command.
+    for name in ("state/desktop-jobs/job-0.json", "state/recording-library/migrations/0/config-capture.json"):
+        atomic_json_write(workspace.root / name, {"params": {"source": {"url": link}}})
+    shutil.copy2(store.config_path, workspace.config_dir / "capture.json.damaged-20260101T000000000000Z")  # One that could not be read.
+    holding = [path for path in workspace.root.rglob("*") if path.is_file() and link.encode() in path.read_bytes()]
+    assert len(holding) >= 7, holding
+    assert [path for path in holding if not covered_for_claude(path)] == []
+    assert [path for path in holding if not covered_for_agy(path, workspace.root)] == []
+    for kept in (workspace.configuration_path, workspace.state_dir / "capture" / "schedule.json", workspace.root / "AGENTS.md"):
+        assert not covered_for_claude(kept) and not covered_for_agy(kept, workspace.root)
+
+
+def test_the_assistant_does_not_get_a_calendar_link_from_mynotes_either(fakes, monkeypatch, capsys):
+    workspace, plan, log = fakes
+    link = "https://calendar.example.org/private-0123456789abcdef/basic.ics"
+    store = CaptureStore(workspace)
+    store.save_config({**store.config(), "sources": [{"sourceID": "one", "url": link}]})
+    command = ["capture", "source", "--source", "one", "--workspace", str(workspace.root), "--json"]
+    assert main(command) == 0 and link in capsys.readouterr().out  # The app reads it to edit the calendar.
+    monkeypatch.setenv("MYNOTES_ASSISTANT_PANEL", "1")
+    assert main(command) == 2
+    said = capsys.readouterr().out
+    assert link not in said and "Impostazioni, Calendari" in said
+
+
+def test_every_agent_is_given_the_screens_of_the_app_and_told_there_are_no_others():
+    """It sent a student to a "main chat" that does not exist: nothing described the app to it."""
+    table = json.loads((Path(serve_assistant.__file__).parent / "resources" / "assistant-map.json").read_text(encoding="utf-8"))
+    paths = [row["path"] for row in table["destinations"]]
+    assert len(set(paths)) == len(paths)
+    assert {"settings/calendars", "settings/assistant", "calendar", "library", "activity", "courses/{course}/lessons",
+            "courses/{course}/notes", "courses/{course}/style", "courses/{course}/profile", "courses/{course}/files"} <= set(paths)
+    for note in (PANEL_NOTE, ANSWER_NOTE):
+        assert "the only chat in the app" in note and "never another chat, a command or a screen that is not listed" in note
+        for row in table["destinations"]:
+            assert f"[{row['it']}](mynotes:/{row['path']}) / {row['en']}: {row['does']}" in note
+    assert "È una lezione" in ANSWER_NOTE
 
 
 def test_without_a_provider_session_the_next_turn_replays_a_bounded_transcript(fakes):

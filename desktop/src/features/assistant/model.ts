@@ -311,7 +311,7 @@ export type Inline =
 const CODE = "`[^`\\n]+`";
 /** `[name](target)`: the target may have spaces, and a pair of brackets of its own ("Slide (2).pdf"). */
 const LINK = "\\[(?<name>[^\\[\\]\\n]+)\\]\\((?<target>[^()\\n]*(?:\\([^()\\n]*\\)[^()\\n]*)*)\\)";
-const BARE = "https?:\\/\\/[^\\s<>()\\[\\]\"'`*]*[^\\s<>()\\[\\]\"'`*.,;:!?…]";
+const BARE = "(?:https?:\\/\\/|mynotes:\\/)[^\\s<>()\\[\\]\"'`*]*[^\\s<>()\\[\\]\"'`*.,;:!?…]";
 const STRONG = "\\*\\*(?!\\s)[^\\n]+?(?<!\\s)\\*\\*";
 const EM = "(?<![\\w*])\\*(?![\\s*])[^*\\n]+?(?<!\\s)\\*(?![\\w*])";
 const INLINE = new RegExp([CODE, LINK, BARE, STRONG, EM].join("|"), "g");
@@ -325,7 +325,9 @@ function inlineOf(token: string, name: string | undefined, target: string | unde
   if (token.startsWith("`")) {
     const text = token.slice(1, -1);
     const path = documentPath(text);
-    return path === null ? { kind: "code", text } : { kind: "link", text: fileName(path), raw: path, link: { kind: "file", path } };
+    if (path !== null) return { kind: "link", text: fileName(path), raw: path, link: { kind: "file", path } };
+    const screen = linkOf(text);
+    return screen?.kind === "screen" ? { kind: "link", text, raw: text, link: screen } : { kind: "code", text };
   }
   if (token.startsWith("**")) return { kind: "strong", parts: splitInline(token.slice(2, -2)) };
   if (token.startsWith("*")) return { kind: "em", text: token.slice(1, -1) };
