@@ -4,392 +4,366 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>MyNotes · Dalla lezione al Word su cui studiare</title>
-<meta name="description" content="MyNotes trascrive le lezioni sul tuo computer e le trasforma in appunti Word, uno per corso. Versione di prova per Mac, Windows e Linux.">
-<link rel="icon" type="image/png" href="assets/mynotes-logo.png">
-<style>
-@font-face{font-family:"EB Garamond";src:url("assets/fonts/EBGaramond-Medium.woff2") format("woff2");font-weight:500;font-display:swap}
-@font-face{font-family:"Figtree";src:url("assets/fonts/Figtree-Variable.woff2") format("woff2");font-weight:300 900;font-display:swap}
-
-:root{
-  --blue:#163B66; --paper:#FFF8ED; --coral:#F47B62;
-  --canvas:#FCFBF5; --sunken:#F4F2E7; --card:#FFFFFC; --ink:#1B1A17; --muted:#67645C;
-  --line:rgba(27,26,23,.14); --link:#163B66; --hero:#163B66;
-  --lav:#F0D7FF; --lav-hover:#E8C6FF; --lav-line:#D6B2EF; --focus:#2D62FF;
-  --serif:"EB Garamond",Georgia,serif; --sans:"Figtree",system-ui,sans-serif;
-  --wrap:70rem; --gap:clamp(4rem,9vw,7.5rem);
+<meta name="theme-color" content="#163B66" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#141311" media="(prefers-color-scheme: dark)">
+<title>MyNotes: dalla registrazione della lezione agli appunti in Word</title>
+<meta name="description" content="Trascrive la lezione sul tuo computer e fa scrivere gli appunti in Word all’assistente AI che paghi già. Per Mac; in prova su Windows e Linux.">
+<link rel="canonical" href="__SITE_URL__/">
+<link rel="alternate" hreflang="it" href="__SITE_URL__/">
+<link rel="alternate" hreflang="en" href="__SITE_URL__/en/">
+<link rel="alternate" hreflang="x-default" href="__SITE_URL__/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="MyNotes">
+<meta property="og:title" content="Dalla lezione al Word su cui studiare">
+<meta property="og:description" content="Trascrive la lezione sul tuo computer, fa scrivere gli appunti all’assistente AI che paghi già e li aggiunge al Word del corso.">
+<meta property="og:url" content="__SITE_URL__/">
+<meta property="og:locale" content="it_IT">
+<meta property="og:locale:alternate" content="en_GB">
+<meta property="og:image" content="__SITE_URL__/assets/og-it.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Un libro aperto: a sinistra, sulla tela blu, «Dalla lezione»; a destra, sulla carta, «al Word su cui studiare».">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.ico" sizes="48x48">
+<link rel="icon" type="image/png" href="assets/icon-192.png" sizes="192x192">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="preload" href="assets/fonts/EBGaramond-Medium.1.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/fonts/Figtree-Variable.1.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="assets/site.css">
+<script src="assets/head.js"></script>
+<script src="assets/site.js" defer></script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "MyNotes",
+  "url": "__SITE_URL__/",
+  "description": "Trascrive la lezione sul tuo computer e fa scrivere gli appunti in Word all’assistente AI che paghi già.",
+  "image": "__SITE_URL__/assets/og-it.png",
+  "inLanguage": [
+    "it",
+    "en"
+  ],
+  "applicationCategory": "EducationalApplication",
+  "operatingSystem": "macOS 14 or later (Apple Silicon), Windows 11 x64, Linux x86-64",
+  "softwareVersion": "0.5.3",
+  "downloadUrl": "https://github.com/gabrizanni/mynotes/releases/tag/v0.5.3",
+  "softwareRequirements": "Abbonamento a Codex, Antigravity o Claude Code, con il suo programma da Terminale",
+  "license": "https://github.com/gabrizanni/mynotes/blob/main/LICENSE",
+  "isAccessibleForFree": true,
+  "offers": {
+    "@type": "Offer",
+    "price": "0",
+    "priceCurrency": "EUR"
+  }
 }
-@media (prefers-color-scheme:dark){
-  :root{--canvas:#171614;--sunken:#12110F;--card:#201F1C;--ink:#F2EFE6;--muted:#ACA79B;
-    --line:rgba(242,239,230,.15);--link:#8CC8FF;--hero:#112E50;--lav:#E2C8FA;--lav-hover:#EAD6FC;--focus:#7C9DFF}
-}
-*{box-sizing:border-box}
-html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--canvas);color:var(--ink);font:1.0625rem/1.65 var(--sans);overflow-wrap:break-word}
-html[lang="it"] body [lang="en"],html[lang="en"] body [lang="it"]{display:none!important}
-::selection{background:var(--lav);color:#1B1A17}
-a{color:var(--link);text-underline-offset:.18em;text-decoration-thickness:1px}
-a:hover{text-decoration-thickness:2px}
-:focus-visible{outline:2px solid var(--focus);outline-offset:3px;border-radius:4px}
-h1,h2{font-family:var(--serif);font-weight:500;text-wrap:balance;margin:0}
-h1{font-size:clamp(2.6rem,6.4vw,4.75rem);line-height:1.02;letter-spacing:-.02em}
-h2{font-size:clamp(2rem,4.4vw,3rem);line-height:1.08;letter-spacing:-.01em;margin-bottom:1.25rem}
-h3{font-size:1.125rem;line-height:1.35;margin:0 0 .35rem}
-p{margin:0 0 1rem;max-width:68ch;text-wrap:pretty}
-.wrap{width:min(100% - 2.5rem,var(--wrap));margin-inline:auto}
-.skip{position:absolute;left:1rem;top:-5rem;background:var(--lav);color:#1B1A17;padding:.6rem 1rem;border-radius:8px;z-index:5}
-.skip:focus{top:.5rem}
-
-/* hero: the deep blue tile of the logo, at page scale */
-.top{background:var(--hero);color:#FFF8ED;overflow:hidden}
-.top a{color:#FFF8ED}
-.top :focus-visible{outline-color:#8CC8FF}
-.bar{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding-block:1rem}
-.brand{display:flex;align-items:center;gap:.6rem;font-weight:700;font-size:1.15rem;text-decoration:none}
-.brand img{width:40px;height:40px}
-.bar nav{display:flex;align-items:center;gap:1.6rem;font-size:.95rem}
-.bar nav>a{text-decoration:none}
-.bar nav>a:hover{text-decoration:underline}
-.langs{display:none;border:1px solid rgba(255,248,237,.35);border-radius:999px;padding:3px}
-.js .langs{display:flex}
-.langs button{font:600 .85rem var(--sans);min-width:2.75rem;min-height:2.25rem;border:0;border-radius:999px;background:none;color:#FFF8ED;cursor:pointer}
-.langs button[aria-pressed="true"]{background:#FFF8ED;color:#163B66}
-.hero{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,.95fr);gap:clamp(2rem,5vw,4.5rem);align-items:center;padding-block:clamp(2rem,6vw,5rem) clamp(3.5rem,7vw,6rem)}
-.lead{font-size:clamp(1.1rem,1.7vw,1.3rem);line-height:1.55;margin-block:1.4rem 2rem;max-width:34rem}
-.actions{display:flex;flex-wrap:wrap;align-items:center;gap:1rem 1.6rem}
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:.55rem;min-height:3rem;padding:.6rem 1.25rem;border-radius:12px;border:1px solid var(--lav-line);background:var(--lav);color:#1B1A17!important;font-weight:650;line-height:1.3;text-decoration:none;text-align:center;transition:background-color .15s,transform .15s}
-.btn:hover{background:var(--lav-hover);transform:translateY(-1px)}
-.btn svg{width:1.15rem;height:1.15rem;flex:none}
-.note{margin:1.6rem 0 0;font-size:.95rem;max-width:34rem;border-top:1px solid rgba(255,248,237,.28);padding-top:1rem}
-.phone-only{display:none}
-
-/* the course Word: a stack of pages with the coral bookmark */
-.word{margin:0}
-.stack{position:relative;padding:0 1.1rem 1.1rem 0}
-.sheet{position:relative;background:#FFF8ED;color:#1B1A17;border-radius:6px 16px 16px 6px;padding:clamp(1.4rem,3vw,2.4rem);font-size:.95rem;line-height:1.6;box-shadow:0 24px 50px -18px rgba(3,14,30,.6)}
-.stack::before,.stack::after{content:"";position:absolute;inset:.55rem .55rem .55rem .55rem;background:#EFE3CF;border-radius:6px 16px 16px 6px}
-.stack::after{inset:1.1rem 0 0 1.1rem;background:#DCCBAF}
-.stack::before{z-index:1}
-.sheet{z-index:2}
-.ribbon{position:absolute;top:-8px;right:1.6rem;width:34px;height:74px;fill:var(--coral)}
-.sheet .doc{font-family:var(--serif);font-size:1.55rem;line-height:1.15;margin:0 3rem .2rem 0}
-.sheet .meta{color:#67645C;font-size:.85rem;margin-bottom:1.3rem}
-.sheet .topic{font:500 1.3rem/1.3 var(--serif);margin-bottom:.35rem}
-.sheet math{display:block;font-size:1.3rem;margin:1rem 0}
-.sheet mark{background:#F0D7FF;color:inherit;padding:.05em .15em;border-radius:3px}
-.sheet .mine{font-size:.85rem;color:#67645C;margin:0}
-figcaption{position:relative;font-size:.85rem;margin-top:1rem}
-@media (prefers-reduced-motion:no-preference){
-  .sheet .write{animation:write .9s cubic-bezier(.16,1,.3,1) both}
-  .sheet .w2{animation-delay:.45s}
-  .sheet .w3{animation-delay:.7s}
-  @keyframes write{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
-}
-
-section{padding-top:var(--gap);scroll-margin-top:1rem}
-
-.steps{list-style:none;counter-reset:s;margin:2.5rem 0 0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
-.steps li{counter-increment:s;border-top:2px solid var(--ink);padding:1.1rem 1.5rem 0 0}
-.steps li::before{content:counter(s);display:block;font:500 3.2rem/1 var(--serif);margin-bottom:.8rem}
-.steps p{color:var(--muted);font-size:1rem}
-
-.split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(2rem,6vw,5rem);align-items:start}
-.facts{margin:0;padding:0;list-style:none}
-.facts li{padding:1rem 0;border-top:1px solid var(--line)}
-.facts li:last-child{border-bottom:1px solid var(--line)}
-
-.os{list-style:none;margin:2rem 0 0;padding:0;background:var(--card);border:1px solid var(--line);border-radius:16px}
-.os>li{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,19rem);gap:1rem 2rem;align-items:center;padding:clamp(1.25rem,3vw,2rem)}
-.os>li+li{border-top:1px solid var(--line)}
-.os>li.here{background:var(--sunken)}
-.os>li:first-child{border-radius:15px 15px 0 0}
-.os>li:last-child{border-radius:0 0 15px 15px}
-.os h3{font-family:var(--serif);font-weight:500;font-size:1.9rem;line-height:1.1}
-.os p{margin:0;color:var(--muted)}
-.os .yours{display:none;color:var(--ink);font-weight:650}
-.os .here .yours{display:block}
-.files{display:grid;gap:.9rem}
-.files .btn{width:100%}
-.files small{display:block;text-align:center;color:var(--muted);font-size:.85rem;margin-top:.3rem}
-
-.req{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2rem;margin-top:2rem}
-.req>div{border-top:2px solid var(--ink);padding-top:1rem}
-.req ul,.req ol{margin:0;padding-left:1.15rem}
-.req li{margin-bottom:.45rem}
-.req .btnlike{margin-top:1rem}
-code{display:block;background:var(--sunken);border:1px solid var(--line);border-radius:8px;padding:.6rem .75rem;margin:.4rem 0;font:.82rem/1.55 ui-monospace,monospace;overflow-wrap:anywhere;user-select:all}
-
-.privacy{margin-top:var(--gap);background:var(--sunken);padding-block:clamp(3.5rem,7vw,5.5rem)}
-.privacy h3{font-family:var(--serif);font-weight:500;font-size:1.6rem}
-.privacy .split>div{border-top:2px solid var(--ink);padding-top:1rem}
-
-table{border-collapse:collapse;width:100%;margin-top:1.5rem;font-size:1rem}
-th,td{text-align:left;vertical-align:top;padding:.9rem 1rem .9rem 0;border-bottom:1px solid var(--line);width:50%}
-thead th{border-bottom:2px solid var(--ink)}
-footer{margin-top:var(--gap);border-top:1px solid var(--line);padding-block:2.5rem 3rem;font-size:.95rem;color:var(--muted)}
-footer ul{display:flex;flex-wrap:wrap;gap:.5rem 1.5rem;list-style:none;margin:0 0 1rem;padding:0}
-
-@media (max-width:60rem){
-  .hero,.split{grid-template-columns:minmax(0,1fr)}
-  .steps{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:2rem}
-  .req{grid-template-columns:minmax(0,1fr)}
-  .bar nav>a{display:none}
-}
-@media (max-width:40rem){
-  .steps,.os>li{grid-template-columns:minmax(0,1fr)}
-  .actions .btn{width:100%}
-  .phone-only{display:block}
-}
-@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
-</style>
+</script>
 </head>
 <body>
-<a class="skip" href="#contenuto"><span lang="it">Vai al contenuto</span><span lang="en">Skip to content</span></a>
+<a class="skip" href="#percorso">Vai al contenuto</a>
 
-<div class="top">
-  <header class="wrap bar">
-    <a class="brand" href="#"><img src="assets/mynotes-logo.png" alt="" width="40" height="40">MyNotes</a>
-    <nav aria-label="Sezioni / Sections">
-      <a href="#come-funziona"><span lang="it">Come funziona</span><span lang="en">How it works</span></a>
-      <a href="#scarica"><span lang="it">Scarica</span><span lang="en">Download</span></a>
-      <a href="#privacy">Privacy</a>
-      <div class="langs" role="group" aria-label="Lingua / Language">
-        <button type="button" data-set="it" aria-pressed="true" aria-label="Italiano">IT</button>
-        <button type="button" data-set="en" aria-pressed="false" aria-label="English">EN</button>
-      </div>
+<header class="open" id="inizio">
+  <div class="leaf" aria-hidden="true"></div>
+  <div class="ribbon" aria-hidden="true"><svg viewBox="0 0 30 660" preserveAspectRatio="none"><path fill="#F47B62" d="M0 0H30V660L15 640L0 660Z"/><path fill="#DE6249" d="M0 0H3V657L0 660Z" opacity=".5"/></svg></div>
+
+  <div class="bar">
+    <a class="brand" href="./"><img src="assets/logo-96.webp" alt="" width="38" height="38">MyNotes</a>
+    <nav aria-label="Principale">
+      <a class="far" href="#percorso">Come funziona</a>
+      <a class="far" href="#scarica">Scarica</a>
+      <a class="far wide" href="#domande">Domande</a>
+      <a class="code" href="https://github.com/gabrizanni/mynotes"><svg class="gh" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0a8 8 0 0 0-2.53 15.59c.4.07.55-.17.55-.38v-1.49c-2.23.48-2.7-.94-2.7-.94-.36-.93-.89-1.17-.89-1.17-.73-.5.05-.49.05-.49.8.06 1.23.83 1.23.83.71 1.22 1.87.87 2.33.66.07-.52.28-.87.5-1.07-1.77-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.19c0 .21.15.46.55.38A8 8 0 0 0 8 0z"/></svg><span>GitHub</span></a>
+      <a class="lang" href="en/" hreflang="en" lang="en"><span>English</span></a>
     </nav>
-  </header>
-
-  <div class="wrap hero">
-    <div>
-      <h1><span lang="it">Dalla lezione al Word su cui studiare.</span><span lang="en">From the lecture to the Word you study from.</span></h1>
-      <p class="lead" lang="it">Registri la lezione, o aggiungi i file che hai già. MyNotes trascrive sul tuo computer, fa scrivere gli appunti all'assistente AI che paghi già e li aggiunge al Word del corso.</p>
-      <p class="lead" lang="en">Record the lecture, or add the files you already have. MyNotes transcribes on your computer, asks the AI assistant you already pay for to write the notes, and adds them to the course Word.</p>
-      <div class="actions">
-        <a class="btn" id="cta" href="#scarica"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></svg><span id="cta-label"><span lang="it">Scarica MyNotes</span><span lang="en">Download MyNotes</span></span></a>
-        <a href="#scarica"><span lang="it">Mac, Windows e Linux</span><span lang="en">Mac, Windows and Linux</span></a>
-      </div>
-      <p class="note phone-only" lang="it"><strong>MyNotes si installa su un computer,</strong> non sul telefono: riapri questa pagina da lì.</p>
-      <p class="note phone-only" lang="en"><strong>MyNotes installs on a computer,</strong> not on a phone: open this page there.</p>
-      <p class="note" lang="it"><strong>È una versione di prova (0.5.3).</strong> Serve l'abbonamento a Codex, Antigravity o Claude Code. Gli appunti possono sbagliare: confrontali con le slide.</p>
-      <p class="note" lang="en"><strong>This is a trial version (0.5.3).</strong> You need a subscription to Codex, Antigravity or Claude Code. The notes can be wrong: check them against the slides.</p>
-    </div>
-
-    <figure class="word">
-      <div class="stack"><div class="sheet">
-        <svg class="ribbon" viewBox="0 0 34 74" aria-hidden="true"><path d="M0 0h34v74L17 61 0 74z"/></svg>
-        <p class="doc" lang="it">Appunti del corso</p><p class="doc" lang="en">Course notes</p>
-        <p class="meta" lang="it">Lezione 3 · dopo la 1 e la 2</p><p class="meta" lang="en">Lesson 3 · after 1 and 2</p>
-        <p class="topic write" lang="it">Il pendolo semplice</p><p class="topic write" lang="en">The simple pendulum</p>
-        <p class="write w2" lang="it">Per piccole oscillazioni, il periodo dipende dalla lunghezza del filo e dalla gravità, <mark>non dalla massa</mark>.</p>
-        <p class="write w2" lang="en">For small swings, the period depends on the length of the string and on gravity, <mark>not on the mass</mark>.</p>
-        <math class="write w3" display="block"><mi>T</mi><mo>=</mo><mn>2</mn><mi>π</mi><msqrt><mfrac><mi>l</mi><mi>g</mi></mfrac></msqrt></math>
-        <p class="mine" lang="it">L'evidenziazione l'hai aggiunta tu: MyNotes la conserva.</p>
-        <p class="mine" lang="en">You added the highlight: MyNotes keeps it.</p>
-      </div></div>
-      <figcaption><span lang="it">Esempio inventato e disegnato per questa pagina, non è una schermata.</span><span lang="en">A made-up example drawn for this page, not a screenshot.</span></figcaption>
-    </figure>
   </div>
-</div>
 
-<main id="contenuto">
-  <section class="wrap" id="come-funziona">
-    <h2><span lang="it">Come funziona</span><span lang="en">How it works</span></h2>
-    <ol class="steps">
-      <li><h3><span lang="it">Aggiungi il corso</span><span lang="en">Add the course</span></h3>
-        <p lang="it">E, se ce l'hai, la cartella con le slide.</p><p lang="en">And, if you have one, the folder with its slides.</p></li>
-      <li><h3><span lang="it">Porta la lezione</span><span lang="en">Bring the lecture</span></h3>
-        <p lang="it">Registrala, oppure aggiungi un audio o una trascrizione (TXT, MD, DOCX, PDF, SRT, VTT). Puoi aggiungere anche gli appunti a mano.</p><p lang="en">Record it, or add an audio file or a transcript (TXT, MD, DOCX, PDF, SRT, VTT). You can add handwritten notes too.</p></li>
-      <li><h3><span lang="it">Crea gli appunti</span><span lang="en">Generate the notes</span></h3>
-        <p lang="it">Prima di partire vedi le fonti e quante richieste all'assistente userà.</p><p lang="en">Before it starts you see the sources and how many requests to the assistant it will use.</p></li>
-      <li><h3><span lang="it">Apri il Word</span><span lang="en">Open the Word</span></h3>
-        <p lang="it">Studia e modifica: le tue modifiche restano e ogni aggiornamento si può annullare.</p><p lang="en">Study and edit: your edits are kept and every update can be undone.</p></li>
+  <h1 class="h1">
+    <span class="say"><span>Dalla </span><span>lezione </span></span>
+    <span class="set"><span>al Word su </span><span>cui studiare.</span></span>
+  </h1>
+
+  <div class="voice">
+    <p class="lead">MyNotes trascrive la lezione sul tuo computer, fa scrivere gli appunti all’assistente AI che paghi già e li aggiunge al Word del corso.</p>
+    <div class="act">
+      <a class="btn off-phone" href="#scarica"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5"/><path d="M5 20h14"/></svg>Scarica MyNotes</a>
+      <a class="btn by-phone" href="#percorso"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v15m-6-6 6 6 6-6"/></svg>Guarda come funziona</a>
+      <p>Per Mac. Pacchetti di prova per Windows e Linux.</p>
+    </div>
+    <p class="pre">La <span data-release="version">0.5.3</span> è una pre-release. Serve l’abbonamento a Codex, Antigravity o Claude Code. Gli appunti possono sbagliare: confrontali con le slide.</p>
+    <ol class="talk" aria-label="Trascrizione di esempio">
+        <li><time>00:00</time><span>Buongiorno. Oggi passiamo dalla stima al test di ipotesi, la seconda metà dell’inferenza.</span></li>
+        <li><time>00:21</time><span>La volta scorsa abbiamo costruito gli intervalli di confidenza. Un test fa una domanda più precisa: i dati sono compatibili con un certo valore?</span></li>
+        <li><time>00:48</time><span>Si parte sempre da due affermazioni. L’ipotesi nulla, H zero, e l’alternativa, H uno.</span></li>
+        <li><time>01:14</time><span>La nulla è l’affermazione prudente. Per esempio, il tempo medio di attesa in ambulatorio è di venti minuti.</span></li>
+        <li><time>01:43</time><span>L’alternativa è quello che crediamo se le prove sono abbastanza forti. Per esempio, la media supera i venti minuti.</span></li>
+        <li><time>02:17</time><span>Notate l’asimmetria. Non dimostriamo mai la nulla: o la rifiutiamo, o non la rifiutiamo.</span></li>
+        <li><time>02:49</time><span>Ora la statistica test. Per una media con sigma nota usiamo z uguale a x medio meno mu zero, diviso sigma su radice di n.</span></li>
     </ol>
+  </div>
+
+  <div class="text">
+    <div class="open7 w"><b aria-hidden="true">7</b><p class="h4">Test di ipotesi</p></div>
+    <p class="w">Un test chiede se i dati sono compatibili con un certo valore. Si parte da due affermazioni: la nulla, prudente, e l’alternativa.</p>
+    <div class="hyp w"><math display="block"><msub><mi>H</mi><mn>0</mn></msub><mo>:</mo><mi>μ</mi><mo>=</mo><mn>20</mn><mspace width="2.2em"/><msub><mi>H</mi><mn>1</mn></msub><mo>:</mo><mi>μ</mi><mo>&gt;</mo><mn>20</mn></math></div>
+    <p class="w">Si misura la distanza dalla nulla in errori standard. Con 36 pazienti, media 22,5 e <span class="anchor">σ uguale a 6</span>:</p>
+    <aside class="cm w" aria-label="Commento di MyNotes"><b>MyNotes</b>Passaggio senza una fonte collegata: verificalo con la registrazione o le slide.</aside>
+    <div class="eq on w"><svg class="grip" viewBox="0 0 8 20" aria-hidden="true"><circle cx="2.4" cy="5" r="1"/><circle cx="5.6" cy="5" r="1"/><circle cx="2.4" cy="10" r="1"/><circle cx="5.6" cy="10" r="1"/><circle cx="2.4" cy="15" r="1"/><circle cx="5.6" cy="15" r="1"/></svg><math display="block"><mi>z</mi><mo>=</mo><mfrac><mrow><mrow><mover accent="true"><mi>x</mi><mo>¯</mo></mover><mo>−</mo><msub><mi>μ</mi><mn>0</mn></msub></mrow></mrow><mrow><mrow><mi>σ</mi><mo>/</mo><msqrt><mi>n</mi></msqrt></mrow></mrow></mfrac><mo>=</mo><mfrac><mrow><mrow><mn>22,5</mn><mo>−</mo><mn>20</mn></mrow></mrow><mrow><mrow><mn>6</mn><mo>/</mo><msqrt><mn>36</mn></msqrt></mrow></mrow></mfrac><mo>=</mo><mn>2,5</mn></math><svg class="chev" viewBox="0 0 12 20" aria-hidden="true"><path d="M3 8.5l3 3 3-3"/></svg></div>
+    <figure class="f"><svg viewBox="0 0 380 176" role="img" aria-label="Curva normale con la regione di rifiuto oltre 1,645"><clipPath id="cH"><path d="M271.3 114.4L275.1 118.7L278.8 122.5L282.5 126.1L286.2 129.3L289.9 132.1L293.6 134.7L297.4 137.0L301.1 139.0L304.8 140.7L308.5 142.2L312.2 143.5L316.0 144.6L319.7 145.6L323.4 146.4L327.1 147.1L330.8 147.6L334.5 148.1L338.3 148.5L342.0 148.8L345.7 149.0L349.4 149.2L353.1 149.4L356.8 149.5L360.6 149.6L364.3 149.7L368.0 149.8L368.0 150L271.3 150Z"/></clipPath><g class="hatch" clip-path="url(#cH)"><path d="M95 152l176 -176"/><path d="M100 152l176 -176"/><path d="M105 152l176 -176"/><path d="M110 152l176 -176"/><path d="M115 152l176 -176"/><path d="M120 152l176 -176"/><path d="M125 152l176 -176"/><path d="M130 152l176 -176"/><path d="M135 152l176 -176"/><path d="M140 152l176 -176"/><path d="M145 152l176 -176"/><path d="M150 152l176 -176"/><path d="M155 152l176 -176"/><path d="M160 152l176 -176"/><path d="M165 152l176 -176"/><path d="M170 152l176 -176"/><path d="M175 152l176 -176"/><path d="M180 152l176 -176"/><path d="M185 152l176 -176"/><path d="M190 152l176 -176"/><path d="M195 152l176 -176"/><path d="M200 152l176 -176"/><path d="M205 152l176 -176"/><path d="M210 152l176 -176"/><path d="M215 152l176 -176"/><path d="M220 152l176 -176"/><path d="M225 152l176 -176"/><path d="M230 152l176 -176"/><path d="M235 152l176 -176"/><path d="M240 152l176 -176"/><path d="M245 152l176 -176"/><path d="M250 152l176 -176"/><path d="M255 152l176 -176"/><path d="M260 152l176 -176"/><path d="M265 152l176 -176"/><path d="M270 152l176 -176"/><path d="M275 152l176 -176"/><path d="M280 152l176 -176"/><path d="M285 152l176 -176"/><path d="M290 152l176 -176"/><path d="M295 152l176 -176"/><path d="M300 152l176 -176"/><path d="M305 152l176 -176"/><path d="M310 152l176 -176"/><path d="M315 152l176 -176"/><path d="M320 152l176 -176"/><path d="M325 152l176 -176"/><path d="M330 152l176 -176"/><path d="M335 152l176 -176"/><path d="M340 152l176 -176"/><path d="M345 152l176 -176"/><path d="M350 152l176 -176"/><path d="M355 152l176 -176"/><path d="M360 152l176 -176"/><path d="M365 152l176 -176"/></g><path class="ln draw" pathLength="1" d="M12.0 149.8L17.6 149.7L23.1 149.5L28.7 149.3L34.3 149.0L39.8 148.6L45.4 148.1L50.9 147.4L56.5 146.4L62.1 145.2L67.6 143.6L73.2 141.6L78.8 139.0L84.3 136.0L89.9 132.3L95.4 127.9L101.0 122.8L106.6 116.9L112.1 110.2L117.7 102.8L123.2 94.7L128.8 86.0L134.4 76.9L139.9 67.6L145.5 58.2L151.1 49.1L156.6 40.4L162.2 32.5L167.8 25.6L173.3 20.0L178.9 15.8L184.4 13.2L190.0 12.4L195.6 13.2L201.1 15.8L206.7 20.0L212.2 25.6L217.8 32.5L223.4 40.4L228.9 49.1L234.5 58.2L240.1 67.6L245.6 76.9L251.2 86.0L256.8 94.7L262.3 102.8L267.9 110.2L273.4 116.9L279.0 122.8L284.6 127.9L290.1 132.3L295.7 136.0L301.2 139.0L306.8 141.6L312.4 143.6L317.9 145.2L323.5 146.4L329.1 147.4L334.6 148.1L340.2 148.6L345.8 149.0L351.3 149.3L356.9 149.5L362.4 149.7L368.0 149.8"/><path class="ax" d="M6 150H374"/><path class="tick" d="M271.3 150V114.4"/><path class="tick dot" d="M313.6 150V91.3"/><circle class="pt" cx="313.6" cy="150" r="4"/><text x="190.0" y="169">0</text><text x="271.3" y="169">1,645</text><text x="313.6" y="86.2" class="b">z = 2,5</text></svg>
+      <figcaption>Figura — La regione di rifiuto (Lezione 7 - Test di ipotesi.pdf, pagina 12)</figcaption></figure>
+    <p>2,5 supera 1,645: si rifiuta la nulla al livello del 5%. <mark>Non si dimostra mai la nulla: o la si rifiuta, o non la si rifiuta.</mark></p>
+    <p class="made">Lezione inventata, impaginata per questo sito (nel tuo Word il carattere è Aptos). L’evidenziazione è di chi studia: MyNotes la conserva.</p>
+  </div>
+
+  <nav class="marker" aria-label="Segnalibro"><a class="tab" href="#scarica">Scarica</a></nav>
+</header>
+
+<main>
+  <section class="path" id="percorso" aria-labelledby="percorso-t" data-step="1">
+    <div class="pin">
+      <h2 id="percorso-t">Come funziona</h2>
+      <div class="frame" aria-hidden="true"></div>
+      <div class="mark" aria-hidden="true"></div>
+      <ol class="steps">
+        <li>
+          <div class="say"><h3>Calendario</h3>
+            <div class="more"><div><p>Lo colleghi con il suo link iCal. Se attivi la registrazione automatica, le lezioni si registrano da sole.</p><p>Anche ad app chiusa. Il computer deve essere acceso, sveglio e con il coperchio aperto.</p></div></div></div>
+          <figure class="shot s1"><div class="view"><picture><source media="(max-width: 40rem) and (prefers-color-scheme: dark)" srcset="assets/shots/calendario-stretto-it-dark-960.webp 960w, assets/shots/calendario-stretto-it-dark.webp 1920w" sizes="215vw" width="1920" height="1652"><source media="(max-width: 40rem)" srcset="assets/shots/calendario-stretto-it-light-960.webp 960w, assets/shots/calendario-stretto-it-light.webp 1920w" sizes="215vw" width="1920" height="1652"><source media="(prefers-color-scheme: dark)" srcset="assets/shots/calendario-it-dark-1200.webp 1200w, assets/shots/calendario-it-dark.webp 2400w" sizes="(max-width: 62rem) 180vw, 106vw"><img src="assets/shots/calendario-it-light-1200.webp" srcset="assets/shots/calendario-it-light-1200.webp 1200w, assets/shots/calendario-it-light.webp 2400w" sizes="(max-width: 62rem) 180vw, 106vw" width="2400" height="1600" loading="lazy" decoding="async" alt="Il calendario settimanale di MyNotes con le lezioni di quattro corsi; una linea segna le 9:57 di giovedì, durante la lezione 7 di Statistica."></picture></div></figure>
+        </li>
+        <li>
+          <div class="say"><h3>Registrazione</h3>
+            <div class="more"><div><p>Tu segui, MyNotes registra. L’audio resta sul tuo computer.</p><p>Fai prima la prova del microfono e ascoltala. Se il tuo ateneo lo richiede, chiedi prima di registrare.</p></div></div></div>
+          <figure class="shot s2"><div class="view"><picture><source media="(max-width: 40rem) and (prefers-color-scheme: dark)" srcset="assets/shots/oggi-it-dark-1200.webp 1200w, assets/shots/oggi-it-dark.webp 2400w" sizes="320vw" width="2400" height="1600"><source media="(max-width: 40rem)" srcset="assets/shots/oggi-it-light-1200.webp 1200w, assets/shots/oggi-it-light.webp 2400w" sizes="320vw" width="2400" height="1600"><source media="(prefers-color-scheme: dark)" srcset="assets/shots/oggi-it-dark-1200.webp 1200w, assets/shots/oggi-it-dark.webp 2400w" sizes="(max-width: 62rem) 125vw, 75vw"><img src="assets/shots/oggi-it-light-1200.webp" srcset="assets/shots/oggi-it-light-1200.webp 1200w, assets/shots/oggi-it-light.webp 2400w" sizes="(max-width: 62rem) 125vw, 75vw" width="2400" height="1600" loading="lazy" decoding="async" alt="La schermata Oggi mentre MyNotes registra la lezione 7 di Statistica: 58 minuti e 20 secondi, il pulsante per fermare e le lezioni della giornata."></picture></div></figure>
+        </li>
+        <li>
+          <div class="say"><h3>Trascrizione</h3>
+            <div class="more"><div><p>Avviene sul tuo computer. Se hai già un audio o un testo, parti da qui.</p><p>Vanno bene anche TXT, MD, DOCX, PDF, SRT e VTT.</p></div></div></div>
+          <figure class="shot s3"><div class="view"><picture><source media="(max-width: 40rem) and (prefers-color-scheme: dark)" srcset="assets/shots/lezione-it-dark-1200.webp 1200w, assets/shots/lezione-it-dark.webp 2400w" sizes="210vw" width="2400" height="1600"><source media="(max-width: 40rem)" srcset="assets/shots/lezione-it-light-1200.webp 1200w, assets/shots/lezione-it-light.webp 2400w" sizes="210vw" width="2400" height="1600"><source media="(prefers-color-scheme: dark)" srcset="assets/shots/trascrizione-it-dark-960.webp 960w, assets/shots/trascrizione-it-dark.webp 1920w" sizes="(max-width: 62rem) 130vw, 79vw"><img src="assets/shots/trascrizione-it-light-960.webp" srcset="assets/shots/trascrizione-it-light-960.webp 960w, assets/shots/trascrizione-it-light.webp 1920w" sizes="(max-width: 62rem) 130vw, 79vw" width="1920" height="1652" loading="lazy" decoding="async" alt="La trascrizione di una lezione, frase per frase con gli orari, con la ricerca e il pulsante per aprire il testo completo."></picture></div></figure>
+        </li>
+        <li>
+          <div class="say"><h3>Appunti</h3>
+            <div class="more"><div><p>Li scrive l’assistente AI che paghi già, dalla trascrizione, dalle slide e dai tuoi appunti.</p><p>Prima di partire vedi le fonti e quante richieste del tuo abbonamento userà: di norma una per lezione.</p></div></div></div>
+          <figure class="shot s4"><div class="view"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/shots/appunti-it-dark-960.webp 960w, assets/shots/appunti-it-dark.webp 1920w" sizes="(max-width: 40rem) 185vw, (max-width: 62rem) 95vw, 57vw"><img src="assets/shots/appunti-it-light-960.webp" srcset="assets/shots/appunti-it-light-960.webp 960w, assets/shots/appunti-it-light.webp 1920w" sizes="(max-width: 40rem) 185vw, (max-width: 62rem) 95vw, 57vw" width="1920" height="1652" loading="lazy" decoding="async" alt="Il pannello degli appunti di una lezione: fonti controllate, appunti scritti, Word impaginato e aggiornato. In basso, il pulsante Apri in Word."></picture></div></figure>
+        </li>
+        <li>
+          <div class="say"><h3>Word</h3>
+            <div class="more"><div><p>Lo apri dalla lezione. Leggilo accanto alle slide e modificalo.</p><p>Questa è una pagina di esempio, con l’aspetto del Word di MyNotes.</p></div></div></div>
+          <figure class="shot s5"><div class="view"><div class="doc">
+            <p class="docbar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h6"/></svg>STAT_COURSE_NOTES.docx</p>
+            <div class="sheet">
+              <p class="d1">Lezione 7: Test di ipotesi</p>
+              <p>Un test chiede se i dati sono compatibili con un certo valore del parametro. Si parte sempre da due affermazioni.</p>
+              <p class="d2">Ipotesi nulla e alternativa</p>
+              <ul><li><b>Nulla.</b> L’affermazione prudente: l’attesa media è di 20 minuti.</li><li><b>Alternativa.</b> Ciò che si accetta se le prove sono abbastanza forti: <mark>l’attesa media supera i 20 minuti.</mark></li></ul>
+              <p class="d2">La statistica del test</p>
+              <math display="block"><mi>z</mi><mo>=</mo><mfrac><mrow><mrow><mover accent="true"><mi>x</mi><mo>¯</mo></mover><mo>−</mo><msub><mi>μ</mi><mn>0</mn></msub></mrow></mrow><mrow><mrow><mi>σ</mi><mo>/</mo><msqrt><mi>n</mi></msqrt></mrow></mrow></mfrac></math>
+              <p>Si rifiuta la nulla quando z cade nella coda destra, oltre 1,645 al livello del 5%.</p>
+              <svg class="bell f" viewBox="0 0 380 176" role="img" aria-label="Curva normale con la regione di rifiuto"><clipPath id="cD"><path d="M271.3 114.4L275.1 118.7L278.8 122.5L282.5 126.1L286.2 129.3L289.9 132.1L293.6 134.7L297.4 137.0L301.1 139.0L304.8 140.7L308.5 142.2L312.2 143.5L316.0 144.6L319.7 145.6L323.4 146.4L327.1 147.1L330.8 147.6L334.5 148.1L338.3 148.5L342.0 148.8L345.7 149.0L349.4 149.2L353.1 149.4L356.8 149.5L360.6 149.6L364.3 149.7L368.0 149.8L368.0 150L271.3 150Z"/></clipPath><g class="hatch" clip-path="url(#cD)"><path d="M95 152l176 -176"/><path d="M100 152l176 -176"/><path d="M105 152l176 -176"/><path d="M110 152l176 -176"/><path d="M115 152l176 -176"/><path d="M120 152l176 -176"/><path d="M125 152l176 -176"/><path d="M130 152l176 -176"/><path d="M135 152l176 -176"/><path d="M140 152l176 -176"/><path d="M145 152l176 -176"/><path d="M150 152l176 -176"/><path d="M155 152l176 -176"/><path d="M160 152l176 -176"/><path d="M165 152l176 -176"/><path d="M170 152l176 -176"/><path d="M175 152l176 -176"/><path d="M180 152l176 -176"/><path d="M185 152l176 -176"/><path d="M190 152l176 -176"/><path d="M195 152l176 -176"/><path d="M200 152l176 -176"/><path d="M205 152l176 -176"/><path d="M210 152l176 -176"/><path d="M215 152l176 -176"/><path d="M220 152l176 -176"/><path d="M225 152l176 -176"/><path d="M230 152l176 -176"/><path d="M235 152l176 -176"/><path d="M240 152l176 -176"/><path d="M245 152l176 -176"/><path d="M250 152l176 -176"/><path d="M255 152l176 -176"/><path d="M260 152l176 -176"/><path d="M265 152l176 -176"/><path d="M270 152l176 -176"/><path d="M275 152l176 -176"/><path d="M280 152l176 -176"/><path d="M285 152l176 -176"/><path d="M290 152l176 -176"/><path d="M295 152l176 -176"/><path d="M300 152l176 -176"/><path d="M305 152l176 -176"/><path d="M310 152l176 -176"/><path d="M315 152l176 -176"/><path d="M320 152l176 -176"/><path d="M325 152l176 -176"/><path d="M330 152l176 -176"/><path d="M335 152l176 -176"/><path d="M340 152l176 -176"/><path d="M345 152l176 -176"/><path d="M350 152l176 -176"/><path d="M355 152l176 -176"/><path d="M360 152l176 -176"/><path d="M365 152l176 -176"/></g><path class="ln draw" pathLength="1" d="M12.0 149.8L17.6 149.7L23.1 149.5L28.7 149.3L34.3 149.0L39.8 148.6L45.4 148.1L50.9 147.4L56.5 146.4L62.1 145.2L67.6 143.6L73.2 141.6L78.8 139.0L84.3 136.0L89.9 132.3L95.4 127.9L101.0 122.8L106.6 116.9L112.1 110.2L117.7 102.8L123.2 94.7L128.8 86.0L134.4 76.9L139.9 67.6L145.5 58.2L151.1 49.1L156.6 40.4L162.2 32.5L167.8 25.6L173.3 20.0L178.9 15.8L184.4 13.2L190.0 12.4L195.6 13.2L201.1 15.8L206.7 20.0L212.2 25.6L217.8 32.5L223.4 40.4L228.9 49.1L234.5 58.2L240.1 67.6L245.6 76.9L251.2 86.0L256.8 94.7L262.3 102.8L267.9 110.2L273.4 116.9L279.0 122.8L284.6 127.9L290.1 132.3L295.7 136.0L301.2 139.0L306.8 141.6L312.4 143.6L317.9 145.2L323.5 146.4L329.1 147.4L334.6 148.1L340.2 148.6L345.8 149.0L351.3 149.3L356.9 149.5L362.4 149.7L368.0 149.8"/><path class="ax" d="M6 150H374"/><path class="tick" d="M271.3 150V114.4"/><path class="tick dot" d="M313.6 150V91.3"/><circle class="pt" cx="313.6" cy="150" r="4"/><text x="190.0" y="169">0</text><text x="271.3" y="169">1,645</text><text x="313.6" y="86.2" class="b">z = 2,5</text></svg>
+              <p class="cap">Figura — La regione di rifiuto (Lezione 7 - Test di ipotesi.pdf, pagina 12)</p>
+            </div>
+          </div></div></figure>
+        </li>
+      </ol>
+      <p class="true">L’interfaccia è quella dell’app. Corsi, lezioni e tempi sono inventati.</p>
+    </div>
   </section>
 
-  <section class="wrap split">
+  <section class="grow" id="word" aria-label="Il Word del corso">
+    <div class="pin">
+      <ol class="beats">
+        <li><h2>Un Word per corso, che cresce lezione dopo lezione.</h2>
+          <p>Quando scrive una lezione, l’assistente conosce quelle prima.</p></li>
+        <li><h3>Le formule si modificano.</h3>
+          <p>Sono equazioni di Word, non immagini.</p></li>
+        <li><h3>Le figure arrivano dalle slide.</h3>
+          <p>Possono entrare negli appunti, con il numero della slide. Raramente un ritaglio può essere sbagliato.</p></li>
+        <li><h3>I punti incerti hanno un commento.</h3>
+          <p>Gli appunti possono sbagliare: confrontali con le slide.</p></li>
+        <li><h3>Scrivici sopra: le tue modifiche restano.</h3>
+          <p>Se hai modificato una lezione, MyNotes non la sostituisce: mette la versione nuova in un Word di quella sola lezione.</p></li>
+        <li><h3>E a fine corso è tutto lì.</h3>
+          <p>Ogni aggiornamento salva prima una copia. Puoi annullarlo.</p></li>
+      </ol>
+      <div class="stage">
+        <div class="sheets" role="img" aria-label="Le pagine di un corso di Statistica inventato che si aggiungono allo stesso Word">
+          <article class="pg" data-l="1"><p class="d1">Lezione 1: Descrivere i dati</p><p>La <b>media</b> è il punto di equilibrio dei dati: gli scarti sopra e quelli sotto si compensano.</p><math display="block"><mover accent="true"><mi>x</mi><mo>¯</mo></mover><mo>=</mo><mfrac><mrow><mn>1</mn></mrow><mrow><mi>n</mi></mrow></mfrac><munderover><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mi>n</mi></munderover><msub><mi>x</mi><mi>i</mi></msub></math><p>Da sola non basta. Due corsi possono avere la stessa media e voti molto diversi: serve una misura di quanto i dati si allontanano dal centro.</p><p class="d2">La varianza</p><p>Si prende ogni scarto, lo si eleva al quadrato e si fa la media. Il quadrato toglie il segno e pesa di più gli scarti grandi.</p><p class="d2">La mediana</p><p>Divide i dati a metà. Se il voto più alto sale ancora, lei non si muove.</p><i class="fo">1</i></article>
+          <article class="pg" data-l="1"><math display="block"><msup><mi>s</mi><mn>2</mn></msup><mo>=</mo><mfrac><mrow><mn>1</mn></mrow><mrow><mrow><mi>n</mi><mo>−</mo><mn>1</mn></mrow></mrow></mfrac><munderover><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mi>n</mi></munderover><msup><mrow><mo stretchy="false">(</mo><msub><mi>x</mi><mi>i</mi></msub><mo>−</mo><mover accent="true"><mi>x</mi><mo>¯</mo></mover><mo stretchy="false">)</mo></mrow><mn>2</mn></msup></math><p>Si divide per n − 1 perché la media è già stata stimata dagli stessi dati.</p><figure class="f"><svg viewBox="0 0 380 150" aria-hidden="true"><rect class="br" x="11.0" y="113.9" width="38.0" height="14.1"/><rect class="br" x="51.0" y="92.7" width="38.0" height="35.3"/><rect class="br" x="91.0" y="64.5" width="38.0" height="63.5"/><rect class="br" x="131.0" y="29.2" width="38.0" height="98.8"/><rect class="br" x="171.0" y="8.0" width="38.0" height="120.0"/><rect class="br" x="211.0" y="36.2" width="38.0" height="91.8"/><rect class="br" x="251.0" y="71.5" width="38.0" height="56.5"/><rect class="br" x="291.0" y="99.8" width="38.0" height="28.2"/><rect class="br" x="331.0" y="120.9" width="38.0" height="7.1"/><path class="ax" d="M6 128H374"/></svg><figcaption>Figura — Istogramma dei voti (Lezione 1 - Dati.pdf, pagina 9)</figcaption></figure><p>L’istogramma mostra ciò che i due numeri nascondono: code, picchi, valori isolati.</p><i class="fo">2</i></article>
+          <article class="pg" data-l="1"><p class="d2">Punti chiave</p><ul><li>La media sente i valori estremi, la mediana no.</li><li>La deviazione standard è nella stessa unità dei dati.</li><li>Prima il grafico, poi i numeri.</li></ul><figure class="f"><svg viewBox="0 0 380 84" aria-hidden="true"><path class="ln" d="M40 36H120M120 12H232V60H120ZM170 12V60M232 36H300M40 26V46M300 26V46"/><circle class="pt" cx="352" cy="36" r="4.5"/><path class="ax" d="M6 80H374"/></svg><figcaption>Figura — Mediana, quartili e un valore isolato (Lezione 1 - Dati.pdf, pagina 10)</figcaption></figure><p class="d2">Domande di ripasso</p><p class="q">Perché si divide per n − 1?</p><p>La media viene dagli stessi dati: senza la correzione la varianza sarebbe troppo piccola.</p><p class="q">Quando preferisci la mediana alla media?</p><p>Quando pochi valori estremi spostano la media, come nei redditi.</p><i class="fo">3</i></article>
+          <article class="pg" data-l="2"><p class="d1">Lezione 2: Probabilità condizionata</p><p>Sapere che un evento è accaduto cambia la probabilità degli altri. Il <b>teorema di Bayes</b> dice di quanto.</p><div class="look eq on"><svg class="grip" viewBox="0 0 8 20" aria-hidden="true"><circle cx="2.4" cy="5" r="1"/><circle cx="5.6" cy="5" r="1"/><circle cx="2.4" cy="10" r="1"/><circle cx="5.6" cy="10" r="1"/><circle cx="2.4" cy="15" r="1"/><circle cx="5.6" cy="15" r="1"/></svg><math display="block"><mi>P</mi><mo stretchy="false">(</mo><mi>A</mi><mo stretchy="false">|</mo><mi>B</mi><mo stretchy="false">)</mo><mo>=</mo><mfrac><mrow><mrow><mi>P</mi><mo stretchy="false">(</mo><mi>B</mi><mo stretchy="false">|</mo><mi>A</mi><mo stretchy="false">)</mo><mi>P</mi><mo stretchy="false">(</mo><mi>A</mi><mo stretchy="false">)</mo></mrow></mrow><mrow><mrow><mi>P</mi><mo stretchy="false">(</mo><mi>B</mi><mo stretchy="false">)</mo></mrow></mrow></mfrac></math><svg class="chev" viewBox="0 0 12 20" aria-hidden="true"><path d="M3 8.5l3 3 3-3"/></svg></div><p>Un test trova il 90% dei malati e sbaglia sul 5% dei sani. La malattia colpisce una persona su cento.</p><div class="eq on"><svg class="grip" viewBox="0 0 8 20" aria-hidden="true"><circle cx="2.4" cy="5" r="1"/><circle cx="5.6" cy="5" r="1"/><circle cx="2.4" cy="10" r="1"/><circle cx="5.6" cy="10" r="1"/><circle cx="2.4" cy="15" r="1"/><circle cx="5.6" cy="15" r="1"/></svg><math display="block"><mi>P</mi><mo stretchy="false">(</mo><mi>M</mi><mo stretchy="false">|</mo><mo>+</mo><mo stretchy="false">)</mo><mo>=</mo><mfrac><mrow><mn>0,009</mn></mrow><mrow><mrow><mn>0,009</mn><mo>+</mo><mn>0,0495</mn></mrow></mrow></mfrac><mo>≈</mo><mn>15%</mn></math><svg class="chev" viewBox="0 0 12 20" aria-hidden="true"><path d="M3 8.5l3 3 3-3"/></svg></div><p>Dopo un risultato positivo la probabilità di essere malati è il 15%, non il 90%.</p><p>Il motivo è nei numeri di partenza: i sani sono novantanove su cento, e anche un errore piccolo su così tante persone produce più positivi dei malati veri.</p><i class="fo">4</i></article>
+          <article class="pg" data-l="2"><p class="d2">L’albero</p><figure class="f"><svg viewBox="0 0 380 170" aria-hidden="true"><path class="ln2" d="M30 85L170 40M30 85L170 130M186 40L330 18M186 40L330 62M186 130L330 108M186 130L330 152"/><g class="nd"><circle cx="28" cy="85" r="4"/><circle cx="178" cy="40" r="4"/><circle cx="178" cy="130" r="4"/><circle cx="336" cy="18" r="4"/><circle cx="336" cy="62" r="4"/><circle cx="336" cy="108" r="4"/><circle cx="336" cy="152" r="4"/></g><text x="92" y="50">1%</text><text x="92" y="128">99%</text><text x="256" y="20">90%</text><text x="256" y="68">10%</text><text x="256" y="112">5%</text><text x="256" y="156">95%</text><text x="356" y="22" class="b">+</text><text x="356" y="66" class="b">−</text><text x="356" y="112" class="b">+</text><text x="356" y="156" class="b">−</text></svg><figcaption>Figura — Le quattro strade del test (Lezione 2 - Probabilità.pdf, pagina 6)</figcaption></figure><p>Lungo un ramo le probabilità si moltiplicano. Tra rami diversi si sommano. I positivi arrivano da due strade: quella dei malati è molto più stretta.</p><p class="d2">Eventi indipendenti</p><math display="block"><mi>P</mi><mo stretchy="false">(</mo><mi>A</mi><mo>∩</mo><mi>B</mi><mo stretchy="false">)</mo><mo>=</mo><mi>P</mi><mo stretchy="false">(</mo><mi>A</mi><mo stretchy="false">)</mo><mi>P</mi><mo stretchy="false">(</mo><mi>B</mi><mo stretchy="false">)</mo></math><i class="fo">5</i></article>
+          <article class="pg" data-l="2"><p class="d2">Su 2000 persone</p><table><tr><td></td><th>+</th><th>−</th></tr><tr><td>Malati</td><td>18</td><td>2</td></tr><tr><td>Sani</td><td>99</td><td>1881</td></tr></table><p class="d2">Domande di ripasso</p><p class="q">Che cosa cambia se la malattia colpisce una persona su dieci?</p><p>La probabilità dopo un positivo sale dal 15% a circa il 67%.</p><p class="q">Quando due eventi sono indipendenti?</p><p>Quando sapere che uno è accaduto non cambia la probabilità dell’altro.</p><p class="d2">Riepilogo</p><p>Bayes aggiorna una probabilità iniziale con ciò che si osserva. Se l’evento è raro, anche un buon test produce molti falsi positivi.</p><i class="fo">6</i></article>
+          <article class="pg" data-l="3"><p class="d1">Lezione 3: La variabile binomiale</p><p>Si ripete la stessa prova n volte, sempre con la stessa probabilità p. Quanti successi si ottengono?</p><figure class="look f"><svg viewBox="0 0 380 210" aria-hidden="true"><rect class="br" x="12.5" y="168.9" width="27.7" height="19.1"/><text x="26.4" y="204">0</text><rect class="br" x="45.2" y="106.3" width="27.7" height="81.7"/><text x="59.1" y="204">1</text><rect class="br" x="78.0" y="30.5" width="27.7" height="157.5"/><text x="91.8" y="204">2</text><rect class="fill" x="110.7" y="8.0" width="27.7" height="180.0"/><text x="124.5" y="204">3</text><rect class="br" x="143.4" y="53.0" width="27.7" height="135.0"/><text x="157.3" y="204">4</text><rect class="br" x="176.1" y="118.6" width="27.7" height="69.4"/><text x="190.0" y="204">5</text><rect class="br" x="208.9" y="163.2" width="27.7" height="24.8"/><text x="222.7" y="204">6</text><rect class="br" x="241.6" y="181.9" width="27.7" height="6.1"/><text x="255.5" y="204">7</text><rect class="br" x="274.3" y="187.0" width="27.7" height="1.0"/><text x="288.2" y="204">8</text><rect class="br" x="307.0" y="187.9" width="27.7" height="0.1"/><text x="320.9" y="204">9</text><rect class="br" x="339.8" y="188.0" width="27.7" height="0.0"/><text x="353.6" y="204">10</text><path class="ax" d="M6 188H374"/></svg><figcaption>Figura — Binomiale con n = 10 e p = 0,3 (Lezione 3 - Variabili casuali.pdf, pagina 14)</figcaption></figure><p>Il valore più probabile è 3, che è anche la media: 10 prove per 0,3.</p><math display="block"><mi>P</mi><mo stretchy="false">(</mo><mi>X</mi><mo>=</mo><mi>k</mi><mo stretchy="false">)</mo><mo>=</mo><mrow><mo>(</mo><mfrac linethickness="0"><mi>n</mi><mi>k</mi></mfrac><mo>)</mo></mrow><msup><mi>p</mi><mi>k</mi></msup><msup><mrow><mo stretchy="false">(</mo><mn>1</mn><mo>−</mo><mi>p</mi><mo stretchy="false">)</mo></mrow><mrow><mi>n</mi><mo>−</mo><mi>k</mi></mrow></msup></math><i class="fo">7</i></article>
+          <article class="pg" data-l="3"><p class="d2">Media e varianza</p><math display="block"><mi>E</mi><mo stretchy="false">[</mo><mi>X</mi><mo stretchy="false">]</mo><mo>=</mo><mi>n</mi><mi>p</mi></math><math display="block"><mi>V</mi><mo stretchy="false">(</mo><mi>X</mi><mo stretchy="false">)</mo><mo>=</mo><mi>n</mi><mi>p</mi><mo stretchy="false">(</mo><mn>1</mn><mo>−</mo><mi>p</mi><mo stretchy="false">)</mo></math><p>Con n = 10 e p = 0,3 la varianza è 2,1. È massima quando p vale un mezzo: lì l’esito è più incerto.</p><figure class="f"><svg viewBox="0 0 380 130" aria-hidden="true"><rect class="br" x="12.5" y="107.6" width="27.7" height="0.4"/><text x="26.4" y="124">0</text><rect class="br" x="45.2" y="104.0" width="27.7" height="4.0"/><text x="59.1" y="124">1</text><rect class="br" x="78.0" y="90.1" width="27.7" height="17.9"/><text x="91.8" y="124">2</text><rect class="br" x="110.7" y="60.4" width="27.7" height="47.6"/><text x="124.5" y="124">3</text><rect class="br" x="143.4" y="24.7" width="27.7" height="83.3"/><text x="157.3" y="124">4</text><rect class="fill" x="176.1" y="8.0" width="27.7" height="100.0"/><text x="190.0" y="124">5</text><rect class="br" x="208.9" y="24.7" width="27.7" height="83.3"/><text x="222.7" y="124">6</text><rect class="br" x="241.6" y="60.4" width="27.7" height="47.6"/><text x="255.5" y="124">7</text><rect class="br" x="274.3" y="90.1" width="27.7" height="17.9"/><text x="288.2" y="124">8</text><rect class="br" x="307.0" y="104.0" width="27.7" height="4.0"/><text x="320.9" y="124">9</text><rect class="br" x="339.8" y="107.6" width="27.7" height="0.4"/><text x="353.6" y="124">10</text><path class="ax" d="M6 108H374"/></svg><figcaption>Figura — Binomiale con n = 10 e p = 0,5 (Lezione 3 - Variabili casuali.pdf, pagina 15)</figcaption></figure><p class="d2">Domande di ripasso</p><p class="q">Quali condizioni servono per usare la binomiale?</p><p>Prove indipendenti, due soli esiti e la stessa probabilità ogni volta.</p><i class="fo">8</i></article>
+          <article class="pg" data-l="4"><p class="d1">Lezione 4: La distribuzione normale</p><p>È simmetrica attorno alla media e si descrive con due soli numeri, μ e σ.</p><figure class="f"><svg viewBox="0 0 380 150" aria-hidden="true"><path class="b3" d="M32.9 126.7L40.8 125.9L48.6 124.9L56.5 123.4L64.4 121.3L72.2 118.5L80.1 114.8L87.9 110.1L95.8 104.3L103.6 97.3L111.5 89.1L119.3 79.9L127.2 69.7L135.0 59.0L142.9 48.2L150.7 37.7L158.6 28.0L166.4 19.8L174.3 13.6L182.1 9.7L190.0 8.3L197.9 9.7L205.7 13.6L213.6 19.8L221.4 28.0L229.3 37.7L237.1 48.2L245.0 59.0L252.8 69.7L260.7 79.9L268.5 89.1L276.4 97.3L284.2 104.3L292.1 110.1L299.9 114.8L307.8 118.5L315.6 121.3L323.5 123.4L331.4 124.9L339.2 125.9L347.1 126.7L347.1 128L32.9 128Z"/><path class="b2" d="M85.3 111.8L90.5 108.3L95.8 104.3L101.0 99.8L106.2 94.7L111.5 89.1L116.7 83.1L121.9 76.6L127.2 69.7L132.4 62.6L137.6 55.4L142.9 48.2L148.1 41.1L153.4 34.3L158.6 28.0L163.8 22.4L169.1 17.5L174.3 13.6L179.5 10.7L184.8 8.9L190.0 8.3L195.2 8.9L200.5 10.7L205.7 13.6L210.9 17.5L216.2 22.4L221.4 28.0L226.6 34.3L231.9 41.1L237.1 48.2L242.4 55.4L247.6 62.6L252.8 69.7L258.1 76.6L263.3 83.1L268.5 89.1L273.8 94.7L279.0 99.8L284.2 104.3L289.5 108.3L294.7 111.8L294.7 128L85.3 128Z"/><path class="b1" d="M137.6 55.4L140.3 51.8L142.9 48.2L145.5 44.6L148.1 41.1L150.7 37.7L153.4 34.3L156.0 31.1L158.6 28.0L161.2 25.1L163.8 22.4L166.4 19.8L169.1 17.5L171.7 15.4L174.3 13.6L176.9 12.0L179.5 10.7L182.1 9.7L184.8 8.9L187.4 8.5L190.0 8.3L192.6 8.5L195.2 8.9L197.9 9.7L200.5 10.7L203.1 12.0L205.7 13.6L208.3 15.4L210.9 17.5L213.6 19.8L216.2 22.4L218.8 25.1L221.4 28.0L224.0 31.1L226.6 34.3L229.3 37.7L231.9 41.1L234.5 44.6L237.1 48.2L239.7 51.8L242.4 55.4L242.4 128L137.6 128Z"/><path class="ln" d="M12.0 127.6L17.6 127.5L23.1 127.3L28.7 127.0L34.2 126.6L39.8 126.0L45.4 125.4L50.9 124.5L56.5 123.4L62.1 122.0L67.6 120.2L73.2 118.1L78.8 115.5L84.3 112.4L89.9 108.8L95.4 104.6L101.0 99.8L106.6 94.4L112.1 88.4L117.7 81.9L123.2 74.9L128.8 67.5L134.4 59.9L139.9 52.2L145.5 44.6L151.1 37.2L156.6 30.3L162.2 24.1L167.8 18.7L173.3 14.2L178.9 11.0L184.4 9.0L190.0 8.3L195.6 9.0L201.1 11.0L206.7 14.2L212.2 18.7L217.8 24.1L223.4 30.3L228.9 37.2L234.5 44.6L240.1 52.2L245.6 59.9L251.2 67.5L256.8 74.9L262.3 81.9L267.9 88.4L273.4 94.4L279.0 99.8L284.6 104.6L290.1 108.8L295.7 112.4L301.2 115.5L306.8 118.1L312.4 120.2L317.9 122.0L323.5 123.4L329.1 124.5L334.6 125.4L340.2 126.0L345.8 126.6L351.3 127.0L356.9 127.3L362.4 127.5L368.0 127.6"/><path class="ax" d="M6 128H374"/><text x="32.9" y="144">−3σ</text><text x="85.3" y="144">−2σ</text><text x="137.6" y="144">−σ</text><text x="190.0" y="144">μ</text><text x="242.4" y="144">σ</text><text x="294.7" y="144">2σ</text><text x="347.1" y="144">3σ</text></svg><figcaption>Figura — Aree entro una, due e tre σ (Lezione 4 - Normale.pdf, pagina 11)</figcaption></figure><p>Entro una deviazione standard cade circa il 68% dei valori, entro due il 95%, <span class="anchor">entro tre il 99,7%</span>.</p><aside class="look cm"><b>MyNotes</b><span>Passaggio senza una fonte collegata: verificalo con la registrazione o le slide.</span></aside><i class="fo">9</i></article>
+          <article class="pg" data-l="4"><p class="d2">Standardizzare</p><math display="block"><mi>z</mi><mo>=</mo><mfrac><mrow><mrow><mi>x</mi><mo>−</mo><mi>μ</mi></mrow></mrow><mrow><mi>σ</mi></mrow></mfrac></math><p>La variabile z dice a quante deviazioni standard dalla media si trova un valore. Così si confrontano grandezze diverse con una sola tavola.</p><table><tr><th>z</th><th>Φ(z)</th></tr><tr><td>1,00</td><td>0,8413</td></tr><tr><td>1,28</td><td>0,8997</td></tr><tr><td>1,645</td><td>0,9500</td></tr><tr><td>1,96</td><td>0,9750</td></tr><tr><td>2,33</td><td>0,9901</td></tr><tr><td>2,58</td><td>0,9951</td></tr></table><p>Per i valori negativi si usa la simmetria.</p><i class="fo">10</i></article>
+          <article class="pg" data-l="4"><p class="d2">Punti chiave</p><ul><li>μ sposta la curva, σ la allarga.</li><li>L’area sotto la curva è sempre 1.</li></ul><p class="d2">Domande di ripasso</p><p class="q">A quale z corrisponde il 5% di coda destra?</p><p>A 1,645.</p><p class="q">Perché basta una sola tavola?</p><p>Ogni normale si riporta a quella standard: si toglie μ e si divide per σ.</p><i class="fo">11</i></article>
+          <article class="pg" data-l="5"><p class="d1">Lezione 5: Dal campione alla popolazione</p><p>La media di un campione cambia da un campione all’altro. L’<b>errore standard</b> misura di quanto.</p><math display="block"><mi>SE</mi><mo stretchy="false">(</mo><mover accent="true"><mi>x</mi><mo>¯</mo></mover><mo stretchy="false">)</mo><mo>=</mo><mfrac><mrow><mi>σ</mi></mrow><mrow><msqrt><mi>n</mi></msqrt></mrow></mfrac></math><p>Al denominatore c’è una radice: <mark class="hl">per dimezzare l’errore servono quattro volte i dati.</mark></p><p class="look mine">Da ripassare con l’esercizio 4 delle slide.</p><figure class="f"><svg viewBox="0 0 380 150" aria-hidden="true"><path class="ln l1" d="M12.0 141.5L16.0 141.4L19.9 141.3L23.9 141.1L27.8 140.9L31.8 140.7L35.7 140.5L39.7 140.2L43.6 139.9L47.6 139.5L51.6 139.1L55.5 138.6L59.5 138.0L63.4 137.4L67.4 136.7L71.3 136.0L75.3 135.1L79.2 134.2L83.2 133.2L87.2 132.1L91.1 130.9L95.1 129.6L99.0 128.3L103.0 126.8L106.9 125.3L110.9 123.7L114.8 122.0L118.8 120.3L122.8 118.6L126.7 116.8L130.7 115.0L134.6 113.2L138.6 111.4L142.5 109.7L146.5 108.0L150.4 106.3L154.4 104.8L158.4 103.4L162.3 102.0L166.3 100.9L170.2 99.9L174.2 99.0L178.1 98.3L182.1 97.8L186.0 97.6L190.0 97.5L194.0 97.6L197.9 97.8L201.9 98.3L205.8 99.0L209.8 99.9L213.7 100.9L217.7 102.0L221.6 103.4L225.6 104.8L229.6 106.3L233.5 108.0L237.5 109.7L241.4 111.4L245.4 113.2L249.3 115.0L253.3 116.8L257.2 118.6L261.2 120.3L265.2 122.0L269.1 123.7L273.1 125.3L277.0 126.8L281.0 128.3L284.9 129.6L288.9 130.9L292.8 132.1L296.8 133.2L300.8 134.2L304.7 135.1L308.7 136.0L312.6 136.7L316.6 137.4L320.5 138.0L324.5 138.6L328.4 139.1L332.4 139.5L336.4 139.9L340.3 140.2L344.3 140.5L348.2 140.7L352.2 140.9L356.1 141.1L360.1 141.3L364.0 141.4L368.0 141.5"/><path class="ln l2" d="M12.0 142.0L16.0 142.0L19.9 142.0L23.9 142.0L27.8 142.0L31.8 142.0L35.7 142.0L39.7 142.0L43.6 142.0L47.6 142.0L51.6 142.0L55.5 141.9L59.5 141.9L63.4 141.9L67.4 141.8L71.3 141.7L75.3 141.6L79.2 141.4L83.2 141.2L87.2 140.9L91.1 140.4L95.1 139.9L99.0 139.2L103.0 138.3L106.9 137.1L110.9 135.7L114.8 134.0L118.8 132.0L122.8 129.5L126.7 126.7L130.7 123.5L134.6 119.9L138.6 115.8L142.5 111.5L146.5 106.8L150.4 102.0L154.4 97.0L158.4 92.0L162.3 87.1L166.3 82.5L170.2 78.4L174.2 74.7L178.1 71.8L182.1 69.6L186.0 68.2L190.0 67.8L194.0 68.2L197.9 69.6L201.9 71.8L205.8 74.7L209.8 78.4L213.7 82.5L217.7 87.1L221.6 92.0L225.6 97.0L229.6 102.0L233.5 106.8L237.5 111.5L241.4 115.8L245.4 119.9L249.3 123.5L253.3 126.7L257.2 129.5L261.2 132.0L265.2 134.0L269.1 135.7L273.1 137.1L277.0 138.3L281.0 139.2L284.9 139.9L288.9 140.4L292.8 140.9L296.8 141.2L300.8 141.4L304.7 141.6L308.7 141.7L312.6 141.8L316.6 141.9L320.5 141.9L324.5 141.9L328.4 142.0L332.4 142.0L336.4 142.0L340.3 142.0L344.3 142.0L348.2 142.0L352.2 142.0L356.1 142.0L360.1 142.0L364.0 142.0L368.0 142.0"/><path class="ln " d="M12.0 142.0L16.0 142.0L19.9 142.0L23.9 142.0L27.8 142.0L31.8 142.0L35.7 142.0L39.7 142.0L43.6 142.0L47.6 142.0L51.6 142.0L55.5 142.0L59.5 142.0L63.4 142.0L67.4 142.0L71.3 142.0L75.3 142.0L79.2 142.0L83.2 142.0L87.2 142.0L91.1 142.0L95.1 142.0L99.0 142.0L103.0 142.0L106.9 142.0L110.9 141.9L114.8 141.9L118.8 141.7L122.8 141.5L126.7 141.0L130.7 140.3L134.6 139.0L138.6 136.9L142.5 133.8L146.5 129.2L150.4 122.8L154.4 114.4L158.4 103.7L162.3 90.9L166.3 76.4L170.2 61.0L174.2 45.7L178.1 31.8L182.1 20.7L186.0 13.5L190.0 11.0L194.0 13.5L197.9 20.7L201.9 31.8L205.8 45.7L209.8 61.0L213.7 76.4L217.7 90.9L221.6 103.7L225.6 114.4L229.6 122.8L233.5 129.2L237.5 133.8L241.4 136.9L245.4 139.0L249.3 140.3L253.3 141.0L257.2 141.5L261.2 141.7L265.2 141.9L269.1 141.9L273.1 142.0L277.0 142.0L281.0 142.0L284.9 142.0L288.9 142.0L292.8 142.0L296.8 142.0L300.8 142.0L304.7 142.0L308.7 142.0L312.6 142.0L316.6 142.0L320.5 142.0L324.5 142.0L328.4 142.0L332.4 142.0L336.4 142.0L340.3 142.0L344.3 142.0L348.2 142.0L352.2 142.0L356.1 142.0L360.1 142.0L364.0 142.0L368.0 142.0"/><path class="ax" d="M6 142H374"/></svg><figcaption>Figura — La media campionaria al crescere di n (Lezione 5 - Campioni.pdf, pagina 8)</figcaption></figure><i class="fo">12</i></article>
+          <article class="pg" data-l="5"><p class="d2">Il teorema del limite centrale</p><p>Se n è abbastanza grande, la media campionaria è quasi normale anche quando i dati non lo sono. Per questo la lezione sulla normale torna in tutte le successive.</p><figure class="f"><svg viewBox="0 0 380 120" aria-hidden="true"><rect class="br" x="11.0" y="97.4" width="22.0" height="0.6"/><rect class="br" x="35.0" y="95.8" width="22.0" height="2.2"/><rect class="br" x="59.0" y="91.2" width="22.0" height="6.8"/><rect class="br" x="83.0" y="80.8" width="22.0" height="17.2"/><rect class="br" x="107.0" y="62.5" width="22.0" height="35.5"/><rect class="br" x="131.0" y="38.5" width="22.0" height="59.5"/><rect class="br" x="155.0" y="16.8" width="22.0" height="81.2"/><rect class="br" x="179.0" y="8.0" width="22.0" height="90.0"/><rect class="br" x="203.0" y="16.8" width="22.0" height="81.2"/><rect class="br" x="227.0" y="38.5" width="22.0" height="59.5"/><rect class="br" x="251.0" y="62.5" width="22.0" height="35.5"/><rect class="br" x="275.0" y="80.8" width="22.0" height="17.2"/><rect class="br" x="299.0" y="91.2" width="22.0" height="6.8"/><rect class="br" x="323.0" y="95.8" width="22.0" height="2.2"/><rect class="br" x="347.0" y="97.4" width="22.0" height="0.6"/><path class="ax" d="M6 98H374"/></svg><figcaption>Figura — Medie di mille campioni (Lezione 5 - Campioni.pdf, pagina 9)</figcaption></figure><math display="block"><mover accent="true"><mi>x</mi><mo>¯</mo></mover><mo>≈</mo><mi>N</mi><mo stretchy="false">(</mo><mi>μ</mi><mo>,</mo><msup><mi>σ</mi><mn>2</mn></msup><mo>/</mo><mi>n</mi><mo stretchy="false">)</mo></math><p class="d2">Domande di ripasso</p><p class="q">Che differenza c’è tra σ e l’errore standard?</p><p>σ riguarda i dati, l’errore standard la media del campione.</p><i class="fo">13</i></article>
+          <article class="pg" data-l="6"><p class="d1">Lezione 6: Intervalli di confidenza</p><p>Un solo numero non dice quanto è preciso. L’<b>intervallo</b> aggiunge un margine attorno alla media.</p><math display="block"><mover accent="true"><mi>x</mi><mo>¯</mo></mover><mo>±</mo><mn>1,96</mn><mfrac><mrow><mi>σ</mi></mrow><mrow><msqrt><mi>n</mi></msqrt></mrow></mfrac></math><figure class="f"><svg viewBox="0 0 380 230" aria-hidden="true"><path class="tick" d="M190.0 0V220"/><path class="iv" d="M109.0 8.0H274.5"/><circle class="pi" cx="191.7" cy="8.0" r="2.6"/><path class="iv" d="M126.9 18.8H292.4"/><circle class="pi" cx="209.6" cy="18.8" r="2.6"/><path class="iv" d="M87.8 29.7H253.3"/><circle class="pi" cx="170.5" cy="29.7" r="2.6"/><path class="iv" d="M122.1 40.5H287.6"/><circle class="pi" cx="204.9" cy="40.5" r="2.6"/><path class="iv" d="M146.3 51.4H311.9"/><circle class="pi" cx="229.1" cy="51.4" r="2.6"/><path class="iv" d="M124.6 62.2H290.1"/><circle class="pi" cx="207.4" cy="62.2" r="2.6"/><path class="iv" d="M173.2 73.1H338.7"/><circle class="pi" cx="256.0" cy="73.1" r="2.6"/><path class="iv" d="M69.9 83.9H235.4"/><circle class="pi" cx="152.6" cy="83.9" r="2.6"/><path class="iv" d="M110.1 94.7H275.6"/><circle class="pi" cx="192.8" cy="94.7" r="2.6"/><path class="iv" d="M77.5 105.6H243.0"/><circle class="pi" cx="160.2" cy="105.6" r="2.6"/><path class="iv" d="M74.2 116.4H239.7"/><circle class="pi" cx="156.9" cy="116.4" r="2.6"/><path class="iv" d="M99.5 127.3H265.0"/><circle class="pi" cx="182.2" cy="127.3" r="2.6"/><path class="iv" d="M116.6 138.1H282.1"/><circle class="pi" cx="199.3" cy="138.1" r="2.6"/><path class="iv" d="M124.9 148.9H290.4"/><circle class="pi" cx="207.7" cy="148.9" r="2.6"/><path class="iv" d="M128.7 159.8H294.2"/><circle class="pi" cx="211.5" cy="159.8" r="2.6"/><path class="miss" d="M201.6 170.6H367.1"/><circle class="pm" cx="284.3" cy="170.6" r="2.6"/><path class="iv" d="M143.7 181.5H309.2"/><circle class="pi" cx="226.4" cy="181.5" r="2.6"/><path class="iv" d="M39.9 192.3H205.4"/><circle class="pi" cx="122.7" cy="192.3" r="2.6"/><path class="iv" d="M115.9 203.2H281.4"/><circle class="pi" cx="198.6" cy="203.2" r="2.6"/><path class="iv" d="M80.9 214.0H246.4"/><circle class="pi" cx="163.7" cy="214.0" r="2.6"/></svg><figcaption>Figura — Venti campioni, venti intervalli (Lezione 6 - Intervalli.pdf, pagina 10)</figcaption></figure><p>Diciannove contengono la media vera, uno no.</p><i class="fo">14</i></article>
+          <article class="pg" data-l="6"><p class="d2">Come si legge</p><p>Il 95% <mark>riguarda il metodo, non il singolo intervallo</mark>: ripetendo il campione molte volte, 95 intervalli su 100 contengono μ.</p><math display="block"><mn>22,5</mn><mo>±</mo><mn>1,96</mn><mo>=</mo><mo stretchy="false">(</mo><mn>20,54</mn><mo>;</mo><mn>24,46</mn><mo stretchy="false">)</mo></math><p class="d2">Domande di ripasso</p><p class="q">Che cosa restringe l’intervallo?</p><p>Più dati, oppure una confidenza più bassa.</p><p class="q">Il 95% parla di μ o del metodo?</p><p>Del metodo: il singolo intervallo contiene μ oppure no.</p><i class="fo">15</i></article>
+          <article class="pg" data-l="7"><p class="d1">Lezione 7: Test di ipotesi</p><p>Un test chiede se i dati sono compatibili con un certo valore.</p><math display="block"><msub><mi>H</mi><mn>0</mn></msub><mo>:</mo><mi>μ</mi><mo>=</mo><mn>20</mn><mspace width='2em'/><msub><mi>H</mi><mn>1</mn></msub><mo>:</mo><mi>μ</mi><mo>&gt;</mo><mn>20</mn></math><math display="block"><mi>z</mi><mo>=</mo><mfrac><mrow><mrow><mover accent="true"><mi>x</mi><mo>¯</mo></mover><mo>−</mo><msub><mi>μ</mi><mn>0</mn></msub></mrow></mrow><mrow><mrow><mi>σ</mi><mo>/</mo><msqrt><mi>n</mi></msqrt></mrow></mrow></mfrac><mo>=</mo><mfrac><mrow><mrow><mn>22,5</mn><mo>−</mo><mn>20</mn></mrow></mrow><mrow><mrow><mn>6</mn><mo>/</mo><msqrt><mn>36</mn></msqrt></mrow></mrow></mfrac><mo>=</mo><mn>2,5</mn></math><figure class="f"><svg viewBox="0 0 380 176" aria-hidden="true"><clipPath id="cA"><path d="M271.3 114.4L275.1 118.7L278.8 122.5L282.5 126.1L286.2 129.3L289.9 132.1L293.6 134.7L297.4 137.0L301.1 139.0L304.8 140.7L308.5 142.2L312.2 143.5L316.0 144.6L319.7 145.6L323.4 146.4L327.1 147.1L330.8 147.6L334.5 148.1L338.3 148.5L342.0 148.8L345.7 149.0L349.4 149.2L353.1 149.4L356.8 149.5L360.6 149.6L364.3 149.7L368.0 149.8L368.0 150L271.3 150Z"/></clipPath><g class="hatch" clip-path="url(#cA)"><path d="M95 152l176 -176"/><path d="M100 152l176 -176"/><path d="M105 152l176 -176"/><path d="M110 152l176 -176"/><path d="M115 152l176 -176"/><path d="M120 152l176 -176"/><path d="M125 152l176 -176"/><path d="M130 152l176 -176"/><path d="M135 152l176 -176"/><path d="M140 152l176 -176"/><path d="M145 152l176 -176"/><path d="M150 152l176 -176"/><path d="M155 152l176 -176"/><path d="M160 152l176 -176"/><path d="M165 152l176 -176"/><path d="M170 152l176 -176"/><path d="M175 152l176 -176"/><path d="M180 152l176 -176"/><path d="M185 152l176 -176"/><path d="M190 152l176 -176"/><path d="M195 152l176 -176"/><path d="M200 152l176 -176"/><path d="M205 152l176 -176"/><path d="M210 152l176 -176"/><path d="M215 152l176 -176"/><path d="M220 152l176 -176"/><path d="M225 152l176 -176"/><path d="M230 152l176 -176"/><path d="M235 152l176 -176"/><path d="M240 152l176 -176"/><path d="M245 152l176 -176"/><path d="M250 152l176 -176"/><path d="M255 152l176 -176"/><path d="M260 152l176 -176"/><path d="M265 152l176 -176"/><path d="M270 152l176 -176"/><path d="M275 152l176 -176"/><path d="M280 152l176 -176"/><path d="M285 152l176 -176"/><path d="M290 152l176 -176"/><path d="M295 152l176 -176"/><path d="M300 152l176 -176"/><path d="M305 152l176 -176"/><path d="M310 152l176 -176"/><path d="M315 152l176 -176"/><path d="M320 152l176 -176"/><path d="M325 152l176 -176"/><path d="M330 152l176 -176"/><path d="M335 152l176 -176"/><path d="M340 152l176 -176"/><path d="M345 152l176 -176"/><path d="M350 152l176 -176"/><path d="M355 152l176 -176"/><path d="M360 152l176 -176"/><path d="M365 152l176 -176"/></g><path class="ln draw" pathLength="1" d="M12.0 149.8L17.6 149.7L23.1 149.5L28.7 149.3L34.3 149.0L39.8 148.6L45.4 148.1L50.9 147.4L56.5 146.4L62.1 145.2L67.6 143.6L73.2 141.6L78.8 139.0L84.3 136.0L89.9 132.3L95.4 127.9L101.0 122.8L106.6 116.9L112.1 110.2L117.7 102.8L123.2 94.7L128.8 86.0L134.4 76.9L139.9 67.6L145.5 58.2L151.1 49.1L156.6 40.4L162.2 32.5L167.8 25.6L173.3 20.0L178.9 15.8L184.4 13.2L190.0 12.4L195.6 13.2L201.1 15.8L206.7 20.0L212.2 25.6L217.8 32.5L223.4 40.4L228.9 49.1L234.5 58.2L240.1 67.6L245.6 76.9L251.2 86.0L256.8 94.7L262.3 102.8L267.9 110.2L273.4 116.9L279.0 122.8L284.6 127.9L290.1 132.3L295.7 136.0L301.2 139.0L306.8 141.6L312.4 143.6L317.9 145.2L323.5 146.4L329.1 147.4L334.6 148.1L340.2 148.6L345.8 149.0L351.3 149.3L356.9 149.5L362.4 149.7L368.0 149.8"/><path class="ax" d="M6 150H374"/><path class="tick" d="M271.3 150V114.4"/><path class="tick dot" d="M313.6 150V91.3"/><circle class="pt" cx="313.6" cy="150" r="4"/><text x="190.0" y="169">0</text><text x="271.3" y="169">1,645</text><text x="313.6" y="86.2" class="b">z = 2,5</text></svg><figcaption>Figura — La regione di rifiuto (Lezione 7 - Test di ipotesi.pdf, pagina 12)</figcaption></figure><p>2,5 supera 1,645: si rifiuta la nulla al 5%.</p><i class="fo">16</i></article>
+          <article class="pg" data-l="7"><p class="d2">Il p-value</p><p>È la probabilità, se la nulla è vera, di un risultato almeno così estremo. Qui vale circa 0,006: molto meno del 5%.</p><math display="block"><mi>p</mi><mo>=</mo><mi>P</mi><mo stretchy="false">(</mo><mi>Z</mi><mo>≥</mo><mn>2,5</mn><mo stretchy="false">)</mo><mo>≈</mo><mn>0,006</mn></math><p class="d2">I due errori</p><p>Il <b>primo tipo</b> rifiuta una nulla vera, il secondo non rifiuta una nulla falsa. Il livello del test controlla il primo.</p><i class="fo">17</i></article>
+          <article class="pg" data-l="7"><p class="d2">Domande di ripasso</p><p class="q">Perché la nulla non si dimostra?</p><p>Non rifiutarla vuol dire solo che i dati non bastano a escluderla.</p><p class="q">Che cosa cambia in un test a due code?</p><p>Il 5% si divide tra le due code: il valore critico diventa 1,96.</p><p class="q">Che cosa dice un p-value di 0,006?</p><p>Se la nulla fosse vera, un risultato così estremo uscirebbe 6 volte su 1000.</p><p class="d2">Riepilogo</p><p>Si fissano le due ipotesi, si calcola la statistica, la si confronta con il valore critico. Non si dimostra mai la nulla.</p><i class="fo">18</i></article>
+        </div>
+      </div>
+      <p class="true">Corso inventato, impaginato per questo sito. Nel tuo Word il carattere è Aptos.</p>
+    </div>
+  </section>
+
+  <section class="plate">
     <div>
-      <h2><span lang="it">Un corso, un solo Word</span><span lang="en">One course, one Word</span></h2>
-      <p lang="it">Ogni lezione si aggiunge allo stesso documento, così a fine corso non devi rimettere insieme i pezzi.</p>
-      <p lang="en">Each lesson goes into the same document, so at the end of the course there are no pieces to put together.</p>
+      <h2>Decidi tu quando entrano nel Word.</h2>
+      <p>Subito, oppure dopo che li hai letti. Il Word dei tuoi appunti presi a lezione MyNotes lo legge, e non lo cambia mai.</p>
     </div>
-    <ul class="facts">
-      <li><span lang="it">Le formule sono equazioni di Word, che puoi modificare.</span><span lang="en">Formulas are Word equations that you can edit.</span></li>
-      <li><span lang="it">Più lezioni chieste insieme sono scritte una alla volta, e ognuna conosce gli appunti di quelle prima.</span><span lang="en">Several lessons asked together are written one at a time, and each one knows the notes of those before it.</span></li>
-      <li><span lang="it">Se qualcosa si ferma a metà, ciò che è già pagato resta, e MyNotes dice quanto costa continuare.</span><span lang="en">If something stops halfway, what was paid for is kept, and MyNotes says what going on costs.</span></li>
-      <li><span lang="it">Scrivere una lezione dovrebbe richiedere circa dieci minuti e si ferma a venti. La trascrizione è a parte.</span><span lang="en">Writing a lesson is meant to take about ten minutes and stops at twenty. Transcription comes on top.</span></li>
-    </ul>
+    <div class="app"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/shots/corso-it-dark-1200.webp 1200w, assets/shots/corso-it-dark.webp 2400w" sizes="(max-width: 62rem) 44rem, 75vw"><img src="assets/shots/corso-it-light-1200.webp" srcset="assets/shots/corso-it-light-1200.webp 1200w, assets/shots/corso-it-light.webp 2400w" sizes="(max-width: 62rem) 44rem, 75vw" width="2400" height="1600" loading="lazy" decoding="async" alt="La scheda Appunti di un corso, con il Word del corso, la scelta tra aggiunta immediata o lettura prima, e i tuoi appunti personali."></picture></div>
   </section>
 
-  <section class="wrap" id="scarica">
-    <h2><span lang="it">Scarica la versione 0.5.3</span><span lang="en">Download version 0.5.3</span></h2>
-    <p lang="it">I file arrivano da GitHub. È una pre-release: <strong>Windows e Linux non sono ancora stati provati su PC veri.</strong></p>
-    <p lang="en">The files come from GitHub. It is a pre-release: <strong>Windows and Linux have not yet been tried on real PCs.</strong></p>
-    <ul class="os">
-      <li data-os="mac">
-        <div><p class="yours" lang="it">Per il computer che stai usando</p><p class="yours" lang="en">For the computer you are using</p>
+  <section class="index paper" id="funzioni" aria-labelledby="funzioni-t">
+    <h2 id="funzioni-t">Tutto il resto, in ordine alfabetico</h2>
+    <dl>
+      <div><dt>Chat</dt><dd>Nell’app parli con l’assistente che hai scelto.</dd></div>
+      <div><dt>Interruzioni</dt><dd>Se qualcosa si ferma a metà, ciò che è già pagato resta, e MyNotes dice quanto costa continuare.</dd></div>
+      <div><dt>NOTA AI</dt><dd>Scrivi «NOTA AI: chiarisci questo passaggio» nei tuoi appunti: i prossimi appunti lo spiegano.</dd></div>
+      <div><dt>Più lezioni insieme</dt><dd>Ne scegli quante vuoi. Sono scritte una alla volta, e ognuna conosce quelle prima.</dd></div>
+      <div><dt>Stile</dt><dd>Per ogni corso: più o meno dettaglio, testo o elenchi, quante immagini, riepilogo e domande di ripasso.</dd></div>
+      <div><dt>Tempi</dt><dd>Scrivere una lezione dovrebbe richiedere circa dieci minuti e si ferma a venti. La trascrizione è a parte.</dd></div>
+    </dl>
+  </section>
+
+  <section class="get paper" id="scarica" aria-labelledby="scarica-t">
+    <h2 id="scarica-t">Scarica</h2>
+    <div class="need">
+      <h3>Prima di scaricare: ti serve Codex, Antigravity o Claude Code da Terminale.</h3>
+      <p>È il programma che scrive gli appunti, collegato al tuo account. L’app o il sito dell’assistente non bastano, e l’account Claude gratuito non comprende Claude Code. <a data-release="install-url" href="https://github.com/gabrizanni/mynotes/blob/v0.5.3/docs/INSTALL.it.md">Come si installa</a></p>
+    </div>
+    <div class="phone">
+      <p>MyNotes si installa su Mac, Windows o Linux, non sul telefono. Apri questa pagina dal computer.</p>
+      <button class="btn" type="button" data-share="Link copiato" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4m-5 5 5-5 5 5"/><path d="M5 13v7h14v-7"/></svg><span>Mandati il link</span></button>
+    </div>
+
+    <details class="files" open>
+      <summary>File per Mac, Windows e Linux</summary>
+      <ol class="toc">
+        <li data-os="mac">
+          <div class="row"><h3>Mac</h3><span class="dots" aria-hidden="true"></span><a class="btn" data-release="mac-url" href="https://github.com/gabrizanni/mynotes/releases/download/v0.5.3/MyNotes-0.5.3-macOS-arm64.dmg"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5"/><path d="M5 20h14"/></svg>Scarica il .dmg</a></div>
+          <p><strong>Versione principale.</strong> Apple Silicon (M1 o successivo), macOS 14 o successivo, circa 5 GB liberi. <span data-release="mac-size">37 MB</span>, poi circa 1 GB al primo avvio.</p>
+          <details class="check"><summary>Controlla il file scaricato</summary><p>Questo comando deve rispondere con lo stesso codice.</p><code>shasum -a 256 <span data-release="mac-file">MyNotes-0.5.3-macOS-arm64.dmg</span></code><p>SHA-256</p><code data-release="mac-sha256">cd5573636318332e654e0850ee2e64c76bc2473a09603090a973041d2e7dd961</code></details>
+        </li>
+        <li data-os="windows">
+          <div class="row"><h3>Windows 11</h3><span class="dots" aria-hidden="true"></span><a class="btn" data-release="windows-url" href="https://github.com/gabrizanni/mynotes/releases/download/v0.5.3/MyNotes-0.5.3-Windows-x64-trial.exe"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5"/><path d="M5 20h14"/></svg>Scarica l’installer .exe</a></div>
+          <p><strong>Pacchetto di prova</strong>, x64, installer non firmato. Non ancora provato su un PC vero. <span data-release="windows-size">629 MB</span>, poi il modello vocale (1,6 GB) al primo avvio.</p>
+          <details class="check"><summary>Controlla il file scaricato</summary><p>In PowerShell, questo comando deve rispondere con lo stesso codice.</p><code>Get-FileHash <span data-release="windows-file">MyNotes-0.5.3-Windows-x64-trial.exe</span></code><p>SHA-256</p><code data-release="windows-sha256">ffb093cb6f20e5fb9eceb88e5cc723a1cbb4737088457880eb046e5b8ccc1c0a</code></details>
+        </li>
+        <li data-os="linux">
+          <div class="row"><h3>Ubuntu e Debian</h3><span class="dots" aria-hidden="true"></span><a class="btn" data-release="deb-url" href="https://github.com/gabrizanni/mynotes/releases/download/v0.5.3/MyNotes-0.5.3-Linux-amd64-trial.deb"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5"/><path d="M5 20h14"/></svg>Scarica il .deb</a></div>
+          <p><strong>Pacchetto di prova</strong>, x86-64. Provato su Ubuntu 24.04, non ancora su un PC vero. <span data-release="deb-size">34 MB</span>, poi il modello vocale (1,6 GB) e altri componenti al primo avvio.</p>
+          <details class="check"><summary>Controlla il file scaricato</summary><p>Questo comando deve rispondere con lo stesso codice.</p><code>sha256sum <span data-release="deb-file">MyNotes-0.5.3-Linux-amd64-trial.deb</span></code><p>SHA-256</p><code data-release="deb-sha256">ef64a4c690711b6e21d99d72d0e91c1a04468be69d53ba01efa0c4964fe3a63b</code></details>
+        </li>
+        <li data-os="linux">
+          <div class="row"><h3>Altre Linux</h3><span class="dots" aria-hidden="true"></span><a class="btn" data-release="appimage-url" href="https://github.com/gabrizanni/mynotes/releases/download/v0.5.3/MyNotes-0.5.3-Linux-x86_64-trial.AppImage"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5"/><path d="M5 20h14"/></svg>Scarica l’AppImage</a></div>
+          <p><strong>Pacchetto di prova</strong>, x86-64. Provato solo su Ubuntu 24.04, non ancora su un PC vero. Prima di riprodurre una registrazione passa qualche secondo. <span data-release="appimage-size">120 MB</span>, poi il modello vocale (1,6 GB) e altri componenti al primo avvio.</p>
+          <details class="check"><summary>Controlla il file scaricato</summary><p>Questo comando deve rispondere con lo stesso codice.</p><code>sha256sum <span data-release="appimage-file">MyNotes-0.5.3-Linux-x86_64-trial.AppImage</span></code><p>SHA-256</p><code data-release="appimage-sha256">740e58d9ced98ec1d7e4d33941add9826c85484528d5efdbbbc636da847b458a</code></details>
+        </li>
+      </ol>
+      <p class="ver">Versione <span data-release="version">0.5.3</span>, pre-release. I file arrivano da <a data-release="page-url" href="https://github.com/gabrizanni/mynotes/releases/tag/v0.5.3">GitHub</a>.</p>
+
+      <h2 id="avvio">Il primo avvio</h2>
+      <div class="start">
+        <section data-os="mac">
           <h3>Mac</h3>
-          <p lang="it">Apple Silicon (M1 o successivo), macOS 14 o successivo. Non funziona sui Mac Intel.</p><p lang="en">Apple Silicon (M1 or newer), macOS 14 or later. It does not run on Intel Macs.</p></div>
-        <div class="files"><div><a class="btn" data-main="mac" href="https://github.com/gabrizanni/mynotes/releases/download/v0.5.3/MyNotes-0.5.3-macOS-arm64.dmg"><span lang="it">Scarica il .dmg</span><span lang="en">Download the .dmg</span></a>
-          <small>37 MB · <a href="https://github.com/gabrizanni/mynotes/releases/download/v0.5.3/MyNotes-0.5.3-macOS-arm64.dmg.sha256">SHA-256</a></small></div></div>
-      </li>
-      <li data-os="win">
-        <div><p class="yours" lang="it">Per il computer che stai usando</p><p class="yours" lang="en">For the computer you are using</p>
+          <ol>
+            <li>Apri il .dmg e trascina MyNotes in Applicazioni.</li>
+            <li>Apri l’app. macOS la blocca perché non è notarizzata da Apple.</li>
+            <li><div>Vai in Impostazioni di Sistema → Privacy e sicurezza → Apri comunque.
+              <div class="aid" role="img" aria-label="Schema dell’avviso: MyNotes è stata bloccata, pulsante Apri comunque"><span>MyNotes è stata bloccata</span><i>Apri comunque</i></div>
+              <small>Schema: le parole possono cambiare sul tuo Mac.</small></div></li>
+            <li>Scegli lingua e assistente e rispondi a qualche domanda. MyNotes scarica il resto da solo.</li>
+          </ol>
+          <p class="upd">Per aggiornare: esci con ⌘Q, sostituisci l’app, premi «Aggiorna ora». Corsi, registrazioni e Word restano dove sono.</p>
+        </section>
+        <section data-os="windows">
           <h3>Windows</h3>
-          <p lang="it">Windows 11 x64. Pacchetto di prova, installer non firmato.</p><p lang="en">Windows 11 x64. Trial package, unsigned installer.</p></div>
-        <div class="files"><div><a class="btn" data-main="win" href="https://github.com/gabrizanni/mynotes/releases/download/v0.5.3/MyNotes-0.5.3-Windows-x64-trial.exe"><span lang="it">Scarica l'installer .exe</span><span lang="en">Download the .exe installer</span></a>
-          <small>629 MB · <a href="https://github.com/gabrizanni/mynotes/releases/download/v0.5.3/MyNotes-0.5.3-Windows-x64-trial.exe.sha256">SHA-256</a></small></div></div>
-      </li>
-      <li data-os="linux">
-        <div><p class="yours" lang="it">Per il computer che stai usando</p><p class="yours" lang="en">For the computer you are using</p>
+          <ol>
+            <li>Apri l’installer. Se Windows lo blocca: Ulteriori informazioni → Esegui comunque.</li>
+            <li>Al primo avvio MyNotes scarica il modello vocale (1,6 GB).</li>
+          </ol>
+        </section>
+        <section data-os="linux">
           <h3>Linux</h3>
-          <p lang="it">x86-64, pacchetti di prova. Su Ubuntu e Debian usa il .deb (consigliato Ubuntu 24.04), altrove l'AppImage.</p><p lang="en">x86-64, trial packages. On Ubuntu and Debian use the .deb (Ubuntu 24.04 recommended), elsewhere the AppImage.</p></div>
-        <div class="files">
-          <div><a class="btn" data-main="linux" href="https://github.com/gabrizanni/mynotes/releases/download/v0.5.3/MyNotes-0.5.3-Linux-amd64-trial.deb"><span lang="it">Scarica il .deb</span><span lang="en">Download the .deb</span></a>
-            <small>34 MB · <a href="https://github.com/gabrizanni/mynotes/releases/download/v0.5.3/MyNotes-0.5.3-Linux-amd64-trial.deb.sha256">SHA-256</a></small></div>
-          <div><a class="btn" href="https://github.com/gabrizanni/mynotes/releases/download/v0.5.3/MyNotes-0.5.3-Linux-x86_64-trial.AppImage"><span lang="it">Scarica l'AppImage</span><span lang="en">Download the AppImage</span></a>
-            <small>120 MB · <a href="https://github.com/gabrizanni/mynotes/releases/download/v0.5.3/MyNotes-0.5.3-Linux-x86_64-trial.AppImage.sha256">SHA-256</a></small></div>
-        </div>
-      </li>
-    </ul>
+          <ol>
+            <li><div>Su Ubuntu e Debian, dalla cartella del file: <code>sudo apt install ./<span data-release="deb-file">MyNotes-0.5.3-Linux-amd64-trial.deb</span></code></div></li>
+            <li>Al primo avvio MyNotes scarica il modello vocale (1,6 GB) e gli altri componenti.</li>
+            <li>Se manca LibreOffice, scarica anche quello (213 MB), senza password di amministratore.</li>
+          </ol>
+        </section>
+        <p class="slow">Su Windows e Linux trascrivere un’ora di lezione può richiedere da mezz’ora a due ore, secondo il computer: lavora il processore, non la scheda grafica.</p>
+      </div>
+    </details>
   </section>
 
-  <section class="wrap">
-    <h2><span lang="it">Prima di scaricare</span><span lang="en">Before you download</span></h2>
-    <div class="split">
-      <div>
-        <h3><span lang="it">Un assistente AI in abbonamento</span><span lang="en">An AI assistant with a subscription</span></h3>
-        <p lang="it">Uno tra <a href="https://developers.openai.com/codex/cli/">Codex</a>, <a href="https://antigravity.google/docs/cli/">Antigravity</a> e <a href="https://code.claude.com/docs/en/setup">Claude Code</a>, installato come programma da Terminale e collegato al tuo account: la sua app o il sito non bastano. L'account Claude gratuito non comprende Claude Code.</p>
-        <p lang="en">One of <a href="https://developers.openai.com/codex/cli/">Codex</a>, <a href="https://antigravity.google/docs/cli/">Antigravity</a> or <a href="https://code.claude.com/docs/en/setup">Claude Code</a>, installed as a command-line tool and signed in with your account: its desktop or web app is not enough. A free Claude account does not include Claude Code.</p>
-      </div>
-      <div>
-        <h3><span lang="it">Spazio e tempo</span><span lang="en">Space and time</span></h3>
-        <p lang="it">Al primo avvio MyNotes scarica il resto da solo. Su Mac servono circa 5 GB liberi e il primo download è di circa 1 GB. Su Windows e Linux, senza una scheda grafica adatta, trascrivere un'ora di lezione può richiedere quasi due ore.</p>
-        <p lang="en">At first launch MyNotes downloads the rest by itself. On a Mac you need about 5 GB free and the first download is about 1 GB. On Windows and Linux, without a suitable graphics card, transcribing one hour of lecture can take almost two hours.</p>
-      </div>
+  <section class="priv" id="privacy" aria-labelledby="privacy-t">
+    <div class="leaf" aria-hidden="true"></div>
+    <h2 id="privacy-t"><span class="say">L’audio resta sul tuo computer. </span><span class="set">Il testo va all’assistente che scegli.</span></h2>
+    <div class="stay">
+      <h3>Resta sul computer</h3>
+      <ul><li>l’audio, e il lavoro di trascriverlo</li><li>il file dei tuoi appunti</li><li>i Word</li><li>i link dei calendari e le impostazioni</li></ul>
+      <p>MyNotes non ha account, server né statistiche. La password dell’assistente non la vede, e non salva chiavi.</p>
+      <p>Usa la rete anche per scaricare i componenti (Python e pacchetti, modello vocale, LibreOffice) e per leggere i calendari che colleghi.</p>
+    </div>
+    <div class="goes">
+      <h3>Va all’assistente, quando chiedi gli appunti o scrivi nella chat</h3>
+      <ul><li>la trascrizione</li><li>le slide scelte e le immagini pertinenti</li><li>i tuoi appunti di quella lezione, o tutto il file se non ha titoli come «Lezione 3»</li><li>gli appunti delle lezioni precedenti del corso</li><li>il nome del corso e ciò che hai scritto sul corso, sui tuoi studi e sulle tue preferenze</li><li>nella chat, ciò che scrivi e i file che l’assistente apre per risponderti</li></ul>
+      <p>Valgono il tuo account, le sue condizioni, la sua conservazione dei dati e i suoi eventuali costi. MyNotes quindi non è un’AI offline.</p>
+      <p>Nella chat Claude Code può solo leggere file ed eseguire comandi di MyNotes; Antigravity può solo leggere e rispondere. Codex può eseguire anche altri comandi nella cartella di MyNotes, compreso eliminare file: l’app ti avvisa.</p>
+      <p><a data-release="privacy-url" href="https://github.com/gabrizanni/mynotes/blob/v0.5.3/docs/PRIVACY.md">La privacy nei documenti (in inglese)</a></p>
     </div>
   </section>
 
-  <section class="wrap" id="primo-avvio">
-    <h2><span lang="it">Il primo avvio</span><span lang="en">First launch</span></h2>
-    <div class="req">
-      <div>
-        <h3>Mac</h3>
-        <p lang="it">macOS blocca l'app la prima volta, perché non è notarizzata da Apple.</p><p lang="en">macOS blocks the app the first time, because it is not notarized by Apple.</p>
-        <ol lang="it"><li>Trascina MyNotes in <strong>Applicazioni</strong> e prova ad aprirla.</li><li>Vai in <strong>Impostazioni di Sistema → Privacy e sicurezza</strong>.</li><li>Trova l'avviso su MyNotes e scegli <strong>Apri comunque</strong>.</li></ol>
-        <ol lang="en"><li>Drag MyNotes into <strong>Applications</strong> and try to open it.</li><li>Go to <strong>System Settings → Privacy &amp; Security</strong>.</li><li>Find the message about MyNotes and choose <strong>Open Anyway</strong>.</li></ol>
-        <p lang="it">Vale solo per questa app: non spegnere le protezioni di macOS. Un Mac gestito da una scuola o da un'azienda può non permetterlo. <a href="https://support.apple.com/it-it/102445">Guida di Apple</a></p>
-        <p lang="en">It is an exception for this app only: keep the protections of macOS on. A Mac managed by a school or company may not allow it. <a href="https://support.apple.com/102445">Apple's guide</a></p>
-      </div>
-      <div>
-        <h3>Windows</h3>
-        <p lang="it">L'installer non è firmato. Se Windows lo blocca, premi <strong>Ulteriori informazioni → Esegui comunque</strong>.</p>
-        <p lang="en">The installer is not signed. If Windows blocks it, choose <strong>More info → Run anyway</strong>.</p>
-      </div>
-      <div>
-        <h3>Linux</h3>
-        <p lang="it">Il .deb, dalla cartella in cui l'hai scaricato:</p><p lang="en">The .deb, from the folder you downloaded it to:</p>
-        <code>sudo apt install ./MyNotes-0.5.3-Linux-amd64-trial.deb</code>
-        <p lang="it">L'AppImage va resa eseguibile:</p><p lang="en">Make the AppImage executable:</p>
-        <code>chmod +x MyNotes-0.5.3-Linux-x86_64-trial.AppImage</code>
-      </div>
-    </div>
-  </section>
-
-  <section class="privacy" id="privacy">
-    <div class="wrap">
-      <h2><span lang="it">Che cosa resta sul computer, e che cosa no</span><span lang="en">What stays on your computer, and what does not</span></h2>
-      <div class="split">
-        <div>
-          <h3><span lang="it">Resta da te</span><span lang="en">Stays with you</span></h3>
-          <p lang="it">L'audio non esce mai dal computer. Restano lì anche il tuo quaderno, i file Word, i corsi, i link dei calendari e le impostazioni. MyNotes non ha account, server o statistiche e non vede mai la tua password.</p>
-          <p lang="en">Audio never leaves your computer. Your notebook, Word files, courses, calendar links and settings stay there too. MyNotes has no account, server or statistics and never sees your password.</p>
-        </div>
-        <div>
-          <h3><span lang="it">Va all'assistente che scegli</span><span lang="en">Goes to the assistant you choose</span></h3>
-          <p lang="it">Quando chiedi gli appunti o scrivi nella chat: la trascrizione, le slide e le pagine del tuo quaderno scelte per quella lezione, le immagini pertinenti, gli appunti delle lezioni precedenti e ciò che hai detto a MyNotes su studi e preferenze. Valgono il tuo account, le sue condizioni, la sua conservazione dei dati e i suoi eventuali costi: <strong>MyNotes non è un'AI offline.</strong></p>
-          <p lang="en">When you ask for notes or write in the chat: the transcript, the slides and notebook pages selected for that lesson, the relevant images, the notes of earlier lessons and what you told MyNotes about your studies and preferences. Your account, its terms, its retention rules and its possible costs apply: <strong>MyNotes is not an offline AI.</strong></p>
-        </div>
-      </div>
-      <p lang="it">Nella chat, Codex e Antigravity possono anche eseguire comandi sul computer, e l'app ti avvisa. Claude Code può solo leggere file ed eseguire comandi di MyNotes. <a href="https://github.com/gabrizanni/mynotes/blob/v0.5.3/docs/PRIVACY.md">Informativa completa (in inglese)</a></p>
-      <p lang="en">In the chat, Codex and Antigravity can also run commands on your computer, and the app warns you. Claude Code can only read files and run MyNotes commands. <a href="https://github.com/gabrizanni/mynotes/blob/v0.5.3/docs/PRIVACY.md">Full privacy notes</a></p>
-    </div>
-  </section>
-
-  <section class="wrap">
-    <h2><span lang="it">Che cosa è stato provato</span><span lang="en">What has been tried</span></h2>
-    <table lang="it">
-      <thead><tr><th scope="col">Provato</th><th scope="col">Non ancora</th></tr></thead>
+  <section class="tried paper" id="provato" aria-labelledby="provato-t">
+    <h2 id="provato-t">Cosa è stato provato, e cosa no</h2>
+    <table>
+      <thead><tr><th scope="col">Provato</th><th scope="col">Non ancora provato</th></tr></thead>
       <tbody>
-        <tr><td>L'app installata su Windows e Ubuntu, su computer di GitHub, dal primo avvio al Word, con un finto assistente</td><td>Un PC vero con Windows 11 o Linux, con il suo microfono, in aula</td></tr>
-        <tr><td>I registratori con un microfono virtuale, chiusi di forza a metà lezione e con il computer occupato</td><td>Un microfono vero dopo le ultime modifiche al registratore</td></tr>
-        <tr><td>La preparazione su Ubuntu 22.04, Debian 12 e Fedora</td><td>La finestra e il registratore su quei tre sistemi</td></tr>
-        <tr><td>Appunti di lezioni vere confrontati con trascrizione e slide</td><td>Una lezione intera registrata in aula con questa versione</td></tr>
+        <tr><td data-l="Provato">Oltre 5.000 prove automatiche tra motore e app, su Mac, Linux e Windows</td><td data-l="Non ancora provato">Una lezione intera registrata in aula con questa versione</td></tr>
+        <tr><td data-l="Provato">Appunti di nove lezioni vere di quattro corsi, letti da un altro modello accanto a trascrizione e slide</td><td data-l="Non ancora provato">Uno studente che li legge e dice cosa manca; quanto cambiano se la lezione viene riscritta</td></tr>
+        <tr><td data-l="Provato">L’app installata su Windows Server 2025 e Ubuntu 24.04 di GitHub, dal primo avvio al Word, con un finto assistente</td><td data-l="Non ancora provato">Un PC vero con Windows 11 o Linux. Su Ubuntu 22.04, Debian 12 e Fedora: la finestra e il registratore</td></tr>
+        <tr><td data-l="Provato">Registratori con microfono virtuale, interrotti a metà</td><td data-l="Non ancora provato">Un microfono vero, dopo le ultime modifiche al registratore</td></tr>
       </tbody>
     </table>
-    <table lang="en">
-      <thead><tr><th scope="col">Tried</th><th scope="col">Not yet</th></tr></thead>
-      <tbody>
-        <tr><td>The installed app on Windows and Ubuntu, on GitHub's computers, from first launch to the Word, with a stand-in assistant</td><td>A real PC with Windows 11 or Linux, with its own microphone, in a classroom</td></tr>
-        <tr><td>The recorders with a virtual microphone, force-closed mid-lesson and with the computer busy</td><td>A real microphone after the latest changes to the recorder</td></tr>
-        <tr><td>Setup on Ubuntu 22.04, Debian 12 and Fedora</td><td>The window and the recorder on those three</td></tr>
-        <tr><td>Notes of real lessons compared with transcript and slides</td><td>A whole lecture recorded in class with this version</td></tr>
-      </tbody>
-    </table>
-    <p style="margin-top:1.5rem" lang="it">L'hai provata? <a href="https://github.com/gabrizanni/mynotes/issues">Racconta com'è andata</a> (serve un account GitHub e ciò che scrivi è pubblico: niente nomi, registrazioni o materiali del corso).</p>
-    <p style="margin-top:1.5rem" lang="en">Did you try it? <a href="https://github.com/gabrizanni/mynotes/issues">Tell us how it went</a> (you need a GitHub account and what you write is public: no names, recordings or course material).</p>
+    <details class="known">
+      <summary>Tre difetti noti</summary>
+      <ul><li>Le domande finali a volte chiedono qualcosa che gli appunti hanno già spiegato.</li><li>Se sposti la cartella di MyNotes, devi rimetterla al suo posto.</li><li>Due eventi del calendario sovrapposti diventano una registrazione sola, a meno che siano di due tuoi corsi: lì scegli tu.</li></ul>
+    </details>
+  </section>
+
+  <section class="faq paper" id="domande" aria-labelledby="domande-t">
+    <h2 id="domande-t">Domande</h2>
+    <dl>
+      <div><dt>È gratis?</dt><dd>MyNotes è open source (MIT). Per scrivere gli appunti serve un abbonamento a Codex, Antigravity o Claude Code, con i suoi limiti e costi.</dd></div>
+      <div><dt>Funziona senza internet?</dt><dd>La trascrizione avviene sul computer. Per scrivere gli appunti serve l’assistente, quindi la rete.</dd></div>
+      <div><dt>E se finisce la quota dell’assistente?</dt><dd>Aspetta e premi Riprendi. MyNotes dice se la risposta è salva e quanto costa continuare.</dd></div>
+      <div><dt>Dove sono i miei file?</dt><dd>In Documenti/MyNotes o nelle cartelle che hai scelto. Le registrazioni restano finché non le elimini.</dd></div>
+    </dl>
   </section>
 </main>
 
 <footer>
-  <div class="wrap">
-    <ul>
-      <li><a href="https://github.com/gabrizanni/mynotes"><span lang="it">Codice sorgente</span><span lang="en">Source code</span></a></li>
-      <li><a href="https://github.com/gabrizanni/mynotes/releases/tag/v0.5.3"><span lang="it">Note della 0.5.3</span><span lang="en">0.5.3 release notes</span></a></li>
-      <li lang="it"><a href="https://github.com/gabrizanni/mynotes/blob/v0.5.3/docs/INSTALL.it.md">Guida e problemi</a></li>
-      <li lang="en"><a href="https://github.com/gabrizanni/mynotes/blob/v0.5.3/docs/INSTALL.md">Install and repair</a></li>
-      <li><a href="https://github.com/gabrizanni/mynotes/blob/v0.5.3/LICENSE"><span lang="it">Licenza MIT</span><span lang="en">MIT license</span></a></li>
-      <li><a href="assets/fonts/OFL-EBGaramond.txt">EB Garamond (OFL)</a></li>
-      <li><a href="assets/fonts/OFL-Figtree.txt">Figtree (OFL)</a></li>
-    </ul>
-    <p lang="it">Questa pagina non usa cookie o tracciamenti e non carica nulla da altri siti. Ricorda nel tuo browser solo la lingua che scegli. Codex, Antigravity e Claude Code sono prodotti dei rispettivi proprietari.</p>
-    <p lang="en">This page uses no cookies or tracking and loads nothing from other sites. It only remembers in your browser the language you pick. Codex, Antigravity and Claude Code are products of their respective owners.</p>
+  <img src="assets/logo-320.webp" alt="" width="160" height="160" loading="lazy">
+  <div class="src">
+    <h2>Il codice è aperto.</h2>
+    <p>MyNotes è open source con licenza MIT. Puoi leggere il codice, segnalare problemi e contribuire.</p>
+    <div class="end">
+      <a class="btn off-phone" href="#scarica"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5"/><path d="M5 20h14"/></svg>Scarica MyNotes</a>
+      <button class="btn by-phone" type="button" data-share="Link copiato" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4m-5 5 5-5 5 5"/><path d="M5 13v7h14v-7"/></svg><span>Mandati il link</span></button>
+      <a class="btn line" href="https://github.com/gabrizanni/mynotes"><svg class="gh" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0a8 8 0 0 0-2.53 15.59c.4.07.55-.17.55-.38v-1.49c-2.23.48-2.7-.94-2.7-.94-.36-.93-.89-1.17-.89-1.17-.73-.5.05-.49.05-.49.8.06 1.23.83 1.23.83.71 1.22 1.87.87 2.33.66.07-.52.28-.87.5-1.07-1.77-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.19c0 .21.15.46.55.38A8 8 0 0 0 8 0z"/></svg>Vedi il codice su GitHub</a>
+    </div>
   </div>
+  <ul>
+    <li><a href="https://github.com/gabrizanni/mynotes/issues">Segnala un problema</a></li>
+    <li><a href="https://github.com/gabrizanni/mynotes/blob/main/LICENSE">Licenza MIT</a></li>
+    <li><a href="https://github.com/gabrizanni/mynotes/blob/main/THIRD_PARTY_NOTICES.md">Licenze di terzi (in inglese)</a></li>
+    <li><a href="en/" hreflang="en" lang="en">English</a></li>
+  </ul>
+  <p class="colophon">Composto in EB Garamond, Figtree e STIX Two Math. Questa pagina non ha tracciamenti e non carica nulla da altri siti.</p>
 </footer>
-
-<script>
-(function(){
-  var root=document.documentElement;
-  root.classList.add('js');
-  var titles={it:'MyNotes · Dalla lezione al Word su cui studiare',en:'MyNotes · From the lecture to the Word you study from'};
-  function setLang(l){
-    root.lang=l;document.title=titles[l];
-    document.querySelectorAll('[data-set]').forEach(function(b){b.setAttribute('aria-pressed',b.dataset.set===l)});
-  }
-  var saved;
-  try{saved=localStorage.getItem('mynotes-lang')}catch(e){}
-  var asked=new URLSearchParams(location.search).get('lang');
-  var pick=titles.hasOwnProperty(asked)?asked:titles.hasOwnProperty(saved)?saved:/^it/i.test(navigator.language||'it')?'it':'en';
-  setLang(pick);
-  document.querySelectorAll('[data-set]').forEach(function(b){
-    b.addEventListener('click',function(){
-      setLang(b.dataset.set);
-      try{localStorage.setItem('mynotes-lang',b.dataset.set)}catch(e){}
-    });
-  });
-
-  /* Offer the right file on a desktop computer; phones and tablets keep the link to the list. */
-  var ua=navigator.userAgent;
-  if(/Android|iPhone|iPad|iPod|Mobile|CrOS/.test(ua)||(/Mac/.test(ua)&&navigator.maxTouchPoints>1))return;
-  var os=/Windows/.test(ua)?'win':/Macintosh/.test(ua)?'mac':/Linux/.test(ua)?'linux':null;
-  if(!os)return;
-  document.querySelector('[data-os="'+os+'"]').classList.add('here');
-  var name={mac:'Mac',win:'Windows',linux:'Linux'}[os];
-  document.getElementById('cta-label').innerHTML='<span lang="it">Scarica per '+name+'</span><span lang="en">Download for '+name+'</span>';
-  /* On Linux the choice between .deb and AppImage is the reader's: stay on the list. */
-  if(os==='linux')return;
-  document.getElementById('cta').href=document.querySelector('[data-main="'+os+'"]').href;
-})();
-</script>
 </body>
 </html>
