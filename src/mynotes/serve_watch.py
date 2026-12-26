@@ -17,8 +17,8 @@ Cache: the last snapshot per topic is reused by watch.snapshot while its
 signature is unchanged and it is younger than the topic's refresh interval.
 One thread computes a topic at a time; the others wait for its result.
 
-Lease: while a session is open, `ui_lease` runs every 5 s, the same 15 s
-lease the native apps renew with `transcription-queue heartbeat`, followed by
+Lease: while a session is open, `ui_lease` renews the 15 s lease every 5 s.
+The CLI can renew it with `transcription-queue heartbeat`. Renewal is followed by
 `launch_runner`, which starts a runner only when it has work and none runs.
 """
 from __future__ import annotations

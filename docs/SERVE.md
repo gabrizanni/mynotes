@@ -1002,8 +1002,8 @@ is noticed at the next 30 s refresh.
 ## Window session and the transcription queue
 
 Queue jobs start only while a window lease is fresh. `session.open` renews
-that lease every 5 s with a new session UUID (the 15 s lease the native apps
-renew with `transcription-queue heartbeat`). A queue runner is started only
+that lease every 5 s with a new session UUID. The same 15 s lease can be renewed
+with `transcription-queue heartbeat`. A queue runner is started only
 when the queue has queued, running or cancelling jobs (or a recorded memory
 hold to re-check) and no runner holds `runner.lock`, so an idle open window
 starts no process. `queue.status` says why nothing starts in `wait_reason`

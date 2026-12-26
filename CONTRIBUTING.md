@@ -18,8 +18,9 @@ git diff --check
 ```
 
 Try things on a workspace of your own, never on your real courses: set `MYNOTES_HOME`,
-`MYNOTES_CAPTURE_HOME` and `MYNOTES_WORKSPACE` to temporary folders. Tests use synthetic lessons and
-fake agents: passing tests do not prove a real request, a microphone or a page in Microsoft Word.
+`MYNOTES_CAPTURE_HOME`, `MYNOTES_USER_HOME` and `MYNOTES_WORKSPACE` to temporary folders.
+Tests use synthetic lessons and fake agents: passing tests do not prove a real request, a
+microphone or a page in Microsoft Word.
 Say in the pull request what you did not try.
 
 This repository is public. Never commit credentials, recordings, transcripts, course documents,
@@ -54,4 +55,4 @@ published, use `git revert`. A release is a pull request from `develop` to `main
 | What was really tried | [VALIDATION.md](docs/VALIDATION.md) |
 | Name, logo, colors | [BRAND.md](docs/BRAND.md) |
 
-The older Mac app in `setup/` is frozen: fixes go to `desktop/`.
+The shared desktop app lives in `desktop/`. Build resources and dependency locks are in `setup/`.

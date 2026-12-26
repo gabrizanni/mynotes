@@ -5,7 +5,6 @@
 - `start_setup.sh` is what the app runs at the first start and for an update: it checks uv and the free space, gets the private Python and starts `setup_runtime.py` with it. It prints one JSON object per line.
 - `setup_runtime.py` installs the locked packages, the recorder, local transcription and LibreOffice, tries them and only then switches to the new version. Without `--provider` it is an update and keeps the saved choices. The student installs and signs in to the agent.
 - `build_linux_payload.py` makes the same payload for Linux x86-64 ([Linux](../docs/LINUX.md)).
-- `build_setup.py` builds the older Mac app in `setup/`, frozen and no longer in the DMG.
 - `build_desktop_notices.py` lists the npm packages and Rust crates inside MyNotes, with their declared licenses, in `desktop/THIRD_PARTY.md`; run it after a dependency change (`--check` only compares the lock files).
 - `build_release.py` checks the lockfile, builds wheel/sdist, validates public files and creates the versioned manual-install release ZIP.
 - `install-mynotes.sh` installs a standalone release into versioned external directories and creates a guarded launcher; this advanced ZIP path requires Python and uv.
@@ -13,7 +12,7 @@
 - `test_capture_native.py` runs standalone native recorder/recovery and synthetic audio regressions.
 - `capture_install_guard.py` protects updates and rollback with the same lease as recording/export; it stops and restarts only the recorder installed for its own Capture home.
 - `validate_word_pipeline.py` verifies a synthetic Word pipeline separately from provider quality.
-- `bench_backend.py` measures CLI cold starts, import time, the native apps' polling cost and the `mynotes serve` round trips on a synthetic workspace; `--compare` prints a before/after table. No provider, network, ASR or Word renderer is used.
+- `bench_backend.py` measures CLI cold starts, import time, the former polling cycle and the `mynotes serve` round trips on a synthetic workspace; `--compare` prints a before/after table. No provider, network, ASR or Word renderer is used.
 - `cli_snapshot.py` records the exit code, stdout and stderr of deterministic commands on a synthetic workspace, so two checkouts can be compared with `diff -u`.
 - `build_base_template.py` extracts only Word design definitions from an operator-supplied reference into a content-free template; the reference is excluded from distribution.
 

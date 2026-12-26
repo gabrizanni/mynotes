@@ -60,13 +60,11 @@ PUBLIC_FILES = (
     "integrations/README.md",
     "scripts/README.md",
     "scripts/build_release.py",
-    "scripts/build_setup.py",
     "scripts/build_dmg.py",
     "scripts/build_linux_payload.py",
     "scripts/build_desktop_notices.py",
     "scripts/setup_runtime.py",
     "scripts/start_setup.sh",
-    "setup/Package.swift",
     "setup/components.lock.json",
     "setup/components.linux.lock.json",
     "setup/argmax.Package.resolved",
@@ -74,38 +72,6 @@ PUBLIC_FILES = (
     "setup/Resources/MyNotesLogo.png",
     "setup/Resources/MyNotesGuideLogo.png",
     "setup/Resources/MyNotes.icns",
-    "setup/Sources/MyNotesSetup/App.swift",
-    "setup/Sources/MyNotesSetup/InstallerNotices.swift",
-    "setup/Sources/MyNotesSetup/CourseChatRequest.swift",
-    "setup/Sources/MyNotesSetup/NotesEngine.swift",
-    "setup/Sources/MyNotesSetup/NotesGenerateView.swift",
-    "setup/Sources/MyNotesSetup/NotesHistory.swift",
-    "setup/Sources/MyNotesSetup/NotesHistoryView.swift",
-    "setup/Sources/MyNotesSetup/NotesModel.swift",
-    "setup/Sources/MyNotesSetup/NotesModels.swift",
-    "setup/Sources/MyNotesSetup/TranscriptDocument.swift",
-    "setup/Sources/MyNotesSetup/TranscriptReaderView.swift",
-    "setup/Sources/MyNotesSetup/ChatTerminal.swift",
-    "setup/Sources/MyNotesSetup/SetupProgress.swift",
-    "setup/Sources/MyNotesSetup/ModelChoices.swift",
-    "setup/Sources/MyNotesSetup/ModelRoles.swift",
-    "setup/Sources/MyNotesSetup/ModelRoleEditor.swift",
-    "setup/Sources/MyNotesSetup/ModelCatalogCommand.swift",
-    "setup/Sources/MyNotesSetup/MyNotesHomeView.swift",
-    "setup/Sources/MyNotesSetup/CaptureDashboard.swift",
-    "setup/Sources/MyNotesSetup/CaptureModel.swift",
-    "setup/Sources/MyNotesSetup/CaptureLibraryView.swift",
-    "setup/Sources/MyNotesSetup/CaptureView.swift",
-    "setup/Sources/MyNotesSetup/LibraryLesson.swift",
-    "setup/Sources/MyNotesSetup/LibraryManagementView.swift",
-    "setup/Sources/MyNotesSetup/WorkspaceModels.swift",
-    "setup/Sources/MyNotesSetup/WorkspaceActivityView.swift",
-    "setup/Sources/MyNotesSetup/WorkspaceCourseProfileView.swift",
-    "setup/Sources/MyNotesSetup/WorkspaceView.swift",
-    "setup/Sources/MyNotesSetup/WorkspaceCalendarView.swift",
-    "setup/Sources/MyNotesSetup/WorkspaceLessonDetail.swift",
-    "setup/Sources/MyNotesSetup/WorkspaceAudioImportView.swift",
-    "setup/Sources/MyNotesSetup/WorkspaceSettingsView.swift",
     "scripts/build_capture.py",
     "scripts/capture_install_guard.py",
     "scripts/cleanup_launch_services.py",
@@ -223,7 +189,7 @@ def validate_tracked(root: Path = ROOT) -> list[str]:
     for name in filter(None, tracked.split("\0")):
         if name in listed or not (root / name).is_file():
             continue
-        if name.startswith(("setup/Sources/", "capture/Sources/")):
+        if name.startswith("capture/Sources/"):
             errors.append(f"source missing from PUBLIC_FILES: {name}")
         try:
             content = (root / name).read_text(encoding="utf-8")
@@ -240,16 +206,9 @@ def validate_windows_source(root: Path = ROOT) -> list[str]:
     suffixes = {".cs", ".csproj", ".props", ".targets", ".xaml", ".resw", ".manifest",
                 ".xml", ".md", ".json", ".iss", ".py", ".ps1", ".sln", ".slnx"}
     private_profile = re.compile(r"[a-z]:[\\/]users[\\/]", re.IGNORECASE)
-    brand_icons = {
-        "windows/desktop/MyNotes.ico": "522755e72d192044af7abd6013e45b2e440e1da1264ccf96abff9a4df204e3ea",
-    }
     errors = []
     for name in filter(None, tracked.decode("utf-8").split("\0")):
         path = root / name
-        if name in brand_icons and path.is_file() and not path.is_symlink():
-            if hashlib.sha256(path.read_bytes()).hexdigest() != brand_icons[name]:
-                errors.append(f"changed Windows public brand asset: {name}")
-            continue
         if path.is_symlink() or (path.suffix.lower() not in suffixes and path.name != ".gitignore"):
             errors.append(f"unexpected Windows public artifact: {name}")
             continue

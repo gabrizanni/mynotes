@@ -1,7 +1,7 @@
 /**
  * Calendar view-model: pure date and layout logic, unit-tested in model.test.ts.
  *
- * Mirrors the Swift `WorkspaceCalendar` (setup/Sources/MyNotesSetup/WorkspaceModels.swift):
+ * Calendar layout rules:
  * - weeks start on Monday; a month grid is always 42 days from the Monday before the 1st;
  * - days are real intervals in the display time zone, so a daylight-saving day has 23 or 25
  *   hour rows and blocks are placed by elapsed minutes since local midnight;

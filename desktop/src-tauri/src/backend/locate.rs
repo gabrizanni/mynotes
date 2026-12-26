@@ -13,8 +13,8 @@
 //! order is unit-tested on every platform. [`locate_from_environment`] feeds it the real ones.
 //!
 //! GUI apps on macOS (and some Linux launchers) start with a minimal `PATH`, so provider CLIs and
-//! `uv` would not be found. [`login_shell_path`] asks the login shell for its `PATH`, as the macOS
-//! setup app does (`zsh -lic`), and [`merge_path`] puts it in front of the inherited one.
+//! `uv` would not be found. [`login_shell_path`] asks the login shell for its `PATH`, and
+//! [`merge_path`] puts it in front of the inherited one.
 
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};

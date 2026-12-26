@@ -32,7 +32,7 @@ def installed_option(service: Path, option: str) -> str | None:
 
 
 def notice(code: str, message: str) -> None:
-    """Say something the update survived. The setup app shows these lines, translated by their code."""
+    """Write a coded installer notice to stderr."""
     print(f"MyNotes notice [{code}]: {message}", file=sys.stderr, flush=True)
 
 
