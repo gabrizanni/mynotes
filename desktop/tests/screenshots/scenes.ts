@@ -250,6 +250,7 @@ export const LESSON_SCENES: FlowScene[] = [
   { name: "courses-notes", hash: "#/courses/STAT/notes", scenario: "course", time: T0 },
   { name: "courses-notes-history", hash: "#/courses/STAT/notes", scenario: "course", time: T0, steps: [{ click: (t) => t.courses.history }, { shot: "courses-notes-history" }] },
   { name: "courses-notes-undo", hash: "#/courses/STAT/notes", scenario: "course", time: T0, steps: [{ click: (t) => t.courses.undoLast }, { shot: "courses-notes-undo" }] },
+  { name: "courses-general", hash: "#/courses/STAT/general", scenario: "course", time: T0 },
   { name: "courses-style", hash: "#/courses/STAT/style", scenario: "course", time: T0 },
   { name: "courses-profile", hash: "#/courses/STAT/profile", scenario: "course", time: T0 },
   { name: "courses-files", hash: "#/courses/STAT/files", scenario: "course", time: T0 },

@@ -78,6 +78,7 @@
   - It ends on the page of the course, or where it was asked from, with the new course chosen and the rest as it was left: a recording or the files being sorted in Library, or a lesson in Calendar, whose title is the proposed name.
   - A name that is there already, also when the engine answers `EXISTS`, leads to that course; nothing is written over it.
 - **List:** cards showing name, next lesson and "Notes updated 2 days ago · Lesson 6".
+- **A course:** its page has Lessons and Notes. The ⋯ beside its name, on the page and in the sidebar, has "Course settings", "Open the Word" and "Open the folder" (the last two only while they are there). The settings are a section of their own, with General, Style, Profile, Files and "Back to the course".
 - **Lessons tab:** a table with lesson number, date, and recording / transcript / notes chips. Multi-select leads to "Generate notes for 3 lessons"; lessons without a number or with files still to confirm are left out, and the page says so. Each row opens its own lesson by registry id, so two lessons with one number stay apart.
 - **Notes tab, course Word card:** Open in Word, Show in folder, History, Undo last update.
   - History is a drawer listing `history CODE`. Each copy opens to be read (`restore ID --copy`: a file apart, never the saved copy itself); Restore runs `restore ID` after a confirmation.
@@ -85,7 +86,8 @@
   - A Word that was deleted or moved: when the engine can (`can_restore_word`), "Put the Word back…" (`course.restoreWord`) wherever the Word would open. Writing the notes again is never offered for this.
 - **Notes tab, notebook card:** Open notebook, plus a NOTA AI tip.
 - **Style tab:** the step-7 controls plus "Reset to defaults" (`style edit --reset`). With changes not saved, the sample button reads "Save and open sample in Word". Leaving with changes not saved asks: save, leave without saving, or stay.
-- **Profile tab:** the step-6 form, saved via `course edit CODE --file`.
+- **General tab:** the name of the course, the words that recognize it in the calendar (`aliases`), and when new notes go in the Word. A new name leaves code, folders and Word as they are; the engine adds the old one to the words, and the calendar is read again.
+- **Profile tab:** the step-6 form but for the name, saved via `course edit CODE --file`.
 - **A course changed elsewhere:** every `course.edit` sends the revision it read (`expectedRevision`). A refused save keeps what was typed, shows the new answers in the other fields and asks to save again; an answer changed in both places is named, with "Use the other version".
 - **Files tab:** linked folders (Change / Reveal) with a drag-and-drop re-link preview, and per-lesson attachments (`lesson_sources`: by lesson number, `materials` and `personal_notes`). When the folder has more than one notebook or notes folder the preview asks which, and Connect sends the answer; "Folder connected" appears only for `LINKED`.
 

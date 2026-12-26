@@ -354,10 +354,14 @@ export function onboardingMockHandlers(ctx: OnboardingMockContext): Record<strin
       if (typeof expectedRevision === "string" && expectedRevision !== revisionOf(row)) {
         throw new RpcError("course.edit", RpcCode.CliError, "Questo corso è cambiato nel frattempo: rileggilo prima di salvare.", { exitCode: 2, code: "COURSE_CONFLICT" });
       }
+      const oldName = text(row.name);
       for (const [key, value] of Object.entries(course)) {
         const before = row[key];
         row[key] = isObject(before) && isObject(value) ? { ...before, ...value } : value;
       }
+      // Like configuration.keep_old_name, simplified: the calendar's events still carry the old name.
+      const aliases = Array.isArray(row.aliases) ? row.aliases : [];
+      if (oldName && row.name !== oldName && !aliases.includes(oldName)) row.aliases = [...aliases, oldName];
       emit("config.changed", current);
       const answer: Json =
         typeof expectedRevision === "string"

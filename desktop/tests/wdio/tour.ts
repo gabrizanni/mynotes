@@ -214,7 +214,7 @@ async function pages(step: Do): Promise<void> {
     await w.see(t.settings.general.intro);
   });
   const course = args.get("--course");
-  const tabs = ["lessons", "notes", "style", "profile", "files"].map((tab) => `courses/${course}/${tab}`);
+  const tabs = ["lessons", "notes", "general", "style", "profile", "files"].map((tab) => `courses/${course}/${tab}`);
   const settings = ["assistant", "transcription", "recording", "calendars", "general", "profile", "diagnostics"].map((section) => `settings/${section}`);
   for (const page of ["today", "calendar", "calendar?view=month", "library", "courses", ...(course ? tabs : []), "courses/new", "activity", ...settings]) {
     await step(page.replace(/\W+/g, "-"), async (w) => {
