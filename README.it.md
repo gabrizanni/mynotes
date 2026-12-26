@@ -40,7 +40,8 @@ e funziona senza rete. Gli appunti possono sbagliare: confrontali con le slide.
 
 L'audio non esce mai dal computer. Per scrivere gli appunti, la trascrizione, le slide scelte e
 le immagini pertinenti vanno all'assistente che hai scelto, alle sue condizioni. MyNotes non ha
-account e non vede mai la tua password. [Privacy](docs/PRIVACY.md) (in inglese)
+account e non vede mai la tua password. Con **Segnala** puoi scrivere a chi lo sviluppa: la
+segnalazione parte solo quando premi Invia, dopo che l'hai vista tutta. [Privacy](docs/PRIVACY.md) (in inglese)
 
 ## Altri sistemi
 

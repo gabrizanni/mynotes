@@ -972,6 +972,11 @@ export type AssistantNotification = {
 // ---------------------------------------------------------------------------------------------
 
 const none = z.object({}).optional();
+
+/** A report that could not leave; `report` is all of it, as it was shown. */
+export const pendingReportSchema = z.looseObject({ id: str, createdAt: str, kind: z.enum(["problem", "idea"]), text: str, report: str });
+export type PendingReport = z.infer<typeof pendingReportSchema>;
+
 const qualitySchema = z.enum(["standard", "approfondito", "revisione"]);
 const notesParams = z.object({
   course: str,
@@ -1052,6 +1057,17 @@ export const methods = {
   "setup.run": { params: z.object({ provider: providerIdSchema.optional(), workspace: str.min(1).optional() }), result: setupStatusSchema },
   "doctor.get": { params: z.object({ provider: providerIdSchema.optional(), refresh: z.boolean().optional() }).optional(), result: cli(doctorSchema) },
   "provider.status": { params: z.object({ provider: str }), result: cli(providerStatusSchema) },
+
+  // reports to the maintainer (features/feedback)
+  "feedback.technical": {
+    params: z.object({ app: str, language: z.enum(["it", "en"]), screen: str, errors: z.array(z.looseObject({})).optional() }),
+    result: cli(z.looseObject({ status: z.enum(["READY", "REFUSED"]), technical: z.record(str, z.unknown()).nullable() })),
+  },
+  /** The exact words the student read; `SAVED`: they wait on this computer. */
+  "feedback.send": { params: z.object({ report: str }), result: cli(z.looseObject({ status: str, id: str.optional(), reason: str.optional() })) },
+  "feedback.pending": { params: none, result: cli(z.looseObject({ items: z.array(pendingReportSchema) })) },
+  "feedback.retry": { params: none, result: cli(z.looseObject({ status: str, sent: z.array(str).optional(), reason: str.optional() })) },
+  "feedback.discard": { params: z.object({ id: str }), result: cli(z.looseObject({ status: str })) },
   "provider.login": { params: z.object({ provider: providerIdSchema }), result: jobRefSchema },
   "config.get": { params: none, result: cli(configSchema) },
   "config.restore": { params: none, result: cli(settingsRestoreSchema) },

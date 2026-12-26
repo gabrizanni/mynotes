@@ -49,6 +49,8 @@ export const outcomes: Readonly<Record<CommandMethod, Outcome>> = {
   "notes.plan": "reads",
   "notes.batchStatus": "reads",
   "notes.history": "reads",
+  "feedback.technical": "reads",
+  "feedback.pending": "reads",
 
   // These print what they saved, without a status.
   "profile.save": { done: [null] },
@@ -118,6 +120,10 @@ export const outcomes: Readonly<Record<CommandMethod, Outcome>> = {
   "notes.undo": { done: ["UNDONE"] },
   "notes.decline": { done: ["DECLINED"] },
   "notes.restore": { done: ["RESTORED", "COPIED"] },
+  // `SAVED`: it could not leave, and waits on this computer.
+  "feedback.send": { done: ["SENT"] },
+  "feedback.retry": { done: ["SENT"] },
+  "feedback.discard": { done: ["DISCARDED"] },
   // `SKIPPED`: exactly these pages are in the course notes already.
   "notes.publish": { done: ["PUBLISHED", "SKIPPED"] },
 };

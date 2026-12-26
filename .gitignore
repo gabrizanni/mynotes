@@ -63,3 +63,7 @@ workspace/
 /desktop/tests/shots/
 /desktop/test-results/
 /desktop/playwright-report/
+
+# The service that receives the reports, feedback/ (a separate Vercel project)
+/feedback/node_modules/
+/feedback/.vercel/

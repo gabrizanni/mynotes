@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from .cli_invoke import Invocation
-from .refusals import UNEXPECTED, details, record, shown
+from .refusals import UNEXPECTED, Refusal, details, record, shown
 
 PROTOCOL = 1
 
@@ -144,6 +144,16 @@ def _direct_names(workspace: str, params: dict) -> Any:
 def _direct_transcript(workspace: str, params: dict) -> Any:
     from .serve_transcript import transcript
     return transcript(workspace, params)
+
+
+def _feedback(action: str) -> Callable[..., Any]:
+    def run(workspace: str, params: dict) -> Any:
+        from . import feedback
+        try:
+            return getattr(feedback, action)(workspace, params)
+        except Refusal as error:
+            raise refused(error) from error
+    return run
 
 
 METHODS: tuple[Method, ...] = (
@@ -316,6 +326,16 @@ METHODS: tuple[Method, ...] = (
            summary="Check, transcribe only if needed (or import a transcript), prepare and write notes for one lesson."),
     Method("usage.get", "fast", ("usage",), (LESSON, P("batchId", "--batch")), json_flag=True,
            one_of=("lectureId", "batchId"), summary="Local provider attempt counters."),
+    # Reports to the maintainer. They work without a workspace too: that may be what is broken.
+    Method("feedback.technical", "slow", params=(P("app", required=True, server=True), P("language", required=True, server=True, choices=("it", "en")),
+           P("screen", required=True, server=True), P("errors", kind="json", server=True)), workspace=False, direct=_feedback("technical"),
+           summary="Versions, states and codes for a report; REFUSED if they name the student. Nothing is sent."),
+    Method("feedback.send", "slow", params=(P("report", required=True, server=True),), workspace=False, direct=_feedback("send"),
+           summary="Send one report, these exact words, or keep it on this computer (SAVED)."),
+    Method("feedback.pending", "fast", workspace=False, direct=_feedback("pending"), summary="The reports that could not leave."),
+    Method("feedback.retry", "slow", workspace=False, direct=_feedback("retry"), summary="Send them again, because the student asks."),
+    Method("feedback.discard", "slow", params=(P("id", required=True, server=True),), workspace=False, direct=_feedback("discard"),
+           summary="Delete one of them."),
     # Local components
     Method("word.verifyRenderer", "job", ("verify-word-renderer",), workspace=False, json_flag=True,
            summary="Render a generated Word file with LibreOffice."),

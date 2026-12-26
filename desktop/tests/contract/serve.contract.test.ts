@@ -30,6 +30,7 @@ import { canDelete } from "../../src/features/lesson/RemoveLesson";
 import { looseFiles, namesOf, proposeNumbers, suggestedCourse } from "../../src/features/library/assignment";
 import { audioRefusal, buildItems, deriveLibrary, planImport } from "../../src/features/library/model";
 import { createFormatters } from "../../src/i18n/format";
+import { writeReport } from "../../src/features/feedback/model";
 import { createRpcClient, type RpcClient } from "../../src/rpc/client";
 import { courseRevision, saveCourse, selectionParams } from "../../src/rpc/courses";
 import { refusalCode, RpcCode, RpcError } from "../../src/rpc/errors";
@@ -86,6 +87,8 @@ const NOT_CALLED: Partial<Record<MethodName, string>> = {
   "assistant.start": "starts an agent turn",
   "assistant.send": "starts an agent turn",
 };
+
+const REPORT_ID = "0123456789abcdef";
 
 type Expectation = { parses: true } | { drift: string } | { error: number; why: string };
 
@@ -208,6 +211,9 @@ function paramsFor(method: MethodName): unknown {
     "notes.history": { course: courseCode },
     "notes.undo": { course: courseCode },
     "notes.decline": { lecture: `${courseCode}-L01` },
+    "feedback.technical": { app: "0.0.0", language: "en", screen: "settings/diagnostics", errors: [] },
+    "feedback.send": { report: writeReport({ id: REPORT_ID, createdAt: "2030-03-01T09:00:00Z", kind: "idea", text: "A synthetic idea", email: "", technical: null }) },
+    "feedback.discard": { id: REPORT_ID },
     "job.list": {},
     "job.get": { jobId },
     "job.wait": { jobId, timeoutSeconds: 5 },
@@ -266,6 +272,11 @@ const EXPECTED: Record<string, Expectation> = {
   "notes.history": { parses: true },
   "notes.undo": { error: RpcCode.CliError, why: "a fresh course has no update to undo" },
   "notes.decline": { error: RpcCode.CliError, why: "no notes wait for approval" },
+  "feedback.technical": { parses: true },
+  "feedback.send": { error: RpcCode.NotDone, why: "nothing leaves from here, so the report is kept" },
+  "feedback.pending": { parses: true },
+  "feedback.retry": { error: RpcCode.NotDone, why: "it still cannot leave" },
+  "feedback.discard": { parses: true },
   "job.list": { parses: true },
   "job.get": { parses: true },
   "job.wait": { parses: true },

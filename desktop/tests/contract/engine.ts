@@ -71,6 +71,8 @@ export function buildEnvironment(repo: string): Fixture {
     MYNOTES_CAPTURE_HOME: join(root, "capture-runtime"),
     MYNOTES_USER_HOME: dirs.home,
     MYNOTES_WORKSPACE: dirs.workspace,
+    // Nobody listens there: no report of a test leaves this computer.
+    MYNOTES_FEEDBACK_URL: "http://127.0.0.1:1/api/report",
     TMPDIR: tmpdir(),
   };
   execFileSync(python, ["-I", "-X", "utf8", "-m", "mynotes", "init", "--workspace", dirs.workspace], { env, stdio: "ignore" });
