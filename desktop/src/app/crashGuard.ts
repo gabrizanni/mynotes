@@ -14,6 +14,8 @@ import { it } from "../i18n/it";
 export interface CollectedError {
   kind: "error" | "rejection" | "boot" | "render";
   message: string;
+  /** The place in the app's own code, `file:line:column`, when the error has one. */
+  where?: string;
   at: string;
 }
 
@@ -31,6 +33,12 @@ const LOG_ERROR = 5;
 export function describeError(value: unknown): string {
   const text = value instanceof Error ? `${value.name}: ${value.message}` : typeof value === "string" ? value : JSON.stringify(value) ?? String(value);
   return text.slice(0, MAX_MESSAGE);
+}
+
+/** The first place in the stack: the name of the file, without its folder or address. */
+export function placeOf(value: unknown): string | undefined {
+  if (!(value instanceof Error) || !value.stack) return undefined;
+  return /([\w.-]{1,80}\.[jt]sx?)(?:\?[^\s:)]*)?(:\d{1,9}:\d{1,9})/.exec(value.stack.replace(value.message, ""))?.slice(1).join("");
 }
 
 export interface CrashGuard {
@@ -84,7 +92,7 @@ export function installCrashGuard(target: Window, root: HTMLElement | null, opti
   const lang = target.navigator?.language ?? "en";
 
   const report: CrashGuard["report"] = (kind, value) => {
-    const entry: CollectedError = { kind, message: describeError(value), at: new Date().toISOString() };
+    const entry: CollectedError = { kind, message: describeError(value), where: placeOf(value), at: new Date().toISOString() };
     if (errors.length >= MAX_COLLECTED) errors.shift();
     errors.push(entry);
     log(`[Webview] ${kind} — ${entry.message}`);

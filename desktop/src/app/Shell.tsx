@@ -1,11 +1,12 @@
-import { Activity, CalendarDays, FolderOpen, LibraryBig, MessagesSquare, NotebookPen, Settings } from "lucide-react";
-import { useEffect, useId, useRef } from "react";
+import { Activity, CalendarDays, FolderOpen, LibraryBig, Megaphone, MessagesSquare, NotebookPen, Settings } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import logo from "../assets/brand/mynotes-logo-256.png";
 import { Sidebar, ToastRegion, type SidebarItem } from "../components";
 import { AssistantPanel } from "../features/assistant";
 import { CourseMenu } from "../features/courses/CourseMenu";
 import { useCourseList } from "../features/courses/useCourseList";
+import { FeedbackDialog } from "../features/feedback";
 import { CommandPalette } from "../features/palette"; // ⌘/Ctrl K
 import { useT } from "../i18n";
 import { cx } from "../design/cx";
@@ -36,6 +37,7 @@ export function Shell() {
     shallowEqual,
   );
   const place = usePagePlace(route);
+  const [reporting, setReporting] = useState(false);
   // The student goes to another page: they must see it, not the assistant over it.
   const page = useRef(route);
   useEffect(() => {
@@ -92,6 +94,7 @@ export function Shell() {
           actions={[
             { label: t.nav.assistant, icon: MessagesSquare, shortcut: shortcutLabel("J"), pressed: assistantOpen, onSelect: () => ui.toggleAssistant() },
             { label: t.nav.settings, icon: Settings, shortcut: shortcutLabel(","), pressed: route.name === "settings", onSelect: () => ui.navigate({ name: "settings", section: "assistant" }) },
+            { label: t.feedback.action, icon: Megaphone, onSelect: () => setReporting(true) },
           ]}
         />
       </div>
@@ -111,6 +114,7 @@ export function Shell() {
       )}
       {/* command palette, mounted once for the whole window */}
       <CommandPalette />
+      {reporting && <FeedbackDialog onClose={() => setReporting(false)} />}
     </div>
   );
 }

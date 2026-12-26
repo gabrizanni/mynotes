@@ -40,7 +40,8 @@ the DMG and works offline. The notes can be wrong: check them against the slides
 
 Audio never leaves your computer. To write the notes, the transcript, the selected slides and
 the relevant images go to the assistant you chose, under its terms. MyNotes has no account and
-never sees your password. [Privacy](docs/PRIVACY.md)
+never sees your password. With **Feedback** you can write to the person who makes it: the report
+leaves only when you press Send, after you have seen all of it. [Privacy](docs/PRIVACY.md)
 
 ## Other systems
 

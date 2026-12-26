@@ -4,15 +4,21 @@
  */
 import type { CaptureDashboard, DoctorReport } from "../../rpc";
 
+/** `Mario Rossi`, `D'Angelo`: up to the next slash when there is one, otherwise up to a quote or the end of the line. */
+const NAME = String.raw`(?:[^\\/"'` + "`" + String.raw`<>|:*?\r\n]|(?<=\p{L})'(?=\p{L}))`;
+const FOLDER = (slash: string) => String.raw`(?:${NAME}{1,64}(?=${slash})|${NAME}+)`;
+
 /**
  * Home folders, on every platform: `/home/<name>`, any `/<Capitalized>/<name>` root (macOS user
- * folders, mounted volumes) and `C:\<Capitalized>\<name>`. Over-redacting a path is harmless;
- * leaking a name is not.
+ * folders, mounted volumes), the disks of Linux, `C:\<Capitalized>\<name>`, also written with `/`
+ * or `\\`, and the shared folders `\\<computer>\<folder>\<name>`. A name can have spaces. Over-redacting a path is harmless; leaking a name is not.
  */
 const HOME_PATHS: ReadonlyArray<[RegExp, string]> = [
-  [/(^|[^\w~])\/home\/[^/\s"'`]+/g, "$1~"],
-  [/(^|[^\w~])\/[A-Z][A-Za-z]+\/[^/\s"'`]+/g, "$1~"],
-  [/\b[A-Za-z]:\\[A-Z][A-Za-z]+\\[^\\\s"'`]+/g, "~"],
+  [new RegExp(String.raw`\b[A-Za-z]:[\\/]+(?:[A-Z][A-Za-z]+|users|utenti|Documents and Settings)[\\/]+${FOLDER(String.raw`[\\/]`)}`, "gu"), "~"],
+  [new RegExp(String.raw`(^|[^\w\\])\\\\[\w.-]+\\(?:${NAME}{1,64}\\)?${FOLDER(String.raw`\\`)}`, "gu"), "$1~"],
+  [new RegExp(String.raw`(^|[^\w~])(?:/var)?/home/${FOLDER("/")}`, "gu"), "$1~"],
+  [new RegExp(String.raw`(^|[^\w~])(?:/run)?/media/${FOLDER("/")}`, "gu"), "$1~"],
+  [new RegExp(String.raw`(^|[^\w~])/(?:[A-Z][A-Za-z]+|users)/${FOLDER("/")}`, "gu"), "$1~"],
 ];
 
 /** Any http(s) or webcal link, up to whitespace, a quote or an angle bracket. */

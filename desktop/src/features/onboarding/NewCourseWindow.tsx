@@ -8,6 +8,7 @@ import { Banner, Button, Dialog, Icon, ToastRegion } from "../../components";
 import { useT } from "../../i18n";
 import { useActions, useAppState } from "../../state";
 import { NEW_COURSE_STEPS, type Route } from "../../state/routes";
+import { FeedbackButton } from "../feedback";
 import { useWhy } from "../useWhy";
 import { OnboardingProvider, useOnboarding } from "./controller";
 import { hasDraft, newCourseRedirect } from "./model";
@@ -106,6 +107,7 @@ export function NewCourseWindow({ route }: { route: Extract<Route, { name: "new-
           </span>
           <Segments label={n.progress} segments={NEW_COURSE_STEPS.map((id, index) => ({ id, label: n.steps[id], state: index < current ? "done" : index === current ? "current" : "upcoming" }))} />
           <div className={styles.status}>
+            <FeedbackButton />
             <Leave />
           </div>
         </header>

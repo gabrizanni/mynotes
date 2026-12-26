@@ -7,6 +7,7 @@ import { calendar } from "./calendar";
 import { capture } from "./capture";
 import { common } from "./common";
 import { courses } from "./courses";
+import { feedback } from "./feedback";
 import { gallery } from "./gallery";
 import { lesson } from "./lesson";
 import { library } from "./library";
@@ -32,6 +33,7 @@ export const it: Messages = {
   assistant,
   backend,
   capture,
+  feedback,
   gallery,
   palette,
 };

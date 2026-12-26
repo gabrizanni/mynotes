@@ -179,6 +179,8 @@ A command prints the same record as one line of JSON on stderr,
 | `SAVING_ELSEWHERE` | Another window is saving | Try again |
 | `FILE_DAMAGED` | A file of MyNotes cannot be read | Try again |
 | `JOB_INTERRUPTED` | The job was killed, or the computer restarted | Try again |
+| `FEEDBACK_INVALID` | `feedback.*`: the report is not one that can be sent; nothing left | Copy it |
+| `FEEDBACK_PRIVATE` | `feedback.send`: the technical data name the student, a folder or a course; nothing left | Send it without them |
 | `UNEXPECTED` | An error nobody foresaw: `message` is general, `detail` says the rest to the log | Try again |
 | `REFUSED` | Anything else | `message` says it all |
 
@@ -227,6 +229,9 @@ Reviewed per method: no fast or slow method installs a signal handler, calls
 an agent to generate, starts transcription, renders with LibreOffice, or
 downloads. `signal.signal` calls in providers, ASR and model discovery
 already skip non-main threads, and those paths are job methods anyway.
+The one exception for the network is `feedback.send` and `feedback.retry`, in the slow lane: one small
+request of at most 15 s for each report. A job needs the workspace and writes its parameters in a
+record, and a report must leave when the workspace is what does not work.
 `capture.start`, `.stop`, `.test` and `.recover` always pass
 `--wait-seconds 0`: they return `PENDING` with a `requestID` at once, and the
 server sends `capture.requestCompleted {requestId, response, expired}` when the
@@ -1147,6 +1152,29 @@ Conversation (from `assistant.get`): `id`, `provider`, `model`, `effort`,
 number from 1 to 999, a lesson id such as `STAT-L03`, and a page label of at
 most 80 characters. `message` is 1 to 20 000 characters.
 
+## Reports to the maintainer
+
+A student sends a problem or an idea with "Segnala". The app writes the report as one JSON text and
+shows it; the engine sends those bytes or none. No method here sends anything unless the student has
+just pressed a button, and none needs a workspace.
+
+- What a report may contain is closed: `src/mynotes/resources/feedback-schema.json`, the same file as
+  `feedback/lib/schema.json` of the service. Any other field is refused on both sides.
+- `feedback.technical {app, language, screen, errors?}` collects the technical data: versions, system,
+  state and code of the checks, assistant and models, recorder, codes of what failed in the last 14 days,
+  and the errors that the window already cleaned. An error row with anything else is left out. It answers
+  `{status: "READY", technical}`, or `REFUSED` with `technical: null` when the home folder, a user name, a
+  personal path or a course is in them. It sends nothing.
+- `feedback.send {report}` checks the text again, keeps it, sends it and deletes the copy: `{status: "SENT",
+  id}`. When it cannot leave: `{status: "SAVED", id, reason}`, with `reason` `OFFLINE` or `SERVICE` (something
+  answered, but not the service). Redirects are not followed.
+- `feedback.pending` lists what waits, in `MYNOTES_HOME/feedback`: `{items: [{id, createdAt, kind, text,
+  report}]}`. `feedback.retry` sends it, the oldest first, and stops at the first that cannot leave: `{status:
+  "SENT" | "SAVED", sent: [id], reason?}`. `feedback.discard {id}` deletes one: `{status: "DISCARDED"}`.
+
+The address of the service is `ENDPOINT` in `src/mynotes/feedback.py` and nowhere else.
+`MYNOTES_FEEDBACK_URL` replaces it in the tests: https, or http on this computer.
+
 ## Methods
 | Method | Lane | Params | Result | Notifications | Errors |
 | --- | --- | --- | --- | --- | --- |
@@ -1189,6 +1217,11 @@ most 80 characters. `message` is 1 to 20 000 characters.
 | `course.restoreWord` | job | `code`: string | `{jobId, job}`; then `job.finished.result` = `{exitCode, data}` of `mynotes course restore-word` | `job.started`, `job.progress`, `job.output`, `job.finished` | -32602; the command's error in `job.finished.error` (-32001) |
 | `course.pending` | fast | — | `{exitCode, data}` of `mynotes course pending` | — | -32602, -32001 |
 | `doctor.get` | slow | `provider`?: string (codex \| agy \| claude)<br>`refresh`?: boolean | `{exitCode, data}` of `mynotes doctor`, plus `cached` | — | -32602, -32001 |
+| `feedback.discard` | slow | `id`: string | `{exitCode, data}`: `{status}` (see Reports to the maintainer) | — | -32602, -32001 |
+| `feedback.pending` | fast | — | `{exitCode, data}`: `{items}` | — | -32602 |
+| `feedback.retry` | slow | — | `{exitCode, data}`: `{status, sent, reason?}` | — | -32602 |
+| `feedback.send` | slow | `report`: string | `{exitCode, data}`: `{status, id, reason?}` | — | -32602, -32001 |
+| `feedback.technical` | slow | `app`: string<br>`language`: string (it \| en)<br>`screen`: string<br>`errors`?: json | `{exitCode, data}`: `{status, technical}` | — | -32602, -32001 |
 | `job.cancel` | server | `jobId`: string<br>`force`?: boolean | Job (`cancelRequested: true`) | `job.finished` (`CANCELLED`) | -32602, -32004 |
 | `job.get` | server | `jobId`: string | Job | — | -32602, -32004 |
 | `job.list` | server | `limit`?: integer (1-500) | `{jobs: [Job]}`, the running ones first, then the newest | — | -32602 |

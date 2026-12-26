@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { Banner, Button, Dialog } from "../components";
+import { FeedbackButton } from "../features/feedback";
 import { useI18n } from "../i18n";
 import { useActions, useAppState } from "../state";
 import type { Trouble } from "../state/slices/workspace";
@@ -95,6 +96,9 @@ function TroubleDialog({ trouble }: { trouble: Trouble }) {
       }
     >
       {note && <Banner tone="warning">{note}</Banner>}
+      <div>
+        <FeedbackButton named />
+      </div>
     </Dialog>
   );
 }
