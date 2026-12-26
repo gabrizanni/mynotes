@@ -20,7 +20,7 @@ export const today: Messages["today"] = {
     stopBody: "L'audio resta su questo computer.",
     stopWaitingBody: "Il microfono si è staccato. MyNotes riprova da solo fino alla fine: ricollegalo, oppure ferma qui e tieni quello già registrato.",
     fixMic: "Apri le impostazioni Privacy",
-    fixMicBody: "Il microfono è disattivato per MyNotes Capture.",
+    fixMicBody: "Il microfono è spento per MyNotes Capture, il Registratore di MyNotes.",
     fixRecorder: "Riavvia il registratore",
     fixRecorderBody: "Il registratore è fermo. Le lezioni in programma non verranno registrate.",
     restarted: "Il registratore è di nuovo attivo.",

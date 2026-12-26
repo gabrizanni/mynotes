@@ -148,7 +148,7 @@ describe("an assistant that is not installed", () => {
       </StoreProvider>,
     );
     expect(await screen.findByRole("heading", { name: "Installa Claude Code" })).toBeTruthy();
-    expect(screen.getByText(/Non è l'app né il sito di Claude Code/)).toBeTruthy();
+    expect(screen.getByText(/L'app e il sito di Claude Code non bastano/)).toBeTruthy();
     expect(screen.getByText(command)).toBeTruthy();
     status = "login_required";
     window.dispatchEvent(new Event("focus"));

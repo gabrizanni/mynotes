@@ -168,8 +168,8 @@ async function first(step: Do): Promise<void> {
     await step("setup-running", async (w) => { await w.click(PROVIDER); await w.click(go, true); await w.see(o.signIn.title(PROVIDER)); await sleep(4000); }, "sign-in");
     await step("setup-details", async (w) => { await w.click(o.setup.panelTitle); await sleep(3000); });
     await step("setup-done", (w) => w.until("the engine", (state) => state.text.includes(o.setup.complete), 600));
-    await step("sign-in-missing", async (w) => { await w.click(o.signIn.checkAgain); await w.see(o.signIn.missing(PROVIDER)); });
-  } else await step("sign-in-missing", async (w) => { await w.click(PROVIDER); await w.click(go, true); await w.see(o.signIn.missing(PROVIDER)); }, "sign-in");
+    await step("sign-in-missing", async (w) => { await w.click(o.signIn.checkAgain); await w.see(t.install.title(PROVIDER)); });
+  } else await step("sign-in-missing", async (w) => { await w.click(PROVIDER); await w.click(go, true); await w.see(t.install.title(PROVIDER)); }, "sign-in");
   await step("privacy", async (w) => {
     const agent = args.get("--agent");
     if (agent) {

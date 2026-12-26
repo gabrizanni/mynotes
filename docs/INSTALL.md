@@ -4,16 +4,79 @@
 
 ## What you need
 
-- A Mac with Apple Silicon (M1 or newer) and macOS 14 or later.
-- About 5 GB of free space the first time, 1 GB for an update. The first download is about 1 GB.
-- An AI assistant, installed as a **command-line tool** and signed in with your own account. Its
-  desktop or web app is not enough. A free Claude account does not include Claude Code.
+- One of these computers:
+  - a Mac with Apple Silicon (M1 or newer) and macOS 14 or later;
+  - a PC with Windows 11 and an Intel or AMD processor (not ARM);
+  - a 64-bit Linux PC, Intel or AMD: Ubuntu 24.04 is the one tried most.
+- About 5 GB of free space the first time, 1 GB for an update. The first download is about 1 GB on a
+  Mac and about 2 GB on Windows and Linux.
+- An AI assistant with its own subscription: Codex, Antigravity or Claude Code. A free Claude account
+  does not include Claude Code. If the program of the assistant is missing, MyNotes helps you
+  [install it](#install-the-assistant).
 
-You do not need Python, Homebrew or Xcode.
+You do not need Python, Homebrew or Xcode. On Windows and Linux MyNotes is still on trial: it works,
+but it has had little use on real computers.
+
+## Download the right file
+
+Open [Releases](https://github.com/gabrizanni/mynotes/releases) and take the version at the top, even if
+it says *Pre-release*. Below its news, under **Assets**, download one file only:
+
+| Your computer | The name of the file ends with |
+| --- | --- |
+| Mac | `.dmg` |
+| Windows | `.exe` |
+| Ubuntu, Debian, Linux Mint | `.deb` |
+| Another Linux | `.AppImage` |
+
+You do not need the `.sha256` files or **Source code**.
+
+## First installation
+
+### Mac
+
+1. Open the `.dmg` and drag **MyNotes** into **Applications**.
+2. Open MyNotes from **Applications**. The first time macOS blocks it: close the message.
+3. Open **System Settings → Privacy & Security**, scroll down to the message about MyNotes and choose
+   **Open Anyway**.
+
+This happens because the app is not notarized by Apple. It is an exception for this app only: do not
+turn off the protections of macOS. A Mac managed by a school or a company may not allow it.
+[Apple's guide](https://support.apple.com/102445)
+
+![Open Anyway, a drawing and not a screenshot](images/open-anyway.svg)
+
+If macOS says that the app is **damaged**, download the DMG again.
+
+### Windows
+
+1. If the browser says that the file is not commonly downloaded, choose to **keep** it.
+2. Open the `.exe` file from your **Downloads** folder.
+3. If you see “Windows protected your PC”, press **More info**, then **Run anyway**.
+4. Follow the installer. At the end MyNotes opens; later you find it in the Start menu.
+
+The message appears because the installer is not signed: download it only from the page above. A PC
+managed by a school or a company may not allow it.
+
+### Linux
+
+- **`.deb` file:** open your downloads folder, right-click an empty spot and choose **Open in
+  Terminal**. Type `sudo apt install ./` and, right after it, the name of the file; then press Enter.
+  The password you type does not show: that is normal.
+- **`.AppImage` file:** right-click the file, open **Properties**, allow it to run as a program, then
+  open it with a double click.
+
+### The first start
+
+Choose the language and the assistant. **Continue** starts the download; keep answering while it goes
+on. MyNotes prepares by itself all it needs to record, transcribe and make the Word file.
+
+If the network drops or you close the app, press **Retry**: it goes on from where it was.
 
 ## Install the assistant
 
-MyNotes shows these steps, with a **Copy** button, when it does not find the program.
+MyNotes writes the notes with a **separate program** of the assistant, installed with a command: its
+app and website are not enough. When it does not find the program, it shows these steps, with a **Copy** button.
 
 1. Open the window where you type commands. Mac: press ⌘ and the space bar, type Terminal, press
    Return. Windows: press the Start key, type PowerShell, press Enter. Linux: press Ctrl+Alt+T.
@@ -26,33 +89,8 @@ MyNotes shows these steps, with a **Copy** button, when it does not find the pro
 | [Antigravity](https://antigravity.google/docs/cli/) | `curl -fsSL https://antigravity.google/cli/install.sh \| bash` | `irm https://antigravity.google/cli/install.ps1 \| iex` | `agy`, then Google in the browser |
 | [Claude Code](https://code.claude.com/docs/en/setup) | `curl -fsSL https://claude.ai/install.sh \| bash` | `irm https://claude.ai/install.ps1 \| iex` | `claude`, then your account in the browser |
 
-MyNotes looks for the program again by itself. If it still does not find it, close MyNotes
-completely (on Windows: right-click its icon near the clock, then **Quit MyNotes**) and open it again.
-
-On Windows 11 and Linux MyNotes is still being checked on real computers: a [release](https://github.com/gabrizanni/mynotes/releases) that carries a package to
-try says how to install it. [Windows](https://github.com/gabrizanni/mynotes/blob/main/windows/PARITY.md) · [Linux](LINUX.md)
-
-## First installation
-
-1. Download the `.dmg` from [Releases](https://github.com/gabrizanni/mynotes/releases).
-2. Open it and drag **MyNotes** into **Applications**.
-3. Open it from there. If macOS blocks it, see below.
-4. Choose the language and the assistant. **Continue** starts the download; keep answering while
-   it goes on. MyNotes installs its private Python, the recorder, the speech model and
-   LibreOffice, then tries a transcription and a Word file.
-
-If the network drops or you close the app, press **Retry**: it starts again from where it was.
-
-### If macOS blocks the app
-
-The app is not notarized by Apple. Try to open it once, then go to **System Settings → Privacy &
-Security**, find the message about MyNotes and choose **Open Anyway**. This is an exception for
-this app only: do not turn off the protections of macOS. A Mac managed by a school or a company
-may not allow it. [Apple's guide](https://support.apple.com/102445)
-
-![Open Anyway, a drawing and not a screenshot](images/open-anyway.svg)
-
-If macOS says that the app is **damaged**, download the DMG again.
+MyNotes looks for the program again by itself. If it still does not find it, close MyNotes completely
+(on a Mac: ⌘Q; on Windows: right-click its icon near the clock, then **Quit MyNotes**) and open it again.
 
 ### Signing in to the assistant
 
@@ -60,20 +98,24 @@ Codex and Claude Code sign in from the browser, with the **Sign in** button. Ant
 only from the Terminal: MyNotes shows the command to type. It cannot check that sign-in by
 itself, so you know it works from the first answer. The assistant can be changed in **Settings**.
 
-## Update from 0.4
+## Update
 
-1. Finish any recording and quit the old MyNotes with ⌘Q: closing its window is not enough.
-2. Drag the new **MyNotes** into **Applications**. If the Mac asks, choose **Replace**: your work is
-   not inside the app. Then open it.
-3. It says which version it found and which one it needs. Press **Update now** and leave the
-   window open.
+The new version is installed over the one you have: do not uninstall anything. Courses, lessons,
+recordings, Word files and the chosen assistant stay as they are.
 
-Courses, lessons, recordings, Word files and the chosen assistant stay as they are. An update
-never stops a recording: if one is running it asks you to retry later. If an update is
-interrupted, the version you had stays in use until the new one has passed its checks.
+1. Finish any recording and close MyNotes completely: closing its window is not enough. Mac: press ⌘Q.
+   Windows and Linux: right-click its icon near the clock, then **Quit MyNotes**.
+2. [Download the file](#download-the-right-file) of the new version and install it as you did the first
+   time. If the Mac asks, choose **Replace**: your work is not inside the app.
+3. Open MyNotes. If it says which version it found and which one it needs, press **Update now** and
+   leave the window open.
 
-An old app in another folder stays there: MyNotes names it and shows it in the Finder. Move it to
-the Trash, or you may open it by mistake: it would offer to put its own version back.
+An update never stops a recording: if one is running it asks you to retry later. On a Mac and on Linux,
+if an update is interrupted, the version you had stays in use until the new one has passed its checks.
+
+**If you had 0.4 on a Mac** and the old app is in another folder, it stays there: MyNotes names it and
+shows it in the Finder. Move it to the Trash, or you may open it by mistake: it would offer to put its
+own version back.
 
 ## If something does not work
 
@@ -81,7 +123,7 @@ the Trash, or you may open it by mistake: it would offer to put its own version 
 | --- | --- |
 | Setup paused | Read the reason (network, disk space, permissions, a recording in progress), fix it, press **Retry**. |
 | The assistant is not ready | **Settings → AI assistant**: sign in or update it, then **Check again**. |
-| The microphone is off | **System Settings → Privacy & Security → Microphone**: turn on **MyNotes Capture**, then repeat the test and listen to it. |
+| The microphone is off | Mac: **System Settings → Privacy & Security → Microphone**, turn on **MyNotes Capture**. Windows: **Settings → Privacy & security → Microphone**, turn on **Let desktop apps access your microphone** too. Then repeat the test and listen to it. |
 | Something else | **Settings → Check setup** checks each part and says what is missing. **Copy report** leaves out personal folders and calendar links. |
 
 ## From the Terminal

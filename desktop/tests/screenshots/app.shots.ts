@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { LANGS, SCENES, THEMES } from "./scenes";
+import { LANGS, onSystem, SCENES, THEMES } from "./scenes";
 
 for (const { lang, locale } of LANGS) {
   test.describe(`${lang}`, () => {
@@ -15,6 +15,7 @@ for (const { lang, locale } of LANGS) {
           });
           await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
           await page.clock.setFixedTime(new Date(scene.time));
+          await onSystem(page, scene.os);
           await page.goto(`${scene.path}?lang=${lang}&scenario=${scene.scenario}&simulate=0${scene.hash}`);
           await expect(page.locator("h1").first()).toBeVisible();
           if (scene.name.startsWith("today")) await expect(page.locator("section[aria-labelledby]").first()).toBeVisible();

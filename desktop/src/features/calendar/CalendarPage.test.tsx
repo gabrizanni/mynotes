@@ -84,7 +84,7 @@ describe("a lesson without its course", () => {
     const { dashboard } = page.app.store.getState().capture;
     if (!dashboard) throw new Error("no dashboard");
     act(() => page.app.actions.capture.apply({ ...dashboard, sources: dashboard.sources.map((source) => ({ ...source, modeChosen: false })) }));
-    expect(screen.getByText("2 eventi senza corso di «Seminars» vengono registrati col microfono: sono lezioni?")).toBeTruthy();
+    expect(screen.getByText("2 eventi di «Seminars» non hanno un corso, ma vengono registrati col microfono: sono lezioni?")).toBeTruthy();
     await page.user.click(screen.getByRole("button", { name: "No, solo le lezioni dei corsi" }));
     await waitFor(() => expect(page.asked("capture.setImportMode")).toEqual([{ source: "google-seminars", mode: "courses" }]));
     await waitFor(() => expect(screen.queryByText(/vengono registrati col microfono/)).toBeNull());

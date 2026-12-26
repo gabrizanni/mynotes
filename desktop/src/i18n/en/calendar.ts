@@ -131,8 +131,8 @@ export const calendar = {
     empty: "This calendar has nothing planned from today on.",
     everything: (n: number, calendar: string) =>
       plural("en", n, {
-        one: `1 event without a course in “${calendar}” is recorded with the microphone: is it a lesson?`,
-        other: `${n} events without a course in “${calendar}” are recorded with the microphone: are they lessons?`,
+        one: `1 event in “${calendar}” has no course, but is recorded with the microphone: is it a lesson?`,
+        other: `${n} events in “${calendar}” have no course, but are recorded with the microphone: are they lessons?`,
       }),
     everythingYes: "Yes, record everything",
     everythingNo: "No, only the lessons of my courses",

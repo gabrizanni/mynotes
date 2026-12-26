@@ -1,0 +1,30 @@
+{
+  "data": {
+    "provider": "agy",
+    "status": "stale",
+    "source": "bundled_presets",
+    "fetched_at": "",
+    "choices": [
+      {
+        "id": "gemini-flash",
+        "model": "gemini-flash",
+        "provider": "agy",
+        "label": "Gemini Flash",
+        "default_effort": "",
+        "supported_efforts": [],
+        "availability": "cached",
+        "selectable": true
+      },
+      {
+        "id": "",
+        "model": "",
+        "provider": "agy",
+        "label": "Modello predefinito della CLI",
+        "default_effort": "",
+        "supported_efforts": [],
+        "availability": "provider_default",
+        "selectable": true
+      }
+    ]
+  }
+}

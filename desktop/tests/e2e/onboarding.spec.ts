@@ -190,15 +190,15 @@ test("the student's own notes and the Word to go on with are chosen by keyboard,
   await expect(heading(page, "Add your class schedule")).toBeVisible();
 });
 
-test("a public Google calendar link gets one fix: the private iCal address", async ({ page }) => {
+test("a public Google calendar link gets one fix: the secret address", async ({ page }) => {
   await seed(page, through("schedule", "en"));
   await page.goto("/?lang=en&scenario=schedule-error&simulate=0#/welcome/schedule");
   await page.getByLabel("Calendar link").fill("https://calendar.google.com/calendar/embed?src=classes");
   await page.getByRole("button", { name: "Connect calendar", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("Google won't share this calendar publicly.");
-  await page.getByRole("button", { name: "Paste your private iCal address" }).click();
+  await page.getByRole("button", { name: "Paste the secret address" }).click();
   await expect(page.getByRole("radio", { name: "Google Calendar" })).toHaveAttribute("aria-checked", "true");
-  await expect(page.getByText("Find your private iCal address")).toBeVisible();
+  await expect(page.getByText("Where to find the link in Google Calendar")).toBeVisible();
 });
 
 test("connecting a calendar waits for its job, then shows what is recorded and what is not", async ({ page }) => {

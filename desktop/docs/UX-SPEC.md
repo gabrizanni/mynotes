@@ -188,7 +188,7 @@
 ### Assistant panel
 
 - **Context:** a chip shows the current page ("Lesson 3 · Statistics").
-- **Suggested prompts when empty:** "Prepare notes for lesson 3", "Make this course's notes more concise", "From now on show every calculation step", "Quiz me on lessons 1–4", "Set up recordings from my calendar", "Undo the last update".
+- **Suggested prompts when empty:** "Prepare notes for lesson 3", "Make this course's notes more concise", "From now on show every calculation step", "Quiz me on lessons 1–4", "How do I connect my calendar?", "Undo the last update".
 - **Messages:** Markdown. Tool runs appear as collapsed rows ("Prepared notes for STAT lesson 3 · 2 min") that expand to show the raw command.
 - **Permission requests:** inline cards with Allow once / Deny.
 - **Composer:** ⏎ sends, ⇧⏎ adds a new line, dropped files become path chips, Stop button. If Stop does not get through, a notice says that the reply goes on.

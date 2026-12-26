@@ -19,7 +19,7 @@ uno di questi assistenti con il suo abbonamento: **Codex**, **Antigravity** o **
    **Impostazioni di Sistema → Privacy e sicurezza → Apri comunque**.
 4. Rispondi a poche domande mentre MyNotes scarica e prepara da solo tutto il resto.
 
-Hai già la 0.4? Fai gli stessi tre passi, poi premi **Aggiorna ora**: corsi, registrazioni e
+Hai già una versione precedente? Fai gli stessi tre passi, poi premi **Aggiorna ora**: corsi, registrazioni e
 Word restano dove sono. [Installazione, aggiornamento e problemi](docs/INSTALL.it.md)
 
 ## Usarlo
@@ -45,8 +45,10 @@ segnalazione parte solo quando premi Invia, dopo che l'hai vista tutta. [Privacy
 
 ## Altri sistemi
 
-- **Linux x86-64**: la stessa app, ancora in prova sui computer veri; una [release](https://github.com/gabrizanni/mynotes/releases) dice se ha un pacchetto da provare. [Linux](docs/LINUX.md)
-- **Windows 11 x64**: ancora in prova su computer veri; la pagina di una [release](https://github.com/gabrizanni/mynotes/releases) dice se c'è un pacchetto da provare. [Elenco delle prove](windows/PARITY.md)
+La stessa app, ancora in prova su computer veri. In [Releases](https://github.com/gabrizanni/mynotes/releases) scarica il file che finisce con:
+
+- **Windows 11** (Intel o AMD): `.exe`. [Come si installa](docs/INSTALL.it.md#windows) · [Elenco delle prove](windows/PARITY.md)
+- **Linux** (Intel o AMD): `.deb` per Ubuntu e Debian, `.AppImage` per gli altri. [Come si installa](docs/INSTALL.it.md#linux) · [Dettagli](docs/LINUX.md)
 
 ## Per chi sviluppa
 

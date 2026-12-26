@@ -194,7 +194,7 @@ describe("a calendar that has always recorded everything", () => {
   it("goes on as it is, and the student is asked once", async () => {
     const { asked, event } = await before("it");
     const title = "Research methods seminar";
-    expect(screen.getByText("2 eventi senza corso di «Seminars» vengono registrati col microfono: sono lezioni?")).toBeTruthy();
+    expect(screen.getByText("2 eventi di «Seminars» non hanno un corso, ma vengono registrati col microfono: sono lezioni?")).toBeTruthy();
     expect(event(title)?.eligibility).toBe("SCHEDULED");
     expect(asked("capture.setImportMode")).toEqual([]);
     await userEvent.click(screen.getByRole("button", { name: "Sì, registra tutto" }));

@@ -1,7 +1,7 @@
 export const install = {
   title: (name: string) => `Installa ${name}`,
   updateTitle: (name: string) => `Aggiorna ${name}`,
-  notTheApp: (name: string) => `Non è l'app né il sito di ${name}: serve il programma da Terminale.`,
+  notTheApp: (name: string) => `L'app e il sito di ${name} non bastano: MyNotes usa un programma a parte, che si installa con un comando.`,
   open: {
     mac: "Apri il Terminale: premi ⌘ e la barra spaziatrice, scrivi Terminale e premi Invio.",
     windows: "Apri PowerShell: premi il tasto Start, scrivi PowerShell e premi Invio.",
@@ -43,6 +43,6 @@ export const install = {
     linux: "Hai finito e ancora non lo trova? Chiudi del tutto MyNotes («Esci da MyNotes», dalla sua icona) e riaprilo.",
   },
   page: "Non funziona? Apri la pagina ufficiale",
-  signInUnchecked: "L'accesso si fa dal Terminale, una volta sola. MyNotes non può controllarlo: lo vedi al primo messaggio.",
+  signInUnchecked: "L'accesso si fa una volta sola, con un comando. MyNotes non può controllarlo: se manca, te lo dice al primo messaggio.",
   howToSignIn: "Come accedere",
 };

@@ -1,0 +1,9 @@
+{
+  "data": {
+    "provider": "agy",
+    "status": "unverified",
+    "version": "1.0.4",
+    "install_url": "https://antigravity.google/docs/cli/",
+    "install_command": "curl -fsSL https://antigravity.google/cli/install.sh | bash"
+  }
+}
