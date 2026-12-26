@@ -52,10 +52,15 @@ with `MYNOTES_FEEDBACK_URL`.
 
 ## Reading and deleting
 
+The sure way is the dashboard: **Storage** → `mynotes-reports` → `reports/YYYY-MM-DD/`. From there a file can be read and
+deleted. With the mail on, each report also arrives by itself.
+
+The same from the command line, when the CLI has the credentials of the store:
+
 ```bash
 vercel blob list --prefix reports/2026-12-26/
 vercel blob get reports/2026-12-26/<id>.json --access private
 vercel blob delete reports/2026-12-26/<id>.json
 ```
 
-A student who wants a report deleted sends its `<id>`: look for it with `vercel blob list`, and delete the mail too.
+A student who wants a report deleted sends its `<id>`: delete the file, and the mail too.
