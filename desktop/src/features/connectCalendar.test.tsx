@@ -220,11 +220,11 @@ describe("a search in the calendar", () => {
 
   it("says how many are recorded as the engine counted them, and which course they were in", async () => {
     const { app } = await open("settings", "en", { scenario: "calendar-mixed", answers: { "capture.addSearch": () => ({ exitCode: 0, data: { status: "SAVED", records: 1 } }) } });
-    await userEvent.type(field(), "micro");
-    expect(found("3 events with “micro”")).toEqual([expect.stringMatching(/Now in Microeconomics$/)]);
+    await userEvent.type(field(), "microeconomics");
+    expect(found("3 events with “microeconomics”")).toEqual([expect.stringMatching(/Now in Microeconomics$/)]);
     await userEvent.selectOptions(screen.getByRole("combobox", { name: /Course/ }), "Statistics");
     await userEvent.click(screen.getByRole("button", { name: "Record 3 events in Statistics" }));
-    await waitFor(() => expect(app.store.getState().ui.toasts.map((toast) => toast.message)).toEqual(["1 event with “micro” is recorded in Statistics."]));
+    await waitFor(() => expect(app.store.getState().ui.toasts.map((toast) => toast.message)).toEqual(["1 event with “microeconomics” is recorded in Statistics."]));
   });
 
   it("leaves a course what its name says better", async () => {

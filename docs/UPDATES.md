@@ -2,6 +2,16 @@
 
 What changed for who studies with MyNotes. How to install or update is in [INSTALL.md](INSTALL.md).
 
+## 0.5.5 · Search your calendar, and let the assistant propose the lessons
+
+- **Search the calendar** (Settings, Calendars, and first setup): type a word of the title, see which events have it,
+  choose the course and record them. The start of a word is enough. It also counts for events that arrive later, and you
+  can remove it. A name you marked as not a lesson stays out.
+- **The assistant reads the names of your calendar events**, never the link, when you ask about them. It proposes what
+  to record with a button; nothing changes until you press it. Those names, personal ones included, then reach the
+  company of the assistant you chose: see [PRIVACY.md](PRIVACY.md).
+- The assistant answers in one language and says to connect the calendar first.
+
 ## 0.5.4 · Clearer for who starts, and only lessons are recorded
 
 Calendar
