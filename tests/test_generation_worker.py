@@ -64,6 +64,8 @@ def test_writer_has_no_shell_and_has_bounded_runtime(tmp_path, monkeypatch):
         assert "  - view_file" in agent and "  - run_command" not in agent
         assert "  - finish" in agent
         assert "registered finish tool" in command[-1]
+        denied = json.loads(command[command.index("--settings")+1])["permissions"]["deny"]
+        assert {"mcp(*)", "command(*)", "write_file(*)", "read_url(*)", "execute_url(*)"} <= set(denied)
         return subprocess.CompletedProcess(command, 0, json.dumps({"status":"SUCCESS", "structured_output":valid_notes()}), "")
     monkeypatch.setattr(providers, "_run_agy_worker", run)
     providers.AgyAdapter().generate(req)
@@ -213,3 +215,59 @@ def test_staged_evidence_is_byte_bounded_without_an_arbitrary_line_cap(tmp_path,
     assert len(files) == 1
     assert len(files[0].read_text().splitlines()) == 200
     assert files[0].stat().st_size <= providers.AGY_INPUT_PART_BYTES
+
+
+def test_agy_session_limits_keep_the_denials_the_user_already_saved(tmp_path, monkeypatch):
+    # `--settings` replaces the saved list, so forgetting these would open what the user closed.
+    monkeypatch.setattr(providers.Path, "home", lambda: tmp_path)
+    def denied(): return json.loads(providers.agy_denied("mcp", "command")[1])["permissions"]
+    assert denied() == {"deny": ["mcp(*)", "command(*)"]}
+    settings = tmp_path / ".gemini/antigravity-cli/settings.json"; settings.parent.mkdir(parents=True)
+    settings.write_text(json.dumps({"permissions": {"allow": ["command(git)"], "deny": ["read_file(/private)", "mcp(*)"]}}))
+    before = settings.read_bytes()
+    assert denied() == {"deny": ["read_file(/private)", "mcp(*)", "command(*)"]}
+    assert settings.read_bytes() == before
+    for broken in ("{", "[]", '{"permissions":null}', '{"permissions":{"deny":null}}'):
+        settings.write_text(broken); assert denied() == {"deny": ["mcp(*)", "command(*)"]}
+
+
+def test_every_agy_writing_command_is_limited(tmp_path, monkeypatch):
+    from mynotes import agy_progressive
+    monkeypatch.setattr(providers, "provider_executable", lambda _: "/fake/agy")
+    req = ProviderRequest("TEST-L01", {}, {}, RequestedModel("agy", "test", "high", "standard"), run_dir=tmp_path)
+    command = agy_progressive.command(req, {"type": "object", "properties": {}}, tmp_path / "log")
+    assert command[command.index("--settings"):][:2] == providers.agy_writer_limits()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows keeps the full PATH")
+def test_the_agy_writer_does_not_wait_for_the_users_own_servers(tmp_path, monkeypatch):
+    # Agy starts every configured MCP server first; one started by `npx` held a lesson for minutes.
+    node, agy = tmp_path / "node/bin", tmp_path / "agy/bin"
+    for folder, name in ((node, "npx"), (agy, "agy")):
+        folder.mkdir(parents=True); (folder / name).write_text("#!/bin/sh\n"); (folder / name).chmod(0o755)
+    monkeypatch.setenv("PATH", os.pathsep.join([str(node), str(agy), "/usr/bin", "/bin"]))
+    environment = providers.agy_writer_environment(); folders = environment["PATH"].split(os.pathsep)
+    assert str(node) not in folders and str(agy) in folders and "/usr/bin" in folders
+    assert environment["MYNOTES_GENERATION_WORKER"] == "1" and environment["HOME"]
+    assert str(node) in providers.provider_environment()["PATH"]  # Everything else still finds the user's programs.
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows keeps the full PATH")
+def test_the_agy_assistant_still_finds_mynotes_and_mynotes_every_program(tmp_path, monkeypatch, capsys):
+    node, own = tmp_path / "node/bin", tmp_path / "mynotes/bin"
+    for folder, name in ((node, "npx"), (own, "mynotes")):
+        folder.mkdir(parents=True); (folder / name).write_text("#!/bin/sh\n")
+    monkeypatch.setenv("PATH", os.pathsep.join([str(node), str(own), "/usr/bin"]))
+    environment = providers.agy_environment("mynotes"); folders = environment["PATH"].split(os.pathsep)
+    assert str(node) not in folders and str(own) in folders
+    monkeypatch.setenv("PATH", environment["PATH"]); monkeypatch.setenv(providers.USER_PATH, environment[providers.USER_PATH])
+    main(["inventory", str(tmp_path)])
+    assert str(node) in os.environ["PATH"].split(os.pathsep) and providers.USER_PATH not in os.environ
+
+
+def test_every_agy_writer_starts_with_the_reduced_path():
+    import inspect
+    from mynotes import agy_parts, agy_progressive, simple_notes
+    for module in (agy_parts, agy_progressive, simple_notes):
+        source = inspect.getsource(module)
+        assert "env={**provider_environment()" not in source and "agy_writer_environment()" in source

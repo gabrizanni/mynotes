@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using Microsoft.Win32;
 
 namespace MyNotes.Capture;
@@ -22,6 +23,7 @@ internal static class Program
                 change.Cancel = true;
                 exit.Cancel();
             };
+            ExceptionHandling.SetUnhandledExceptionHandler(worker.MicrophoneFailed);
             SystemEvents.PowerModeChanged += worker.PowerChanged;
             try
             {

@@ -1,0 +1,69 @@
+name: Recorder on the Mac
+
+# The recorder of the Mac hears a generated speech through a virtual cable and is killed in the middle of a lesson
+# (tests/installed_app/recorder_mac.py): how much of it can still be heard, next to the recorder before the fix.
+
+on:
+  push:
+    branches: ["test/recorder-mac"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: recorder-mac-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The last commit whose recorder writes .m4a segments.
+  BEFORE: 656a8b36a76c4442feaaefe4f5a1d92dde42bfcb
+
+jobs:
+  recorder:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4
+        with:
+          version: "0.12.15"
+          python-version: "3.12"
+      - name: Give the computer a microphone
+        timeout-minutes: 10
+        run: |
+          curl --fail --silent --show-error --location --retry 3 https://existential.audio/downloads/BlackHole2ch-0.7.1.pkg --output "$RUNNER_TEMP/cable.pkg"
+          echo "57b540f27a3e29c37e310e01bee0fdfab76733087e47f997ef9dccf851400dcf  $RUNNER_TEMP/cable.pkg" | shasum -a 256 --check
+          sudo installer -pkg "$RUNNER_TEMP/cable.pkg" -target /
+          sudo killall coreaudiod
+          swiftc -O -o "$RUNNER_TEMP/microphone" tests/installed_app/microphone.swift
+          "$RUNNER_TEMP/microphone" use
+          osascript -e 'set volume output volume 100' -e 'set volume input volume 100' || true
+          for base in "" "$HOME"; do
+            sudo sqlite3 "$base/Library/Application Support/com.apple.TCC/TCC.db" "select client, auth_value from access where service = 'kTCCServiceMicrophone'" || true
+          done
+      - name: Build the recorder, and the one before the fix
+        run: |
+          uv sync --locked
+          git fetch --quiet --depth 1 origin "$BEFORE"
+          git worktree add --quiet --detach "$RUNNER_TEMP/before" "$BEFORE"
+          mkdir -p "$RUNNER_TEMP/build-new" "$RUNNER_TEMP/build-old"
+          TMPDIR="$RUNNER_TEMP/build-new" uv run python scripts/build_capture.py --native-only
+          TMPDIR="$RUNNER_TEMP/build-old" uv run python "$RUNNER_TEMP/before/scripts/build_capture.py" --native-only
+          uv run python scripts/test_capture_native.py | tail -1
+      - name: Record lessons, and kill the recorder
+        timeout-minutes: 40
+        run: |
+          uv run --with numpy==2.4.1 python -u tests/installed_app/recorder_mac.py \
+            --new "capture/output/MyNotes Capture.app" --old "$RUNNER_TEMP/before/capture/output/MyNotes Capture.app" \
+            --microphone "$RUNNER_TEMP/microphone" --out "$RUNNER_TEMP/walk"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: recorder-mac
+          path: |
+            ${{ runner.temp }}/walk/results.json
+            ${{ runner.temp }}/walk/*.log
+            ${{ runner.temp }}/walk/*.m4a
+            ${{ runner.temp }}/walk/*.aac
+          retention-days: 7

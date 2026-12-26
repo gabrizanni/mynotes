@@ -9,7 +9,8 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from .utils import atomic_json_write, now_compact_utc
+from .execution import timestamp
+from .utils import atomic_json_write, iso_utc, now_compact_utc
 from .workspace import Workspace
 
 ATTEMPT_FILE = re.compile(r"^.+-[0-9a-f]{12}\.json$")
@@ -235,10 +236,43 @@ def _session_snapshot(data, usage):
     return next(iter(identifiers)) if len(identifiers) == 1 else None, nested
 
 
+def last_success(workspace: Workspace, provider: str | None) -> str | None:
+    """When this agent last gave a usable answer, for notes or in the assistant panel; None when no record says so.
+
+    Some agents cannot tell whether they are signed in. This is a fact beside that state, never a "ready".
+    """
+    def dated(path):
+        try:
+            return path.stat().st_mtime_ns
+        except OSError:
+            return 0
+    found, asked = [], f'"provider": "{provider}"'.encode()
+    attempts = [path for path in workspace.runs_dir.rglob("provider-attempts/*.json") if ATTEMPT_FILE.fullmatch(path.name)]
+    for path in sorted(attempts, key=dated, reverse=True):
+        try:
+            content = path.read_bytes()
+            if asked not in content:
+                continue  # Another agent's answer, often long: not worth parsing.
+            data = json.loads(content)
+            if data["requested"]["provider"] == provider and not data["error"] and data.get("invocation_started") is not False:
+                found.append(iso_utc(data["ended_at"]))
+                break
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    for path in (workspace.state_dir / "assistant").glob("as-*.json"):
+        try:
+            session = json.loads(path.read_bytes())
+            if session["provider"] == provider:
+                found += [iso_utc(timestamp(turn["finishedAt"])) for turn in session["turns"] if turn["state"] == "COMPLETED"]
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    return max(filter(None, found), default=None)
+
+
 def batch_usage(workspace: Workspace, batch_id: str) -> dict[str, Any]:
     """Count shared immutable attempts once across all versions of one batch."""
     if not re.fullmatch(r"[A-Z0-9]+-[0-9a-f]{12}", batch_id):
-        raise ValueError("Use a batch ID returned by generate-batch")
+        raise ValueError("Questo lavoro non è più nell’elenco: aggiorna la pagina. Gli appunti già nel Word sono al loro posto.")
     root = workspace.runs_dir / "_batches" / batch_id
     warnings, records, conflicts = [], {}, set()
     for path in sorted(root.rglob("provider-attempts/*.json")):
@@ -265,7 +299,6 @@ def batch_usage(workspace: Workspace, batch_id: str) -> dict[str, Any]:
             records[identifier] = (data, path, digest)
         except (OSError, ValueError, KeyError, TypeError) as error:
             warnings.append({"path": str(path), "reason": f"Invalid shared attempt; consumption unknown ({type(error).__name__})"})
-    from .providers import reported_usage
     attempts, providers, cumulative = [], {}, {}
     for identifier, (data, path, _) in records.items():
         if identifier in conflicts:

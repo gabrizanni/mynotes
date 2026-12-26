@@ -17,9 +17,8 @@ PUBLIC_FILES = (
     "AGENTS.md",
     "CONTRIBUTING.md",
     ".github/pull_request_template.md",
-    "docs/GIT_WORKFLOW.md",
-    "docs/LIBRARY_COURSE_MANAGEMENT.md",
-    "docs/SOFT_PROGRESS_POLICY.md",
+    "docs/LINUX.md",
+    "docs/PRINCIPLES.md",
     ".github/workflows/ci.yml",
     ".agents/skills/mynotes/SKILL.md",
     ".agents/skills/mynotes/.mynotes-integration.json",
@@ -39,16 +38,12 @@ PUBLIC_FILES = (
     "docs/UPDATES.md",
     "docs/VALIDATION.md",
     "docs/CAPTURE.md",
-    "docs/CAPTURE-UI.md",
-    "docs/ONBOARDING.md",
     "docs/Guida.html",
     "docs/BRAND.md",
-    "docs/OPTIMIZATION.md",
     "docs/GENERATION.md",
-    "docs/NOTES_DELIVERY.md",
     "docs/NOTES_FLOW.md",
-    "docs/CODEX_NOTES.md",
-    "docs/MODEL-CATALOG.md",
+    "docs/SERVE.md",
+    "docs/PERFORMANCE.md",
     "docs/images/open-anyway.svg",
     "docs/images/open-anyway.it.svg",
     "examples/README.md",
@@ -67,15 +62,29 @@ PUBLIC_FILES = (
     "scripts/build_release.py",
     "scripts/build_setup.py",
     "scripts/build_dmg.py",
+    "scripts/build_linux_payload.py",
+    "scripts/build_desktop_notices.py",
     "scripts/setup_runtime.py",
+    "scripts/start_setup.sh",
     "setup/Package.swift",
     "setup/components.lock.json",
+    "setup/components.linux.lock.json",
     "setup/argmax.Package.resolved",
     "setup/Resources/Info.plist",
     "setup/Resources/MyNotesLogo.png",
     "setup/Resources/MyNotesGuideLogo.png",
     "setup/Resources/MyNotes.icns",
     "setup/Sources/MyNotesSetup/App.swift",
+    "setup/Sources/MyNotesSetup/InstallerNotices.swift",
+    "setup/Sources/MyNotesSetup/CourseChatRequest.swift",
+    "setup/Sources/MyNotesSetup/NotesEngine.swift",
+    "setup/Sources/MyNotesSetup/NotesGenerateView.swift",
+    "setup/Sources/MyNotesSetup/NotesHistory.swift",
+    "setup/Sources/MyNotesSetup/NotesHistoryView.swift",
+    "setup/Sources/MyNotesSetup/NotesModel.swift",
+    "setup/Sources/MyNotesSetup/NotesModels.swift",
+    "setup/Sources/MyNotesSetup/TranscriptDocument.swift",
+    "setup/Sources/MyNotesSetup/TranscriptReaderView.swift",
     "setup/Sources/MyNotesSetup/ChatTerminal.swift",
     "setup/Sources/MyNotesSetup/SetupProgress.swift",
     "setup/Sources/MyNotesSetup/ModelChoices.swift",
@@ -105,6 +114,8 @@ PUBLIC_FILES = (
     "scripts/check_public_tree.py",
     "scripts/install-mynotes.sh",
     "scripts/validate_word_pipeline.py",
+    "scripts/bench_backend.py",
+    "scripts/cli_snapshot.py",
     "THIRD_PARTY_NOTICES.md",
 )
 PUBLIC_DIRECTORIES = ("src", "tests")
@@ -151,7 +162,7 @@ def public_paths(root: Path = ROOT) -> list[Path]:
         "capture/Package.swift", "capture/Resources/Info.plist", "capture/Resources/Entitlements.plist",
         "capture/Resources/MyNotesCaptureLogo.png", "capture/Resources/MyNotesCapture.icns",
         "capture/Sources/MyNotesCapture/Models.swift", "capture/Sources/MyNotesCapture/Audio.swift",
-        "capture/Sources/MyNotesCapture/App.swift", "capture/Tests/MyNotesCaptureTests/CaptureTests.swift", "capture/Tests/Regression.swift",
+        "capture/Sources/MyNotesCapture/App.swift", "capture/Sources/MyNotesCapture/Words.swift", "capture/Tests/MyNotesCaptureTests/CaptureTests.swift", "capture/Tests/Regression.swift",
     ))
     return paths
 
@@ -200,6 +211,29 @@ def validate(root: Path = ROOT) -> list[str]:
     return errors
 
 
+def validate_tracked(root: Path = ROOT) -> list[str]:
+    """Check what the lists above cannot see: every other file that Git publishes.
+
+    A Swift source missing from PUBLIC_FILES would be left out of the installer,
+    and an unlisted text file would reach the public repository unread.
+    """
+    listed = {path.relative_to(root).as_posix() for path in public_paths(root)}
+    tracked = subprocess.check_output(["git", "ls-files", "-z"], cwd=root).decode("utf-8")
+    errors = []
+    for name in filter(None, tracked.split("\0")):
+        if name in listed or not (root / name).is_file():
+            continue
+        if name.startswith(("setup/Sources/", "capture/Sources/")):
+            errors.append(f"source missing from PUBLIC_FILES: {name}")
+        try:
+            content = (root / name).read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            continue
+        if PRIVATE_REFERENCE.search(content):
+            errors.append(f"private reference in tracked file: {name}")
+    return errors
+
+
 def validate_windows_source(root: Path = ROOT) -> list[str]:
     """Audit Windows Git sources without adding them to the macOS installer."""
     tracked = subprocess.check_output(["git", "ls-files", "-z", "--", "windows/"], cwd=root)
@@ -229,13 +263,75 @@ def validate_windows_source(root: Path = ROOT) -> list[str]:
     return errors
 
 
+DESKTOP_SUFFIXES = {".ts", ".tsx", ".css", ".js", ".json", ".html", ".md", ".rs", ".toml", ".lock", ".txt"}
+# Bundled OFL fonts, generated app icons and the sidebar logo: binary, so their reviewed bytes
+# are pinned instead of scanned (random byte runs can match short private terms).
+DESKTOP_BINARY_SHA256 = {
+    "desktop/src-tauri/icons/32x32.png": "424e6971fcb7ee760604f20ebb904e70830706d6e917cfbae3d87a571a53cfbb",
+    "desktop/src-tauri/icons/128x128.png": "56e8e09ae6265c3bba76d88974675569cd819f6c983ed3c25997871ad8a980f9",
+    "desktop/src-tauri/icons/128x128@2x.png": "993b50997e1ca05c334175ab7a4cc9491c6b82638093c663ccdc80849587ffe4",
+    "desktop/src-tauri/icons/icon.png": "476d58d00cdb7c33e8d1e90fba36644d2571d978b2c97eeff93c8b63a380d81f",
+    "desktop/src-tauri/icons/icon.icns": "cee1447ed5cf4982ec9faa73544fdc2014d8611b583ce50076a4bdc6f17a9785",
+    "desktop/src-tauri/icons/icon.ico": "c1bb916d4ca3bf8d72a3dce8759150665307de5bcbd93e04289a5f0c5547c188",
+    "desktop/src/assets/brand/mynotes-logo-256.png": "993b50997e1ca05c334175ab7a4cc9491c6b82638093c663ccdc80849587ffe4",
+    "desktop/src/assets/fonts/eb-garamond/EBGaramond-Medium.woff2": "0adb3925217e1eb28effd7b651186e51a723d3447c9236a9babfd231a38febb7",
+    "desktop/src/assets/fonts/figtree/Figtree-Variable.woff2": "52a9cbbb4eee45fe5e8bd51bde5d8606210bdb5696d8ddf371955c9766d0e42f",
+    "desktop/src/assets/fonts/jetbrains-mono/JetBrainsMono-Regular.woff2": "827adb6e7f66d830c7f6bd7854096585eaed3c6ce1c28dd2ecbbb68c98dee1fa",
+}
+DESKTOP_IGNORED_PARTS = {"node_modules", "target", "dist", "test-results", "playwright-report"}
+LOCKFILE_INTEGRITY = re.compile(r'"integrity":\s*"[^"]*"')
+
+
+def desktop_files(root: Path = ROOT) -> list[str]:
+    """Tracked plus not-yet-committed (but not ignored) files under desktop/."""
+    listed = subprocess.check_output(
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "desktop/"], cwd=root
+    )
+    names = sorted(set(filter(None, listed.decode("utf-8").split("\0"))))
+    return [
+        name for name in names
+        if not DESKTOP_IGNORED_PARTS.intersection(Path(name).parts) and not name.startswith("desktop/tests/shots/")
+    ]
+
+
+def validate_desktop_source(root: Path = ROOT) -> list[str]:
+    """Audit the Tauri desktop sources (desktop/) without adding them to the macOS installer."""
+    private_profile = re.compile(r"[a-z]:[\\/]users[\\/]|/home/[a-z_][a-z0-9_.-]*/", re.IGNORECASE)
+    errors = []
+    for name in desktop_files(root):
+        path = root / name
+        if not path.is_file():
+            continue  # deleted in the working tree, nothing to publish
+        if name in DESKTOP_BINARY_SHA256 and not path.is_symlink():
+            if hashlib.sha256(path.read_bytes()).hexdigest() != DESKTOP_BINARY_SHA256[name]:
+                errors.append(f"changed desktop public asset: {name}")
+            continue
+        if path.is_symlink() or (path.suffix.lower() not in DESKTOP_SUFFIXES and path.name != ".gitignore" and name != "desktop/src-tauri/Info.plist"):
+            errors.append(f"unexpected desktop public artifact: {name}")
+            continue
+        try:
+            content = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            errors.append(f"unreadable desktop public source: {name}")
+            continue
+        if path.name == "package-lock.json":
+            # Base64 integrity hashes match short private terms at random; they carry no text.
+            content = LOCKFILE_INTEGRITY.sub('"integrity": ""', content)
+        if PRIVATE_REFERENCE.search(content) or private_profile.search(content):
+            errors.append(f"private reference in desktop public source: {name}")
+    return errors
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--windows-source", action="store_true")
+    parser.add_argument("--desktop-source", action="store_true")
     arguments = parser.parse_args()
-    issues = validate()
+    issues = validate() + validate_tracked()
     if arguments.windows_source:
         issues += validate_windows_source()
+    if arguments.desktop_source:
+        issues += validate_desktop_source()
     if issues:
         print("\n".join(issues), file=sys.stderr)
         raise SystemExit(1)

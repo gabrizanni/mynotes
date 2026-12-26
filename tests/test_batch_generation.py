@@ -240,7 +240,7 @@ def test_quota_resume_preserves_first_group_and_usage_refs(tmp_path):
         generate_batch(workspace, "OPS", [1, 2], selection=selection, provider_adapter=adapter)
     first = (workspace.runs_dir / "OPS-L01/lecture_notes.candidate.json").read_bytes()
     adapter.fail_at = None
-    with pytest.raises(WorkflowError, match='no automatic whole-lesson restart'):
+    with pytest.raises(WorkflowError, match='per non consumare quota due volte'):
         generate_batch(workspace, "OPS", [1, 2], selection=selection, provider_adapter=adapter)
     identifier = plan_batch(workspace, "OPS", [1, 2], selection=selection)['batch_id']
     result = generate_batch(workspace, "OPS", [1, 2], selection=selection, provider_adapter=adapter, batch_id=identifier)
@@ -253,7 +253,10 @@ def test_corrupt_phase_and_edited_candidate_do_not_trigger_provider(tmp_path):
     workspace, _, selection = workspace_and_deck(tmp_path)
     adapter = Adapter()
     result = generate_batch(workspace, "OPS", [1, 2], selection=selection, budgets=VERIFIED, provider_adapter=adapter)
-    checkpoint = next(workspace.runs_dir.rglob("writing-*.json"))
+    # rglob order follows the filesystem (ext4 can list writing-started.json first);
+    # corrupt the phase checkpoint itself, never the start marker.
+    checkpoint = next(path for path in sorted(workspace.runs_dir.rglob("writing-*.json"))
+                      if path.name != "writing-started.json")
     original = checkpoint.read_bytes()
     checkpoint.write_text("{}")
     with pytest.raises(WorkflowError, match="damaged"):
@@ -261,9 +264,9 @@ def test_corrupt_phase_and_edited_candidate_do_not_trigger_provider(tmp_path):
     assert len(adapter.calls) == 1
     checkpoint.write_bytes(original)
     Path(result["candidates"][0]["candidate"]).write_text("user edited candidate")
-    with pytest.raises(WorkflowError, match="edited or removed"):
-        generate_batch(workspace, "OPS", [1, 2], selection=selection, budgets=VERIFIED, provider_adapter=adapter)
-    assert len(adapter.calls) == 1
+    again = generate_batch(workspace, "OPS", [1, 2], selection=selection, budgets=VERIFIED, provider_adapter=adapter)
+    assert json.loads(Path(again["candidates"][0]["candidate"]).read_text())["notes"] and len(adapter.calls) == 1
+    assert "user edited candidate" in [path.read_text() for path in workspace.runs_dir.rglob("previous-candidates/*")]
 
 
 def test_quality_and_run_instructions_are_fingerprinted_and_preserved(tmp_path):
@@ -382,7 +385,7 @@ def test_overlapping_concurrent_generation_is_rejected_without_second_call(tmp_p
     workspace, _, selection = workspace_and_deck(tmp_path)
     adapter = Adapter()
     with _generation_lock(workspace, "OPS-L01"):
-        with pytest.raises(WorkflowError, match="already running"):
+        with pytest.raises(WorkflowError, match="già un lavoro in corso"):
             generate_batch(workspace, "OPS", [1, 2], selection=selection, provider_adapter=adapter)
     assert adapter.calls == []
 
@@ -439,7 +442,7 @@ def test_selection_and_preparation_manifests_can_resume_without_initial_lessons(
     missing = plan_batch(workspace, "OPS", [2])
     assert missing["status"] == "NEEDS_PREPARATION"
     assert missing["lessons_needing_preparation"][0]["lecture_id"] == "OPS-L02"
-    with pytest.raises(WorkflowError, match="Invalid batch ID"):
+    with pytest.raises(WorkflowError, match="non è più nell’elenco"):
         load_batch_manifest(workspace, "../escape")
 
 

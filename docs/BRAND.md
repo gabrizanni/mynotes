@@ -3,6 +3,8 @@
 MyNotes uses one open notebook with a coral bookmark, on a deep blue tile.
 The same image identifies the application in Finder and the Dock, the setup
 header and the offline guide. Capture remains the name of the included recorder.
+This page is about name and logo. Colors, type and components of the app are in
+[DESIGN-TOKENS.md](../desktop/docs/DESIGN-TOKENS.md).
 
 MyNotes usa un quaderno aperto con segnalibro corallo su fondo blu profondo.
 La stessa immagine identifica app, setup e guida. Capture è il registratore incluso.
@@ -14,15 +16,9 @@ La stessa immagine identifica app, setup e guida. Capture è il registratore inc
 | Decorative accent / Accento decorativo | `#F47B62` |
 | Links on dark backgrounds / Link su sfondo scuro | `#8CC8FF` |
 
-Keep system typography and familiar macOS controls. Coral is decorative,
-never the sole indicator of a state or small body text on white. Error and
-success states retain their native semantic colors. Both light and dark
-appearance must remain readable. No new chat interface or heavy redesign.
+Coral is decorative: never the only sign of a state, never small text on white.
 
-Usare caratteri di sistema e controlli macOS familiari. Il corallo è decorativo;
-non identifica da solo uno stato e non si usa per testo piccolo su bianco.
-Errori e successi conservano i colori di sistema. Mantenere la leggibilità
-anche in modalità scura e la chat nel Terminale.
+Il corallo è decorativo: non indica da solo uno stato e non si usa per testo piccolo su bianco.
 
 Canonical assets: `setup/Resources/MyNotesLogo.png` (1024 px, alpha),
 `MyNotesGuideLogo.png` (192 px, embedded into the self-contained HTML guide)

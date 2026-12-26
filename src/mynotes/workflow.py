@@ -5,23 +5,17 @@ from __future__ import annotations
 import hashlib
 from decimal import Decimal
 import json
-import os
 import re
 import sqlite3
-import tempfile
 import uuid
-from contextlib import contextmanager
-from copy import deepcopy
+from contextlib import closing, contextmanager
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, Iterator
 
 from . import file_lock
 
-from docx import Document
-from docx.oxml.ns import qn
-
-from .configuration import ConfigurationError, effective_style
+from .configuration import ConfigurationError
 from .providers import (
     ProviderAdapter,
     ProviderError,
@@ -33,7 +27,8 @@ from .providers import (
     with_phase,
     invoke_provider,
 )
-from .utils import atomic_json_write, file_sha256, now_compact_utc
+from .refusals import NO_AGENT, no_course
+from .utils import atomic_json_write, file_sha256, forget_temporaries, now_compact_utc, set_aside
 from .workspace import Workspace
 
 LECTURE_ID_RE = re.compile(r"^(?P<course>[A-Z0-9]+)-L(?P<number>[0-9]{2,3})$")
@@ -62,10 +57,18 @@ class WorkflowError(RuntimeError):
     pass
 
 
+class NewGenerationNeeded(WorkflowError):
+    """The writing ran and left no usable lesson: resuming it can only repeat this."""
+
+    def __init__(self, message: str, code: str = "no_answer") -> None:
+        super().__init__(message)
+        self.code = code  # See notes_outcome.
+
+
 def parse_lecture_id(value: str) -> tuple[str, int]:
     match = LECTURE_ID_RE.fullmatch(value.upper())
     if not match or not 1 <= int(match["number"]) <= 999:
-        raise WorkflowError("Identificativo lezione non valido: usa CODICE-L01 fino a CODICE-L999 con un codice corso alfanumerico")
+        raise WorkflowError("Questa lezione non si riconosce: sceglila dall’elenco del corso.")
     return match["course"], int(match["number"])
 
 
@@ -81,15 +84,36 @@ def resolve_model(configuration: dict[str, Any], provider: str | None, quality: 
     selection = resolve_role_selection(configuration, 'notes', provider)
     selected, model, effort = (selection[key] for key in ('provider', 'model', 'effort'))
     if not selected:
-        raise WorkflowError("No provider is selected; configure codex, agy or claude before processing")
+        raise WorkflowError(NO_AGENT)
     if not isinstance(configuration['providers']['configured'].get(selected), dict):
-        raise WorkflowError(f"Provider is not configured: {selected}")
+        raise WorkflowError(NO_AGENT)
     return RequestedModel(
         selected,
         model,
         effort,
         normalize_quality(quality),
     )
+
+
+def settle_database(path: Path) -> None:
+    """Set a damaged database aside and start another: what is in the Word is also in the index and in the journals.
+
+    One that is only busy, or that this computer may not open now, is left alone. So is an empty one: it is a new one,
+    maybe of a process that is making it now.
+    """
+    if not path.is_file():
+        return
+    try:
+        with closing(sqlite3.connect(path.absolute().as_uri() + "?mode=ro", uri=True)) as connection:
+            if connection.execute("PRAGMA quick_check(1)").fetchone() == ("ok",):
+                return
+    except sqlite3.OperationalError:
+        return
+    except sqlite3.DatabaseError:
+        pass
+    for part in (path, path.with_name(path.name + "-wal"), path.with_name(path.name + "-shm")):
+        if part.exists():
+            set_aside(part)
 
 
 class WorkflowState:
@@ -296,7 +320,7 @@ def _course(configuration: dict[str, Any], code: str) -> dict[str, Any]:
     for course in configuration["courses"]:
         if course["code"] == code:
             return course
-    raise WorkflowError(f"Course is not configured: {code}")
+    raise WorkflowError(no_course(code))
 
 
 def _text(path: Path | None) -> str:
@@ -313,7 +337,6 @@ def _sources(
     materials: Path | None,
     personal_notes: Path | None,
     web_source: Path | None,
-    course: dict[str, Any],
 ) -> tuple[dict[str, bool], dict[str, str]]:
     values = {
         "transcript": _text(transcript),
@@ -341,40 +364,6 @@ def _validate_notes(notes: dict[str, Any], lecture_id: str) -> dict[str, Any]:
     return result
 
 
-def _style(document: Document, profile: dict | None = None) -> None:
-    # Compatibility commands use the same saved Word style as candidates.
-    from .publication import _configure_document
-    _configure_document(document, profile)
-
-
-def _append_lesson(document: Document, notes: dict[str, Any], sources: dict[str, bool]) -> None:
-    from .publication import _append_block
-    _append_block(document, notes, {"visuals": []}, language=notes.get("language", "en"),
-                  recap_language=notes.get("recap_language", "it"))
-
-
-def _replace_block(document: Document, lecture_id: str, notes: dict[str, Any], sources: dict[str, bool], *, profile: dict | None = None) -> None:
-    children = list(document._body._element)
-    starts = [index for index, item in enumerate(children) if f"MYNOTES START {lecture_id}" in "".join(item.itertext())]
-    ends = [index for index, item in enumerate(children) if f"MYNOTES END {lecture_id}" in "".join(item.itertext())]
-    if not starts and not ends:
-        _append_lesson(document, notes, sources)
-        return
-    if len(starts) != 1 or len(ends) != 1 or starts[0] >= ends[0]:
-        raise WorkflowError("Existing lecture boundaries are ambiguous; cumulative document was not changed")
-    temporary = Document()
-    _style(temporary, profile)
-    _append_lesson(temporary, notes, sources)
-    replacement = [deepcopy(item) for item in list(temporary._body._element) if item.tag != qn("w:sectPr")]
-    body = document._body._element
-    insertion = starts[0]
-    for item in children[starts[0] : ends[0] + 1]:
-        body.remove(item)
-    for item in replacement:
-        body.insert(insertion, item)
-        insertion += 1
-
-
 def _output(course: dict[str, Any], workspace: Workspace) -> Path:
     from .note_files import handout_path
     return handout_path(course, workspace)
@@ -382,6 +371,7 @@ def _output(course: dict[str, Any], workspace: Workspace) -> Path:
 
 @contextmanager
 def _publication_lock(target: Path) -> Iterator[None]:
+    target = target.resolve()  # As `publication._lock`.
     lock_path = target.with_suffix(target.suffix + ".mynotes.lock")
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     with lock_path.open("a+", encoding="utf-8") as handle:
@@ -390,6 +380,7 @@ def _publication_lock(target: Path) -> Iterator[None]:
         except BlockingIOError as error:
             raise WorkflowError(f"Publication already active for: {target}") from error
         try:
+            forget_temporaries(target)
             yield
         finally:
             file_lock.flock(handle.fileno(), file_lock.LOCK_UN)
@@ -422,13 +413,17 @@ def process(
     accept_current_word: bool = False,
     provider_adapter: ProviderAdapter | None = None,
 ) -> dict[str, Any]:
-    """Publish one generic lecture and safely skip identical inputs on rerun."""
-    course_code, _ = parse_lecture_id(lecture_id)
-    configuration = workspace.configuration_store().load()
+    """Write one lesson from local texts and deliver it as every other update. The same input again is skipped."""
+    from .course_update import update_course
+    from .lesson_registry import assert_generation_allowed
     from .memory import writing_configuration
+    lecture_id = lecture_id.upper()
+    course_code, number = parse_lecture_id(lecture_id)
+    configuration = workspace.configuration_store().load()
     course, profile = writing_configuration(configuration, course_code)
+    assert_generation_allowed(workspace, course_code, number)
     requested = resolve_model(configuration, provider, quality)
-    sources, texts = _sources(transcript, materials, personal_notes, web_source, course)
+    sources, texts = _sources(transcript, materials, personal_notes, web_source)
     input_hash = hashlib.sha256(
         json.dumps(
             {"texts": texts, "quality": requested.quality, "course": course, "style": profile, "provider": requested.__dict__},
@@ -436,90 +431,62 @@ def process(
         ).encode()
     ).hexdigest()
     target = _output(course, workspace)
-    with _publication_lock(target):
+    with _generation_lock(workspace, lecture_id), _publication_lock(target):
         state = WorkflowState(workspace.database_path)
         try:
-            baseline_hash = _check_word_conflict(state, target, accept_current_word=accept_current_word)
+            _check_word_conflict(state, target, accept_current_word=accept_current_word)
             if not redo and state.completed(lecture_id, input_hash):
                 return {"lecture_id": lecture_id, "status": "SKIPPED", "reason": "identical completed input"}
-            run_dir = workspace.runs_dir / lecture_id
-            run_dir.mkdir(parents=True, exist_ok=True)
-            request = ProviderRequest(lecture_id, course, texts, requested, run_dir=run_dir, style=profile)
-            try:
-                response = invoke_provider(request, provider_adapter)
-            except ProviderQuotaError as error:
-                state.record_attempt(lecture_id, requested, status="QUOTA_EXHAUSTED", error=str(error))
-                state.record_nonpublished(lecture_id, input_hash, requested, target, sources, "PAUSED_QUOTA")
-                _write_status_markdown(workspace, state.rows())
-                raise WorkflowError(f"Provider quota exhausted; progress was saved as PAUSED_QUOTA: {error}") from error
-            except ProviderUnavailableError as error:
-                state.record_attempt(lecture_id, requested, status="UNAVAILABLE", error=str(error))
-                state.record_nonpublished(lecture_id, input_hash, requested, target, sources, "PROVIDER_UNAVAILABLE")
-                _write_status_markdown(workspace, state.rows())
-                raise WorkflowError(str(error)) from error
-            except ProviderError as error:
-                state.record_attempt(lecture_id, requested, status="FAILED", error=str(error))
-                state.record_nonpublished(lecture_id, input_hash, requested, target, sources, "FAILED")
-                _write_status_markdown(workspace, state.rows())
-                raise WorkflowError(f"Provider failed: {error}") from error
-            try:
-                notes = _validate_notes(response.notes, lecture_id)
-                notes["language"] = course.get("languages", {}).get("notes", "en")
-                notes["recap_language"] = profile.get("recap_language", "it")
-            except WorkflowError as error:
-                state.record_attempt(lecture_id, requested, status="REJECTED", response=response, error=str(error))
-                state.record_nonpublished(lecture_id, input_hash, requested, target, sources, "FAILED")
-                _write_status_markdown(workspace, state.rows())
-                raise
-            state.record_attempt(lecture_id, requested, status="SUCCESS", response=response)
-            atomic_json_write(
-                run_dir / "notes.json",
-                {
-                    "notes": notes,
-                    "requested_model": requested.__dict__,
-                    "actual_model": {
-                        "provider": response.provider,
-                        "model": response.model,
-                        "effort": response.effort,
-                    },
-                    "usage": response.usage,
-                    "sources": sources,
-                },
-            )
-            from .publication import _new_document
-            profile = effective_style(configuration, course_code)
-            document = Document(target) if target.exists() else _new_document(course, profile)
-            _style(document, profile)
-            _replace_block(document, lecture_id, notes, sources, profile=profile)
-            descriptor, temporary_name = tempfile.mkstemp(suffix=".docx", dir=target.parent)
-            os.close(descriptor)
-            temporary = Path(temporary_name)
-            try:
-                document.save(temporary)
-                current_hash = file_sha256(target) if target.is_file() else None
-                if current_hash != baseline_hash:
-                    raise WorkflowError("Cumulative Word changed during publication; no file was overwritten")
-                os.replace(temporary, target)
-            finally:
-                if temporary.exists():
-                    temporary.unlink()
-            state.record(lecture_id, input_hash, response, requested.quality, target, sources)
-            _write_status_markdown(workspace, state.rows())
-            return {
-                "lecture_id": lecture_id,
-                "status": "PUBLISHED",
-                "output": str(target),
-                "requested_model": requested.__dict__,
-                "actual_model": {
-                    "provider": response.provider,
-                    "model": response.model,
-                    "effort": response.effort,
-                },
-                "usage": response.usage,
-                "sources": sources,
-            }
+            if redo or not state.candidate_completed(lecture_id, input_hash):
+                request = ProviderRequest(lecture_id, course, texts, requested, run_dir=workspace.runs_dir / lecture_id, style=profile)
+                _write_from_texts(workspace, state, request, input_hash, sources, target, provider_adapter)
         finally:
             state.close()
+    done = update_course(workspace, lecture_id)
+    if done["status"] == "PERSONAL_CONTENT_CONFLICT":  # The new version is apart, in the Word of this lesson alone.
+        from .publication import build_word_candidate
+        done["candidate"] = build_word_candidate(workspace, lecture_id, mode="standalone")["candidate"]
+    saved = json.loads((workspace.runs_dir / lecture_id / "lecture_notes.candidate.json").read_text(encoding="utf-8"))
+    return {**{key: done[key] for key in ("status", "output", "reason", "candidate", "conflicts", "review_points", "next_action") if key in done},
+            "lecture_id": lecture_id, "sources": sources, **{key: saved[key] for key in ("requested_model", "actual_model", "usage")}}
+
+
+def _write_from_texts(workspace, state, request, input_hash, sources, target, provider_adapter) -> None:
+    """Ask for the notes and save them as this lesson's candidate, with the record of what was read."""
+    lecture_id, requested = request.lecture_id, request.requested
+    def stopped(attempt, status, error, response=None):
+        state.record_attempt(lecture_id, requested, status=attempt, response=response, error=str(error))
+        state.record_nonpublished(lecture_id, input_hash, requested, target, sources, status)
+        _write_status_markdown(workspace, state.rows())
+    try:
+        response = invoke_provider(request, provider_adapter)
+    except ProviderQuotaError as error:
+        stopped("QUOTA_EXHAUSTED", "PAUSED_QUOTA", error)
+        raise WorkflowError(f"Provider quota exhausted; progress was saved as PAUSED_QUOTA: {error}") from error
+    except ProviderUnavailableError as error:
+        stopped("UNAVAILABLE", "PROVIDER_UNAVAILABLE", error)
+        raise WorkflowError(str(error)) from error
+    except ProviderError as error:
+        stopped("FAILED", "FAILED", error)
+        raise WorkflowError(f"Provider failed: {error}") from error
+    try:
+        notes = _validate_notes(response.notes, lecture_id)
+    except WorkflowError as error:
+        stopped("REJECTED", "FAILED", error, response)
+        raise
+    state.record_attempt(lecture_id, requested, status="SUCCESS", response=response)
+    run_dir = workspace.runs_dir / lecture_id
+    pack = run_dir / "local-texts" / f"{input_hash}.json"
+    pack.parent.mkdir(parents=True, exist_ok=True)
+    atomic_json_write(pack, {"lecture_id": lecture_id, "availability": sources, "sources": [], "evidence": [], "visuals": [], "texts": request.sources})
+    candidate = run_dir / "lecture_notes.candidate.json"
+    atomic_json_write(candidate, {
+        "notes": notes, "source_pack": str(pack), "source_pack_hash": file_sha256(pack), "effective_style": request.style,
+        "requested_model": requested.__dict__, "quality": requested.quality, "usage": response.usage, "published_to_word": False,
+        "actual_model": {"provider": response.provider, "model": response.model, "effort": response.effort},
+    })
+    state.record_candidate(lecture_id, input_hash, response, requested.quality, candidate)
+    _write_status_markdown(workspace, state.rows())
 
 
 def _validate_integer_table_totals(rows: list[list[str]]) -> None:
@@ -537,6 +504,8 @@ def _validate_integer_table_totals(rows: list[list[str]]) -> None:
             raise WorkflowError(f"Candidate table total disagrees with row values in column {column + 1}: {actual} != {expected}")
 
 
+# "4.2 Demand" and "3) Demand" are written numbering; "5 forces" and "3.5 million" are text.
+WRITTEN_NUMBER = re.compile(r"^\s*(?:\d+(?:\.\d+)*[.)]|\d+(?:\.\d+)+(?=\s+[^a-z]))\s+")
 _NUMBER_IN_TEXT_RE = re.compile(r"(?<![\w])(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?![\w])")
 
 
@@ -608,6 +577,9 @@ def _validate_numeric_table_support(block: dict[str, Any], evidence: dict[str, d
     raise WorkflowError("Numeric candidate table lacks numeric values in its cited evidence or an inspected source slide image")
 
 
+# What a student writes about them, in the languages of a lecture: "use short sentences" says nothing of either.
+ABOUT_QUESTIONS = re.compile(r"(?i)\b(?:domand|question|quiz|q\s?&\s?a|pregunta|frage)")
+ABOUT_RECAP = re.compile(r"(?i)\b(?:riepilog|riassunt|ricapitol|recap|summar|sintesi|conclusion|resum|résum|synth[eè]s|zusammenfass)")
 _TERM_MARKER_RE = re.compile(r"\[\[term:([^\[\]\n]+)\]\]")
 
 
@@ -642,8 +614,12 @@ def ordinary_emphasis_diagnostics(notes: dict[str, Any], source_pack: dict[str, 
             "required": required, "missing": required and not spans}
 
 
-def _validate_candidate_notes(notes: dict[str, Any], lecture_id: str, source_pack: dict[str, Any], *, source_root: Path | None = None, style: dict[str, Any] | None = None, final_phase: bool = True, normalization_report_path: Path | None = None, editorial_warnings: bool = False) -> dict[str, Any]:
-    """Reject a polished-looking draft unless it accounts for its actual evidence."""
+def _validate_candidate_notes(notes: dict[str, Any], lecture_id: str, source_pack: dict[str, Any], *, source_root: Path | None = None, style: dict[str, Any] | None = None, final_phase: bool = True, normalization_report_path: Path | None = None) -> dict[str, Any]:
+    """Reject a polished-looking draft unless it accounts for its actual evidence.
+
+    Inside `review_points.collecting()` the wording checks become points to review.
+    """
+    from .review_points import UNOPENED_FIGURE, advise, degrade, tolerant
     from .evidence_refs import normalize_references, EvidenceReferenceError
     try:
         original_notes = notes
@@ -792,9 +768,14 @@ def _validate_candidate_notes(notes: dict[str, Any], lecture_id: str, source_pac
         if not isinstance(block, dict) or block.get("kind") not in {"overview", "heading", "paragraph", "bullets", "formula", "table", "visual", "qa", "recap"}:
             raise WorkflowError("Candidate has an invalid ordered block")
         identifiers = block.get("evidence_ids")
-        if not isinstance(identifiers, list) or not identifiers or any(item not in evidence_ids for item in identifiers):
-            raise WorkflowError("Each ordered block needs existing evidence ids")
         kind = block["kind"]
+        if not isinstance(identifiers, list) or any(item not in evidence_ids for item in identifiers):
+            raise WorkflowError("Each ordered block needs existing evidence ids")
+        if not identifiers:
+            # Titles, topic lists and recaps only repeat passages that have a source.
+            unsourced = ("Passaggio senza una fonte collegata: verificalo con la registrazione o le slide."
+                         if kind not in {"overview", "heading", "recap"} else None)
+            degrade(WorkflowError("Each ordered block needs existing evidence ids"), "no_source", unsourced, block=block)
         for field in ("text", "question", "answer", "label"):
             if isinstance(block.get(field), str):
                 count = _validate_inline_term_markers(block[field])
@@ -814,13 +795,13 @@ def _validate_candidate_notes(notes: dict[str, Any], lecture_id: str, source_pac
             raise WorkflowError(f"Candidate {kind} block needs text")
         if kind == "heading" and block.get("level") not in {3, 4}:
             raise WorkflowError("Candidate heading block needs level 3 or 4")
-        if style is not None and kind == "heading" and re.match(r"^\s*\d+(?:\.\d+)*[.)]?\s+", block["text"]):
+        if style is not None and kind == "heading" and WRITTEN_NUMBER.match(block["text"]):
             raise WorkflowError("Editorial headings must omit written section numbers")
         if kind == "formula" and not str(block.get("expression", "")).strip():
             raise WorkflowError("Candidate formula block needs an expression")
         if kind in {"overview", "bullets"} and (not isinstance(block.get("items"), list) or not block["items"] or any(not isinstance(item, str) or not item.strip() for item in block["items"])):
             raise WorkflowError("Candidate bullets block needs non-empty items")
-        if style is not None and kind == "overview" and any(re.match(r"^\s*\d+[.)]\s+", item) for item in block["items"]):
+        if style is not None and kind == "overview" and any(WRITTEN_NUMBER.match(item) for item in block["items"]):
             raise WorkflowError("Overview items must omit written numbers; Word numbers the list")
         if kind == "qa" and (not str(block.get("question", "")).strip() or not str(block.get("answer", "")).strip()):
             raise WorkflowError("Candidate qa block needs a question and answer")
@@ -833,12 +814,15 @@ def _validate_candidate_notes(notes: dict[str, Any], lecture_id: str, source_pac
             for row in block["rows"]:
                 for cell in row:
                     _validate_inline_term_markers(cell)
-            _validate_integer_table_totals(block["rows"])
-            _validate_numeric_table_support(block, evidence_by_id, source_pack=source_pack,
-                                            decisions=result["visual_decisions"], source_root=source_root)
+            advise(_validate_integer_table_totals, block["rows"], block=block, code="table_total",
+                   reason="In questa tabella un totale non torna: ricontrolla i numeri.")
+            advise(_validate_numeric_table_support, block, evidence_by_id, source_pack=source_pack,
+                   decisions=result["visual_decisions"], source_root=source_root, block=block, code="table_numbers",
+                   reason="I numeri di questa tabella non compaiono nelle fonti collegate: verificali.")
         for field in ("text", "question", "answer"):
             if isinstance(block.get(field), str):
-                _validate_explicit_ratio_percentages(block[field])
+                advise(_validate_explicit_ratio_percentages, block[field], block=block, code="percentage",
+                       reason="Qui una percentuale non corrisponde al rapporto indicato: ricontrolla il calcolo.")
         if kind == "formula":
             technical_structure = True
         if kind == "visual" and visual_decisions.get(str(block.get("visual_id"))) != "include":
@@ -850,41 +834,47 @@ def _validate_candidate_notes(notes: dict[str, Any], lecture_id: str, source_pac
     # are not forced to add decorative orange text.
     narrative_words = sum(len(re.findall(r"\b[\w’-]+\b", text)) for text in narrative_text)
     if style is not None and technical_structure and narrative_words >= 500 and narrative_term_count == 0:
-        raise WorkflowError("Long technical candidate needs a [[term:...]] key term in its narrative")
+        degrade(WorkflowError("Long technical candidate needs a [[term:...]] key term in its narrative"))
     if style is not None and final_phase and ordinary_emphasis_diagnostics(result, source_pack)["missing"]:
-        if not editorial_warnings:
-            raise WorkflowError("Long technical candidate needs ordinary black **emphasis** in its narrative, distinct from orange terms")
-        from .note_assembly import attach_comments
-        from .progressive_review import digest
-        attach_comments(result,[{'block_sha256':digest(result['blocks'][0]),'issue_code':'minor_editorial',
-            'reason':'Manca l’enfasi ordinaria in grassetto nel testo; appunti conservati senza riscrittura automatica. I termini tecnici arancioni restano distinti.'}])
+        degrade(WorkflowError("Long technical candidate needs ordinary black **emphasis** in its narrative, distinct from orange terms"))
     # Saved candidates from earlier versions may contain only legacy blocks.
     # Once a draft opts into the explicit editorial structure, validate its
     # sequence rather than trusting a prompt alone to produce it consistently.
     kinds = [block["kind"] for block in blocks]
+    from .whole_lesson import CODE, missing as left_out
+    incomplete = left_out(result, source_pack["evidence"], lecture_id, style) if style is not None and final_phase and tolerant() else None
     if style is not None or "overview" in kinds or "qa" in kinds:
         if not kinds or kinds[0] != "overview" or kinds.count("overview") != 1:
-            raise WorkflowError("Editorial candidate must start with one overview block")
+            degrade(WorkflowError("Editorial candidate must start with one overview block"))
         count = sum(kind == "qa" for kind in kinds)
+        # Their own words win over the choices: "no questions this time" is not a defect to report, nor a recap they asked for one to remove.
+        said = " ".join(str((style or {}).get(key) or "") for key in ("freeform_preferences", "lesson_instructions"))
+        about_questions, about_recap = ABOUT_QUESTIONS.search(said), ABOUT_RECAP.search(said)
         maximum = (style or {}).get("question_count", 5)
         if isinstance(maximum, bool) or not isinstance(maximum, int) or maximum not in range(1, 6):
             maximum = 5
         if not 1 <= count <= maximum:
-            raise WorkflowError(f"Editorial candidate needs between one and {maximum} qa blocks")
-        first_question = kinds.index("qa")
+            degrade(WorkflowError(f"Editorial candidate needs between one and {maximum} qa blocks"), "questions_missing",
+                    None if count or incomplete or about_questions else "Mancano le domande di ripasso.")
+        first_question = kinds.index("qa") if count else len(kinds)
         if any(kind not in {"qa", "recap"} for kind in kinds[first_question:]):
             raise WorkflowError("Question blocks must follow the main narrative")
         want_recap = (style or {}).get("recap", True)
         if want_recap and (kinds[-1] != "recap" or kinds.count("recap") != 1):
-            raise WorkflowError("Editorial candidate must end with one recap block")
-        if not want_recap and "recap" in kinds:
-            raise WorkflowError("Editorial candidate has a recap disabled by its style")
+            degrade(WorkflowError("Editorial candidate must end with one recap block"), "recap_missing",
+                    None if incomplete or about_recap else "Manca il riepilogo finale: controlla che gli appunti arrivino alla fine della lezione.")
+        if incomplete:
+            degrade(WorkflowError("Editorial candidate covers only a part of the lesson"), CODE, incomplete)
+        if not want_recap and "recap" in kinds and not about_recap:
+            degrade(WorkflowError("Editorial candidate has a recap disabled by its style"))
+            blocks[:] = [block for block in blocks if block["kind"] != "recap"]
         if (style or {}).get("image_policy") == "none" and any(item.get("decision") == "include" for item in result["visual_decisions"]):
             raise WorkflowError("Editorial candidate includes an image despite image_policy=none")
     if blocks:
         included = {identifier for identifier, decision in visual_decisions.items() if decision == "include"}
         if any(item.get("decision") == "include" and item.get("inspected") is not True for item in result["visual_decisions"]):
-            raise WorkflowError("An included visual in ordered blocks must be confirmed as inspected")
+            degrade(WorkflowError("An included visual in ordered blocks must be confirmed as inspected"), "figure_not_inspected",
+                    UNOPENED_FIGURE)
         if included:
             visual_paths = {str(item.get("evidence_id")): item.get("image_path") for item in source_pack["visuals"]}
             # A path plus a provider assertion cannot prove visual understanding,
@@ -936,6 +926,20 @@ def _successful_phase_usage(phases: list[dict[str, Any]]) -> dict[str, Any]:
     return result
 
 
+def lesson_name(workspace: Workspace, lecture_id: str) -> str:
+    """What the student calls this lesson: its title, otherwise its number. Codes are for MyNotes."""
+    title = ''
+    try:
+        from .lesson_registry import _notes_lectures, listing
+        from .published_lessons import published_lessons
+        rows = listing(workspace)
+        lectures = _notes_lectures(workspace, rows, published_lessons(workspace))
+        title = next((row['title'] for row in rows if lectures.get(row['id']) == lecture_id and row.get('title')), '')
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError):
+        pass
+    return f'«{title}»' if title else f'lezione {parse_lecture_id(lecture_id)[1]}'
+
+
 @contextmanager
 def _generation_lock(workspace: Workspace, lecture_id: str) -> Iterator[None]:
     directory = workspace.runs_dir / lecture_id
@@ -944,7 +948,8 @@ def _generation_lock(workspace: Workspace, lecture_id: str) -> Iterator[None]:
         try:
             file_lock.flock(lease.fileno(), file_lock.LOCK_EX | file_lock.LOCK_NB)
         except BlockingIOError as error:
-            raise WorkflowError(f"Generation is already running for {lecture_id}; wait for it. No second provider call was made.") from error
+            raise WorkflowError(f'C’è già un lavoro in corso su {lesson_name(workspace, lecture_id)}: aspetta che finisca, poi riprova. '
+                                'Non ho chiesto nulla all’assistente AI.') from error
         try:
             yield
         finally:
@@ -1012,9 +1017,10 @@ def _generate_candidate_locked(
         raise WorkflowError(f"Invalid source pack: {error}") from error
     if pack.get("lecture_id") != lecture_id:
         raise WorkflowError("Source pack lecture id does not match the requested lecture")
-    from .lesson_registry import source_revision
-    if pack.get("lesson_sources_revision") != source_revision(workspace, lecture_id):
-        raise WorkflowError("I collegamenti della lezione sono cambiati. Prepara nuovamente le fonti.")
+    from .lesson_registry import named
+    from .notes_sources import now_of
+    if other := now_of(workspace, lecture_id, pack):
+        raise WorkflowError(f"Il testo letto per questa lezione ora è {named(other)}. Aggiungi la trascrizione giusta, poi chiedi di nuovo gli appunti.")
     stale_path = workspace.runs_dir / lecture_id / "source_pack-stale.json"
     if stale_path.exists():
         try:

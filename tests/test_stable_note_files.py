@@ -70,8 +70,11 @@ def test_ambiguous_notes_dry_run_and_missing_pin_never_create_replacements(tmp_p
     before = workspace.configuration_path.read_bytes()
     assert link_course_folder(workspace, 'HIST', root)['status'] == 'NEEDS_SELECTION'
     assert workspace.configuration_path.read_bytes() == before
-    with pytest.raises(SourcePackError, match='missing'):
-        build_source_pack(workspace, 'HIST-L01')
+    (root / 'L1.md').write_text('First lesson evidence.')  # Written without the notebook, never with the other one.
+    pack = build_source_pack(workspace, 'HIST-L01')
+    assert [Path(row['path']).name for row in pack['sources']] == ['L1.md']
+    from mynotes.notes_sources import file_warnings
+    assert '«first.md»' in file_warnings(workspace, ['HIST-L01'])[0]['reason']
     assert not (root / 'Appunti personali.docx').exists()
 
 
@@ -101,7 +104,7 @@ def test_final_handout_with_custom_name_is_never_input(tmp_path):
     course = workspace.configuration_store().load()['courses'][0]
     assert final not in discover_materials(course, 1)[0]
     for options in ({'personal_notes': final}, {'materials': [final]}):
-        with pytest.raises(SourcePackError, match='cannot be imported'):
+        with pytest.raises(SourcePackError, match='non può essere usato anche come materiale'):
             build_source_pack(workspace, 'HIST-L01', **options)
 
 
@@ -158,3 +161,14 @@ def test_italian_guidance_explains_files_once_after_link(tmp_path):
     assert result['note_files']['personal_notes'] in result['guidance']
     assert result['note_files']['handout'] in result['guidance']
     assert link_course_folder(workspace, 'HIST', root)['guidance'] is None
+
+
+def test_the_files_of_a_lesson_are_found_without_asking_the_disk_about_the_others(tmp_path, monkeypatch):
+    """The list looks for them for every lesson: with a hundred files, half of its time went in the names of folders."""
+    for number in range(1, 41):
+        (tmp_path / f'Lezione {number}.pdf').write_bytes(b'slides')
+    course = {'code': 'OPS', 'files': {'handout': str(tmp_path / 'Lezione 3.docx')}, 'folders': {'materials': str(tmp_path)}}
+    (tmp_path / 'Lezione 3.docx').write_bytes(b'the Word of the course')
+    asked, resolve = [], Path.resolve
+    monkeypatch.setattr(Path, 'resolve', lambda path, *rest, **more: asked.append(path) or resolve(path, *rest, **more))
+    assert [path.name for path in discover_materials(course, 3)[0]] == ['Lezione 3.pdf'] and len(asked) < 5

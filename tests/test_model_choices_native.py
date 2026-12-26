@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 import pytest
 from mynotes import models, model_discovery as discovery
+from swift_modules import module_cache
 
 pytestmark=pytest.mark.skipif(sys.platform!='darwin' or not shutil.which('swiftc'),reason='macOS Swift required')
 
@@ -19,7 +20,7 @@ let value: [String:Any] = ["ids": catalog.choices.map { $0.id }, "labels": catal
 print(String(data: try JSONSerialization.data(withJSONObject: value), encoding: .utf8)!)
 ''')
     source=Path(__file__).parents[1]/'setup/Sources/MyNotesSetup/ModelChoices.swift';binary=root/'decoder'
-    result=subprocess.run(['swiftc','-module-cache-path',str(root/'cache'),str(source),str(driver),'-o',str(binary)],capture_output=True,text=True)
+    result=subprocess.run(['swiftc','-module-cache-path',module_cache(),str(source),str(driver),'-o',str(binary)],capture_output=True,text=True)
     assert result.returncode==0,result.stderr
     def run(provider,source,saved='',effort=''):
         result=subprocess.run([str(binary),provider,str(source),saved,effort],capture_output=True,text=True)
@@ -40,7 +41,7 @@ def test_python_catalog_passes_through_future_model_and_effort(tmp_path,monkeypa
     assert native_value['selectable'][-1] is False
 
 
-@pytest.mark.parametrize('provider,presets',[('codex',['GPT-6.1 Terra High']),('agy',['Gemini Flash 3.8 High','Gemini Flash 3.8 Medium']),('claude',[])])
+@pytest.mark.parametrize('provider,presets',[('codex',['GPT-6.1 Terra High']),('agy',['Gemini 4 Hydrogen Medium','Gemini 4 Hydrogen High']),('claude',['Claude Sonnet Medium'])])
 def test_bundled_choices_are_selectable_without_discovery(native,provider,presets):
     source=Path(__file__).parents[1]/'src/mynotes/resources/model-presets.json'
     value=native(provider,source,'saved-model','high')

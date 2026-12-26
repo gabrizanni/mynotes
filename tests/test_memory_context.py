@@ -67,7 +67,7 @@ def test_idempotence_history_and_stale_revision_preserve_latest(workspace):
         update_memory(workspace, scope="global", area="notes", expected_revision=stale,
                       set_rules={"examples": "Stale edit"})
     assert read(workspace)["effective"]["examples"] == "Use examples."
-    workspace.configuration_store().restore(history[-1].name)
+    workspace.configuration_store().restore(history[-2].name)  # The last one kept is what is saved now.
     assert workspace.configuration_store().load() == before
 
 
@@ -95,7 +95,15 @@ def test_course_revision_includes_inherited_values_but_not_unrelated_dialogue(wo
                       set_rules={"examples": "Numerical examples"})
 
 
+def written_before_rules_had_names(workspace):
+    store = workspace.configuration_store()
+    settings = store.load()
+    settings["style"]["freeform_preferences"] = "Written before rules had names."
+    store.save(settings)
+
+
 def test_legacy_rules_remain_editable_without_model_migration(workspace):
+    written_before_rules_had_names(workspace)
     old = read(workspace)
     key = next(iter(old["own"]))
     updated = put(workspace, set_rules={key: "A replacement preference."})
@@ -111,6 +119,7 @@ def test_legacy_rules_remain_editable_without_model_migration(workspace):
 
 
 def test_course_override_stays_attached_when_legacy_global_text_changes(workspace):
+    written_before_rules_had_names(workspace)
     key = next(iter(read(workspace)["own"]))
     put(workspace, code="OPS", set_rules={key: "Use the course rule."})
     put(workspace, set_rules={key: "A new general preference."})
@@ -178,7 +187,7 @@ def test_cli_markdown_json_edits_context_and_reset_are_local(workspace, monkeypa
     context = json.loads(capsys.readouterr().out)
     assert context["memory"]["dialogue"]["effective"]["questions"] == "One at a time."
     assert main(["memory", "reset", *base, "--expected-revision", initial["revision"]]) == 2
-    assert "MEMORY_CONFLICT" in capsys.readouterr().out
+    assert '"code": "MEMORY_CONFLICT"' in capsys.readouterr().err
     assert main(["memory", "reset", *base, "--expected-revision", saved["revision"], "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["effective"] == {}
 

@@ -6,7 +6,8 @@ import json
 
 from .configuration import ConfigurationError
 from .generation_budget import SOFT_PROGRESS_MESSAGE
-from .memory import render_markdown, snapshot
+from .memory import render_markdown, snapshot, students_words, writing_configuration
+from .word_language import named
 
 
 CORE = """Use the installed `mynotes` command in MYNOTES_WORKSPACE. You coordinate
@@ -111,8 +112,18 @@ def task_context(settings, activity, course=None, *, include_core=False, workspa
     if course:
         item = next(c for c in settings["courses"] if c["code"] == course.upper())
         result["course"] = {key: item[key] for key in ("code", "name", "kind", "languages", "assessment", "preparation", "difficult_topics", "folders", "files", "publication")}
-        result["original_answer_provenance_not_current_preferences"] = item.get("context", "")
+        result["course_in_the_students_words"] = item.get("context", "")
+        result["about_the_student"] = settings.get("personal", {}).get("background", "")
     return result
+
+
+def course_card(settings, code):
+    """The course as the writer of the notes knows it, for a chat about its lessons: the same words, under the same names."""
+    course, style = writing_configuration(settings, code)
+    card = {"name": course["name"], "kind": course["kind"], "instructors": course["instructors"],
+            "lecture_language": named(course["languages"]["lesson"]), "notes_language": named(course["languages"]["notes"]),
+            **students_words(course, style)}
+    return {key: value for key, value in card.items() if value}
 
 
 def render_context(data):
@@ -121,7 +132,7 @@ def render_context(data):
         parts.append(data["common_instructions"])
     parts.append(data["instructions"])
     parts.extend(render_markdown(memory) for memory in data["memory"].values())
-    for key in ("model_roles", "model_role_guidance", "source_paths", "course", "original_answer_provenance_not_current_preferences", "lesson_states", "lesson_state_guidance"):
+    for key in ("model_roles", "model_role_guidance", "source_paths", "course", "course_in_the_students_words", "about_the_student", "lesson_states", "lesson_state_guidance"):
         if key in data:
             parts += [f"## {key}", json.dumps(data[key], ensure_ascii=False, indent=2)]
     return "\n\n".join(parts)

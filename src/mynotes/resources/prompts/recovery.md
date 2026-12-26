@@ -2,17 +2,18 @@ New requests write once following the selected lecture boundary. Unreached pages
 are pending source material for the next lecture, not a failed current lesson.
 Use notes --resume to finish local processing from a certified successful response.
 Historical topic jobs keep their saved prefix and original continuation contract.
-An actual provider ERROR stays blocked; never use its payload as successful notes
+A complete answer that precedes a provider ERROR is delivered by --resume with a
+point to review. A truncated answer stays blocked: never use it as finished notes
 or restart the whole writing task automatically.
 A stream-idle log does not establish a universal Google API deadline. Model-step
 wall time is not measured thinking time. Do not promise fixed Medium latency or
 identical quality across effort settings; retain the user's selected model.
 
-For new simple joint jobs (progressive_protocol=3), use the ordinary
-`notes CODE --resume BATCH_ID` to reuse certified successful writing and finish
-local metadata, layout and Word processing. Standard does not call a model
-reviewer or repair worker. Preserve an ERROR result without publishing or
-automatically restarting it. Do not construct diagnostic correction JSON for
+For new simple jobs (progressive_protocol=3), use the ordinary
+`notes CODE --resume BATCH_ID` to reuse certified successful writing, finish
+local metadata, layout and Word processing, and write the lessons of the same request
+that are still missing. Standard does not call a model
+reviewer or repair worker. Do not construct diagnostic correction JSON for
 the ordinary flow. A real unresolved blocking defect remains reported.
 
 The procedures below describe saved historical jobs and explicit additional
@@ -87,3 +88,21 @@ by ordinary resume. Preserve the failed attempt and report the actual blocker;
 NO_LOCAL_RECOVERY is not permission to launch a second full generation.
 A correction uses the existing one-attempt hash-anchored repair checkpoint;
 reopening the chat or resuming does not grant a new correction allowance.
+
+## Candidate-only diagnostics and explicit corrections
+Use these only to diagnose a returned problem, never in place of a complete request.
+`mynotes generate-batch CODE --lessons 1-6 --plan-only`, then `mynotes
+generate-batch CODE --lessons 1-6 --build-word` with the same lessons, produce
+candidates without updating the course Word.
+Resolve NEEDS_SELECTION yourself from the recordings, the shared deck and earlier
+lessons. Save in the batch selection the main placement of each page, its reason and
+uses (introduction, development, recall, supplement) with transcript evidence_ids;
+an unreached page stays pending with evidence from the last selected lesson. Add
+structural_review (kind title or section_divider, reason, actual image_sha256, status
+material) only for covers and dividers you have looked at, never for diagrams, code
+or data, and never because the text is short. Then resume the same batch. Placement
+is revisable: include affected lessons that were already published.
+When the user asks to correct saved notes, collect every defect in one review and use
+`mynotes notes CODE --resume BATCH_ID --review-defects PATH.json`. The file binds the
+retained notes hash and existing block paths, as described in docs/NOTES_FLOW.md,
+and uses the single correction allowance.

@@ -176,7 +176,7 @@ def test_natural_language_persistence_is_course_scoped_and_lesson_request_is_not
 
 
 def test_provider_detection_reports_unavailable_without_substitution(monkeypatch) -> None:
-    monkeypatch.setattr("mynotes.configuration.shutil.which", lambda _: None)
+    monkeypatch.setattr("shutil.which", lambda *_, **__: None)
     status = provider_availability("agy")
     assert status == {"provider": "agy", "available": False, "detail": "local launcher not detected"}
 
@@ -234,7 +234,7 @@ def test_style_edit_rejects_invalid_values_without_changing_config(tmp_path) -> 
     bad.write_text('{"question_count":7}', encoding="utf-8")
     assert main(["style", "edit", "--workspace", str(workspace.root), "--file", str(bad)]) == 2
     assert file_sha256(workspace.configuration_path) == original
-    with pytest.raises(ConfigurationError, match="Course not found"):
+    with pytest.raises(ConfigurationError, match="Non trovo il corso"):
         effective_style(workspace.configuration_store().load(), "MISSING")
 
 
@@ -290,3 +290,13 @@ def test_first_run_questions_offer_course_style_after_global_style(monkeypatch, 
     assert effective_style(saved, "QNT9")["list_density"] == "list_first"
     assert effective_style(saved, "QNT9")["recap_language"] == "en"
     assert effective_style(saved)["recap_language"] == "it"
+
+
+def test_a_new_course_has_its_recap_in_the_language_of_its_notes_and_an_old_choice_stays(tmp_path):
+    """From the command line a course with English notes ended with a recap in Italian."""
+    from mynotes.configuration import effective_style
+    from mynotes.resources import default_configuration
+    fresh = default_configuration()
+    assert effective_style(fresh)["recap_language"] == "same_as_notes"
+    fresh["style"]["profile"]["recap_language"] = "it"
+    assert effective_style(fresh)["recap_language"] == "it"

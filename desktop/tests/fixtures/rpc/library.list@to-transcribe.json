@@ -1,0 +1,154 @@
+{
+  "data": {
+    "recordings": [
+      {
+        "id": "rstat06aa71c2",
+        "path": "~/Documents/MyNotes/Recordings/STAT-L06.m4a",
+        "title": "Statistics · 6",
+        "status": "READY",
+        "course_code": "STAT",
+        "lecture_id": "STAT-L06",
+        "duration": 5530.0,
+        "created_at": "2026-11-24T07:58:20Z",
+        "recorded_at": "2026-11-24T07:58:20Z",
+        "transcription_status": "COMPLETED",
+        "can_transcribe": false,
+        "audio_available": true,
+        "association_state": "ASSIGNED",
+        "origin": "MyNotes"
+      },
+      {
+        "id": "rmicro04aa71c2",
+        "path": "~/Documents/MyNotes/Recordings/MICRO-L04.m4a",
+        "title": "Microeconomics · 4",
+        "status": "READY",
+        "course_code": "MICRO",
+        "lecture_id": "MICRO-L04",
+        "duration": 5562.4,
+        "created_at": "2026-11-25T09:58:11Z",
+        "recorded_at": "2026-11-25T09:58:11Z",
+        "transcription_status": "COMPLETED",
+        "can_transcribe": false,
+        "audio_available": true,
+        "association_state": "ASSIGNED",
+        "origin": "MyNotes"
+      },
+      {
+        "id": "rstat07aa71c2",
+        "path": "~/Documents/MyNotes/Recordings/STAT-L07.m4a",
+        "title": "Statistics · 7",
+        "status": "READY",
+        "course_code": "STAT",
+        "lecture_id": "STAT-L07",
+        "duration": 5521.6,
+        "created_at": "2026-11-26T07:58:40Z",
+        "recorded_at": "2026-11-26T07:58:40Z",
+        "transcription_status": "NOT_STARTED",
+        "can_transcribe": true,
+        "audio_available": true,
+        "association_state": "ASSIGNED",
+        "origin": "MyNotes"
+      }
+    ],
+    "lessons": [
+      {
+        "id": "lesson-b9ba10e9a7d751c7bcb32331153fb6ad",
+        "aliases": [
+          "event:uni-timetable:STAT-L06",
+          "lesson:STAT-L06"
+        ],
+        "course": "STAT",
+        "number": 6,
+        "title": "Statistics",
+        "date": "2026-11-24T08:00:00Z",
+        "recording_ids": [
+          "rstat06aa71c2"
+        ],
+        "transcript_ids": [
+          "tstat06"
+        ],
+        "event_ids": [
+          "uni-timetable:STAT-L06"
+        ],
+        "not_recorded": false,
+        "hidden": false,
+        "revision_required": false,
+        "in_course_word": true,
+        "notes_updated_at": "2026-11-25T14:02:11Z",
+        "course_word": "~/Documents/MyNotes/Statistics.docx"
+      },
+      {
+        "id": "lesson-3d143e56a0b45cfebb83b69d60570bf8",
+        "aliases": [
+          "event:uni-timetable:MICRO-L04",
+          "lesson:MICRO-L04"
+        ],
+        "course": "MICRO",
+        "number": 4,
+        "title": "Microeconomics",
+        "date": "2026-11-25T10:00:00Z",
+        "recording_ids": [
+          "rmicro04aa71c2"
+        ],
+        "transcript_ids": [
+          "tmicro04"
+        ],
+        "event_ids": [
+          "uni-timetable:MICRO-L04"
+        ],
+        "not_recorded": false,
+        "hidden": false,
+        "revision_required": false,
+        "in_course_word": true,
+        "notes_updated_at": "2026-11-25T14:02:11Z",
+        "course_word": "~/Documents/MyNotes/Microeconomics.docx"
+      },
+      {
+        "id": "lesson-006ca17bddef52cfa02d12a5fcdeaebe",
+        "aliases": [
+          "event:uni-timetable:STAT-L07",
+          "lesson:STAT-L07"
+        ],
+        "course": "STAT",
+        "number": 7,
+        "title": "Statistics",
+        "date": "2026-11-26T08:00:00Z",
+        "recording_ids": [
+          "rstat07aa71c2"
+        ],
+        "transcript_ids": [],
+        "event_ids": [
+          "uni-timetable:STAT-L07"
+        ],
+        "not_recorded": false,
+        "hidden": false,
+        "revision_required": false,
+        "in_course_word": false,
+        "notes_updated_at": null,
+        "course_word": null
+      }
+    ],
+    "transcripts": [
+      {
+        "id": "tstat06",
+        "path": "~/Documents/MyNotes/workspace/courses/STAT/transcripts/STAT-L06.txt",
+        "title": "STAT-L06.txt",
+        "status": "COMPLETED",
+        "course_code": "STAT",
+        "recording_id": "rstat06aa71c2",
+        "lecture_id": "STAT-L06",
+        "created_at": "2026-11-24T10:41:09Z"
+      },
+      {
+        "id": "tmicro04",
+        "path": "~/Documents/MyNotes/workspace/courses/MICRO/transcripts/MICRO-L04.txt",
+        "title": "MICRO-L04.txt",
+        "status": "COMPLETED",
+        "course_code": "MICRO",
+        "recording_id": "rmicro04aa71c2",
+        "lecture_id": "MICRO-L04",
+        "created_at": "2026-11-25T13:12:40Z"
+      }
+    ]
+  }
+}

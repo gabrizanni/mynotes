@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import contextvars
 from . import file_lock
@@ -23,7 +24,10 @@ from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any, Protocol
 
-from .utils import atomic_json_write, file_sha256
+from .asr_outcome import DAMAGED, FAILED, explain
+from .platform_paths import is_linux
+from .provider_process import popen_leashed, release
+from .utils import atomic_json_write, file_sha256, replace_file
 from .workspace import Workspace
 
 
@@ -35,8 +39,14 @@ class ASRBusyError(RuntimeError):
         self.state = state or {}
 
 
+ENGINE_MISSING = ("ENGINE_MISSING: Il programma che trascrive non è completo su questo computer. Apri le Impostazioni e installa o ripara i componenti, "
+                  "poi riprova: l’audio è al sicuro.")
+
+
 class ASRError(RuntimeError):
     """Raised when a requested local ASR capability is unavailable or fails."""
+
+    in_plain_words = FAILED
 
 
 def _number(value: Any, default: float = 0.0) -> float:
@@ -128,7 +138,7 @@ def parse_asr_payload(payload: Any) -> list[dict[str, Any]]:
         if words and not text:
             text = " ".join(word["word"] for word in words)
         text = re.sub(r"\s+([,.;:!?])", r"\1", re.sub(r"\s+", " ", text)).strip()
-        if not text:
+        if not text or re.fullmatch(r"(?:\[ ?BLANK_AUDIO ?\] ?)+", text):  # What Whisper writes where nobody speaks.
             continue
         confidence = _number(item.get("confidence", item.get("score")), float("nan"))
         confidence_source = "engine"
@@ -202,8 +212,8 @@ def _run(command: list[str], *, timeout: int = 7200) -> subprocess.CompletedProc
     paths = {name: log_dir / f"{prefix}.{name}.log" for name in ("stdout", "stderr")}
     buffers = {name: bytearray() for name in paths}
     try:
-        process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                   start_new_session=os.name != "nt")
+        # Killed or not, this process never leaves an engine working for nobody: it would hold gigabytes for an hour.
+        process = (subprocess.Popen if os.name == "nt" else popen_leashed)(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     except OSError as error:
         raise ASRError(f"ENGINE_START: {Path(command[0]).name}: {error}") from error
     is_engine = len(command) > 1 and (command[1] == "transcribe" or "--output-json-full" in command)
@@ -221,15 +231,19 @@ def _run(command: list[str], *, timeout: int = 7200) -> subprocess.CompletedProc
     threads = [threading.Thread(target=drain, args=(name, getattr(process, name)), daemon=True) for name in paths]
     for thread in threads:
         thread.start()
-    started = time.monotonic()
+    if is_engine:  # A slow computer takes longer than the lesson lasts: that is not an engine that hangs.
+        timeout = max(timeout, 3 * (getattr(update, "state", {}).get("audio_duration_seconds") or 0))
+    waited = 0  # Not by the clock: on Windows it goes on while the computer sleeps.
     try:
         while True:
+            step = min(5, timeout - waited)
             try:
-                process.wait(timeout=min(5, max(0.01, timeout - (time.monotonic() - started))))
+                process.wait(timeout=step)
                 break
             except subprocess.TimeoutExpired:
+                waited += step
                 update("processing", logs={name: str(path) for name, path in paths.items()})
-                if time.monotonic() - started >= timeout:
+                if waited >= timeout:
                     raise ASRError(f"TIMEOUT: {Path(command[0]).name} exceeded {timeout} seconds")
     except BaseException:
         # Only terminate the dedicated group created by this invocation.
@@ -241,14 +255,15 @@ def _run(command: list[str], *, timeout: int = 7200) -> subprocess.CompletedProc
             try:
                 os.killpg(process.pid, signal.SIGTERM)
                 process.wait(timeout=2)
-            except (ProcessLookupError, subprocess.TimeoutExpired):
+            except (ProcessLookupError, PermissionError, subprocess.TimeoutExpired):  # macOS refuses for one that has just ended.
                 try:
                     os.killpg(process.pid, signal.SIGKILL)
-                except ProcessLookupError:
+                except (ProcessLookupError, PermissionError):
                     pass
                 process.wait()
         raise
     finally:
+        release(process)
         if is_engine:
             update(None, engine_running=False, engine_finished_at=time.time())
         for thread in threads:
@@ -323,6 +338,17 @@ def _ready_model(model_dir, tokenizer_dir, model):
     return ready[0] if len(ready) == 1 else None
 
 
+def engine_ready(workspace, settings) -> bool:
+    """False when no recording could be transcribed now: the engine or its model is missing, or only half of it is there."""
+    engine = default_engines(workspace, settings).get(settings.get('primary_engine'))
+    if isinstance(engine, WhisperCppEngine):
+        return (engine.model_dir / f"ggml-{settings['primary_model']}.bin").is_file()
+    if isinstance(engine, ArgmaxEngine):
+        return (shutil.which(engine.executable) is not None and engine.model_dir.is_dir()
+                and _ready_model(engine.model_dir, engine.tokenizer_dir, settings['primary_model']) is not None)
+    return engine is not None
+
+
 @contextmanager
 def _model_read_lease(model_dir, tokenizer_dir, model):
     """Prepared components are immutable readers; never hold EX during ASR."""
@@ -348,7 +374,7 @@ def _model_read_lease(model_dir, tokenizer_dir, model):
             # A setup process may have prepared the assets while we waited.
             path = _ready_model(model_dir, tokenizer_dir, model)
             if path is None:
-                raise ASRError("MODEL_NOT_READY: completa o ripara i componenti locali nel setup; nessun motore avviato")
+                raise ASRError(ENGINE_MISSING)
             if os.name == "nt":
                 # Win32 locks stack on the same handle instead of converting.
                 file_lock.flock(lease, file_lock.LOCK_SH)
@@ -370,7 +396,7 @@ class ArgmaxEngine:
 
     def transcribe(self, audio: Path, output_dir: Path, *, model: str, language: str, vocabulary: list[str], prompt: str, clips: list[tuple[float, float]] | None = None) -> EngineResult:
         if not Path(self.executable).is_file() and shutil.which(self.executable) is None:
-            raise ASRError(f"Argmax executable not found: {self.executable}")
+            raise ASRError(ENGINE_MISSING) from FileNotFoundError(self.executable)
         output_dir.mkdir(parents=True, exist_ok=True)
         if clips:
             combined: list[dict[str, Any]] = []
@@ -435,6 +461,20 @@ class ArgmaxEngine:
             except (OSError, ValueError, AttributeError):
                 pass
         return EngineResult(self.name, model, _tool_version(self.executable), segments, self.timestamp_mode, language=detected)
+
+    def recognize(self, clips: list[Path], output_dir: Path, *, model: str) -> list[tuple[str | None, str]]:
+        """(language, words) of each short clip. One process for all: loading the model takes longer than listening."""
+        with _model_read_lease(self.model_dir, self.tokenizer_dir, model) as local_model:
+            _progress("primary_pass", engine_running=False)
+            _run([self.executable, "transcribe", *(part for clip in clips for part in ("--audio-path", str(clip))),
+                  "--report", "--report-path", str(output_dir), "--download-model-path", str(self.model_dir),
+                  "--download-tokenizer-path", str(self.tokenizer_dir), "--concurrent-worker-count", "1", "--model-path", str(local_model)])
+        heard = []
+        for clip in clips:
+            report = output_dir / f"{clip.stem}.json"  # Not there for a clip without words.
+            payload = json.loads(report.read_text(encoding="utf-8")) if report.is_file() else {}
+            heard.append((payload.get("language"), " ".join(segment["text"] for segment in parse_asr_payload(payload))))
+        return heard
 
 
 class FluidAudioEngine:
@@ -504,16 +544,29 @@ def _normalize_with_pyav(source: Path, destination: Path) -> None:
             output_container.mux(packet)
 
 
+def _not_converted(error: Exception) -> ASRError:
+    """What to say of a file that no converter reads. The technical detail goes to the logs of the attempt."""
+    import av
+    execution = _execution.get()
+    if execution is not None:
+        execution[0].mkdir(parents=True, exist_ok=True, mode=0o700)
+        (execution[0] / f"{uuid.uuid4().hex}.pyav.log").write_text(f"{type(error).__name__}: {error}\n")
+    if isinstance(error, OSError) and error.errno in {errno.ENOSPC, errno.EDQUOT}:
+        return ASRError(f"DISK_FULL: {error}")
+    damaged = isinstance(error, (av.error.InvalidDataError, av.error.EOFError))
+    return ASRError(f"AUDIO_DAMAGED: {DAMAGED}" if damaged else f"AUDIO_NOT_CONVERTED: {explain('AUDIO_NOT_CONVERTED')[1]}")
+
+
 def normalize_audio(source: Path, destination: Path, *, afconvert: str = "/usr/bin/afconvert") -> Path:
     destination.parent.mkdir(parents=True, exist_ok=True)
-    if source.suffix.casefold() == ".wav" and os.name != "nt":
-        shutil.copy2(source, destination)
+    if source.suffix.casefold() == ".wav" and os.name != "nt" and audio_duration(source):
+        shutil.copy2(source, destination)  # Not one in 32-bit float, or whose recorder stopped before it wrote its length.
         return destination
-    if os.name == "nt":
+    if os.name == "nt" or is_linux():
         try:
             _normalize_with_pyav(source, destination)
         except Exception as error:
-            raise ASRError(f"Audio normalization failed with PyAV: {error}") from error
+            raise _not_converted(error) from error
         if not destination.is_file():
             raise ASRError("Audio normalization did not create the expected WAV file")
         return destination
@@ -523,9 +576,7 @@ def normalize_audio(source: Path, destination: Path, *, afconvert: str = "/usr/b
         try:
             _normalize_with_pyav(source, destination)
         except Exception as fallback_error:
-            raise ASRError(
-                f"Audio normalization failed with afconvert and PyAV: {fallback_error}"
-            ) from native_error
+            raise _not_converted(fallback_error) from native_error
     if not destination.is_file():
         raise ASRError("Audio normalization did not create the expected WAV file")
     return destination
@@ -737,7 +788,7 @@ class WhisperCppEngine:
             raise ASRError("Invalid Whisper.cpp model name")
         weights = self.model_dir / f"ggml-{model}.bin"
         if not weights.is_file():
-            raise ASRError(f"Whisper.cpp model is not installed: {weights.name}")
+            raise ASRError(ENGINE_MISSING) from FileNotFoundError(str(weights))
         output_dir.mkdir(parents=True, exist_ok=True)
         prefix = output_dir / f"whisper-{uuid.uuid4().hex}"
         _run([self.executable, "--no-gpu", "--model", str(weights), "--file", str(audio),
@@ -752,8 +803,11 @@ class WhisperCppEngine:
             for item in items:
                 start, end = item["offsets"]["from"], item["offsets"]["to"]
                 text = item["text"]
-                if type(start) is not int or type(end) is not int or not 0 <= start < end or not isinstance(text, str):
+                # One without length is a time to doubt, not a transcript to lose: the checks after this one see to it.
+                if type(start) is not int or type(end) is not int or not 0 <= start <= end or not isinstance(text, str):
                     raise ValueError("Invalid segment")
+                if not text.strip():
+                    continue
                 probabilities = [
                     token["p"] for token in item.get("tokens", [])
                     if isinstance(token.get("p"), (int, float)) and 0 <= token["p"] <= 1
@@ -792,21 +846,43 @@ class WhisperCppEngine:
                             "reason": "Out-of-range terminal emission over near-digital silence",
                         })
                         segments.pop()
+            # A recording stopped in the middle of a sentence: the engine works
+            # on windows of 30 seconds and can end the last words after the
+            # audio. They were heard, and asking again gives the same times: they
+            # end with the recording. The upstream JSON keeps what it said.
+            if segments and segments[-1]["start"] < duration < segments[-1]["end"]:
+                segments[-1]["end"] = duration
         version = "sha256:" + file_sha256(Path(self.executable))
-        return EngineResult(self.name, model, version, parse_asr_payload(segments),
+        spoken = parse_asr_payload(segments)
+        if not spoken:
+            raise ASRError("Whisper.cpp produced no readable transcript segments")
+        return EngineResult(self.name, model, version, spoken,
                             timestamp_mode=self.timestamp_mode, language=detected)
+
+    def recognize(self, clips: list[Path], output_dir: Path, *, model: str) -> list[tuple[str | None, str]]:
+        """(language, words) of each short clip."""
+        heard = []
+        for clip in clips:
+            try:
+                result = self.transcribe(clip, output_dir / clip.stem, model=model, language="auto", vocabulary=[], prompt="")
+                heard.append((result.language, " ".join(segment["text"] for segment in result.segments)))
+            except ASRError:  # No words in it.
+                heard.append((None, ""))
+        return heard
 
 
 def default_engines(workspace: Workspace, settings: dict[str, Any]) -> dict[str, SpeechEngine]:
-    tools = settings.get("tools", {})
     from .onboarding import managed_tools, managed_tool
     managed = managed_tools()
+    # A course keeps the places of the computer where it was made: after a restore on another one, those of this one count.
+    tools = {key: value for key, value in settings.get("tools", {}).items()
+             if not managed.get(key) or Path(value).expanduser().exists() or shutil.which(value)}
     data_root = Path(tools.get("model_cache") or managed.get("model_cache") or workspace.root / "local-models").expanduser()
     result: dict[str, SpeechEngine] = {}
     if "whispercpp" in (settings.get("primary_engine"), settings.get("secondary_engine"), settings.get("extra_pass_engine")):
         configured = tools.get("whispercpp") or managed_tool("whispercpp")
         model_dir = data_root / "whisper.cpp"
-        if os.name == "nt":
+        if os.name == "nt" or is_linux():
             from .windows_speech import model_directory, whisper_executable
             executable = whisper_executable(configured)
             if not (tools.get("model_cache") or managed.get("model_cache") or model_dir.is_dir()):
@@ -918,14 +994,13 @@ def _transcribe_audio_locked(
     audio_hash, settings_hash, cache_key, registry = cache_identity(workspace, course, audio, engines=engines)
     for key in ("primary_engine",):
         if settings.get(key) and settings[key] not in registry:
-            raise ASRError(f"CONFIGURATION: requested ASR engine is unavailable: {settings[key]}")
+            raise ASRError(ENGINE_MISSING) from LookupError(settings[key])
     manifest_path = run_dir / "transcript.json"
     if manifest_path.is_file() and not force and not recover_from:
         try:
             cached = json.loads(manifest_path.read_text(encoding="utf-8"))
             issues = validate_transcript(cached, cached.get("audio_duration_seconds"))
-            normalized = Path(cached.get("normalized_audio_path", ""))
-            if not normalized.is_file() or file_sha256(normalized) != cached.get("normalized_audio_sha256") or cached.get("segments_sha256") != segments_digest(cached.get("segments")):
+            if not wav_intact(cached) or cached.get("segments_sha256") != segments_digest(cached.get("segments")):
                 issues.append({"reason": "Cache integrity mismatch"})
             compatible = cached.get("cache_key") == cache_key
             if not compatible and not issues and cached.get('status') == 'COMPLETED' and cached.get('repair_policy_version') == 2:
@@ -945,6 +1020,11 @@ def _transcribe_audio_locked(
                 compatible = any(cached.get('cache_key') == cache_identity(workspace, previous, audio,
                     engines=old_registry, legacy_policy=True, legacy_timing=timing)[2]
                     for previous, old_registry in candidates for timing in (False, True))
+            # The student corrected the language of the course, as proposed: this text is already in that one.
+            check = cached.get("language_check") or {}
+            if not compatible and not issues and check.get("used") == cached.get("language") == settings["language"].split("-")[0]:
+                before = {**course, "transcription": {**settings, "language": check["configured"]}}
+                compatible = cached.get("cache_key") == cache_identity(workspace, before, audio, engines=registry)[2]
             if compatible and not issues and cached.get("status") == "COMPLETED":
                 cached["cache_reused"] = True
                 update("completed", status="COMPLETED", cache_reused=True, transcript_json=str(manifest_path))
@@ -966,7 +1046,7 @@ def _transcribe_audio_locked(
     snapshot = run_dir / ("original" + audio.suffix.lower())
     shutil.copy2(audio, snapshot)
     if file_sha256(snapshot) != audio_hash or file_sha256(audio) != audio_hash:
-        raise ASRError("SOURCE_CHANGED: audio modificato durante la copia privata")
+        raise ASRError("SOURCE_CHANGED: L’audio è cambiato mentre lo copiavo: aspetta che finisca di essere salvato, poi riprova.")
     normalized_audio = run_dir / "input.wav"
     update("normalizing")
     recovered_primary = None
@@ -984,14 +1064,14 @@ def _transcribe_audio_locked(
         normalize_audio(snapshot, normalized_audio, afconvert=settings.get("tools", {}).get("afconvert", "/usr/bin/afconvert"))
     duration = audio_duration(normalized_audio)
     if duration is None and engines is None:
-        raise ASRError("INVALID_AUDIO: normalized audio has no verifiable duration")
+        raise ASRError("INVALID_AUDIO: Questo file non contiene un audio che si può ascoltare: controlla di aver scelto quello giusto.")
     update("engine_started", audio_duration_seconds=duration)
 
     primary_name = settings["primary_engine"]
     if primary_name not in registry:
-        raise ASRError(f"Requested primary ASR engine is unavailable: {primary_name}")
+        raise ASRError(ENGINE_MISSING) from LookupError(primary_name)
     prompt = f"Spoken with {settings['accent']} accent" if settings.get("accent") else ""
-    selective = primary_name == 'argmax' and settings.get('verification_mode', 'selective') == 'selective'
+    selective = primary_name in {'argmax', 'whispercpp'} and settings.get('verification_mode', 'selective') == 'selective'
     passes: list[EngineResult] = []
     update("primary_pass")
     if recover_from:
@@ -1004,6 +1084,18 @@ def _transcribe_audio_locked(
             recover_from = None
             force = True
             pass_root = run_dir / "fresh-pass-cache"
+    from . import spoken_language
+    if recovered_primary is not None:
+        language_check = spoken_language.listened(recover_from["directory"])
+        if language_check:
+            atomic_json_write(run_dir / spoken_language.LISTENED, language_check)
+    else:
+        language_check = spoken_language.listen(registry[primary_name], normalized_audio, run_dir,
+            model=settings["primary_model"], configured=settings["language"], duration=duration)
+    if language_check and language_check["used"] != settings["language"]:
+        # The key stays that of what the student asked for: only the passes kept for a retry are apart.
+        settings = {**settings, "language": language_check["used"]}
+        pass_root = pass_root / settings["language"]
     if recovered_primary is not None:
         primary = recovered_primary
         atomic_json_write(run_dir/'primary-result.json', {'engine': primary.engine, 'model': primary.model,
@@ -1019,7 +1111,7 @@ def _transcribe_audio_locked(
         'engine_reports': {str(p.relative_to(run_dir)): file_sha256(p) for p in (run_dir/'primary').glob('*.json')}})
     repair_report = None
     if selective:
-        from .asr_recovery import repair, PARSER_VERSION, POLICY_VERSION
+        from .asr_recovery import doubts_summary, repair, PARSER_VERSION, POLICY_VERSION
         recovery_name = settings.get('recovery_engine', 'fluidaudio')
         primary, repair_report = repair(primary, audio=normalized_audio, duration=duration,
             engine=registry.get(recovery_name), settings={**settings, 'language':primary.language if settings['language'] == 'auto' and primary.language else settings['language'], '_force_fresh': force}, directory=run_dir, update=update)
@@ -1030,7 +1122,7 @@ def _transcribe_audio_locked(
     if settings.get("secondary_engine") and not selective:
         name = settings["secondary_engine"]
         if name not in registry:
-            raise ASRError(f"Requested secondary ASR engine is unavailable: {name}")
+            raise ASRError(ENGINE_MISSING) from LookupError(name)
         update("secondary_pass")
         secondary = _engine_pass(registry[name], pass_root / "secondary.json", duration,
             normalized_audio, run_dir / "secondary", model=settings["secondary_model"], language=settings["language"],
@@ -1049,7 +1141,7 @@ def _transcribe_audio_locked(
     if settings.get("extra_pass_engine") and review_windows and not selective:
         name = settings["extra_pass_engine"]
         if name not in registry:
-            raise ASRError(f"Requested extra-pass ASR engine is unavailable: {name}")
+            raise ASRError(ENGINE_MISSING) from LookupError(name)
         update("extra_pass")
         extra = _engine_pass(registry[name], pass_root / "extra.json", duration,
             normalized_audio, run_dir / "extra", model=settings["extra_pass_model"], language=settings["language"],
@@ -1062,12 +1154,15 @@ def _transcribe_audio_locked(
                 alternative = _overlap_text(extra.segments, segment["start_seconds"], segment["end_seconds"])
                 if alternative:
                     segment["extra_alternative"] = alternative
-    diarization = _diarize_and_apply(workspace, course["code"], normalized_audio, run_dir, settings, merged)
+    try:
+        diarization = _diarize_and_apply(workspace, course["code"], normalized_audio, run_dir, settings, merged)
+    except ASRError as error:  # Who speaks is an extra: the text is there, and nobody waits another hour for it.
+        diarization = {"status": "failed", "reason": str(error)[-400:]}
     manifest = {
         "schema_version": 2, "status": "COMPLETED", "audio_duration_seconds": duration, "attempt_id": run_dir.name, "lecture_id": lecture_id, "audio_path": str(audio), "audio_sha256": audio_hash,
         "normalized_audio_path": str(normalized_audio), "normalized_audio_sha256": file_sha256(normalized_audio),
         "settings_hash": settings_hash, "cache_key": cache_key, "cache_reused": False,
-        "language": settings["language"], "accent_hint": settings.get("accent", ""),
+        "language": settings["language"], **({"language_check": language_check} if language_check else {}), "accent_hint": settings.get("accent", ""),
         "timestamp_mode": primary.timestamp_mode or ("word" if any(x.get("words") for x in primary.segments) else "segment"),
         "passes": [{"engine": item.engine, "model": item.model, "version": item.version, **({"timestamp_mode": item.timestamp_mode} if item.timestamp_mode else {})} for item in passes],
         "diarization": diarization, "segments": merged,
@@ -1077,8 +1172,7 @@ def _transcribe_audio_locked(
                         verification_mode='selective', repair=repair_report,
                         completion_policy='checked_with_warnings', human_verified=False,
                         quality_warnings=(repair_report or {}).get('warnings', []),
-                        quality_summary=('Pronta per gli appunti. I passaggi dubbi sono stati confrontati con un secondo motore; alcune incertezze restano segnalate.'
-                                         if (repair_report or {}).get('warnings') else None),
+                        quality_summary=doubts_summary(repair_report),
                         primary_decoder_prompt='recovered_legacy_report' if recover_from else 'none',
                         recovered_from= recover_from)
         for receipt in (repair_report or {}).get('attempted_clips', []):
@@ -1086,7 +1180,7 @@ def _transcribe_audio_locked(
     update("validating")
     issues = validate_transcript(manifest, duration)
     if file_sha256(audio) != audio_hash:
-        raise ASRError("INPUT_CHANGED: audio changed while transcribing; previous transcript preserved")
+        raise ASRError("INPUT_CHANGED: L’audio è cambiato mentre lo trascrivevo: riprova. La trascrizione di prima è intatta.")
     if issues:
         manifest["status"] = "NEEDS_REVIEW"
         manifest["issues"] = issues
@@ -1102,6 +1196,8 @@ def _transcribe_audio_locked(
 
 
 class ASRReviewError(ASRError):
+    in_plain_words = "Questa trascrizione ha passaggi che non tornano e non è stata pubblicata. L’audio è al sicuro: trascrivilo di nuovo."
+
     def __init__(self, message, issues, path):
         super().__init__(message)
         self.issues, self.path = issues, path
@@ -1109,6 +1205,7 @@ class ASRReviewError(ASRError):
 
 def save_primary_text(workspace, lecture_id, course, audio, attempt, error, *, engines=None):
     """A bound primary result is a finished text even if later checks fail."""
+    from .spoken_language import listened
     try:
         binding = json.loads((attempt / 'primary-binding.json').read_text())
         raw = json.loads((attempt / 'primary-result.json').read_text())
@@ -1141,10 +1238,10 @@ def save_primary_text(workspace, lecture_id, course, audio, attempt, error, *, e
                     'audio_duration_seconds': duration, 'normalized_audio_path': str(normalized),
                     'normalized_audio_sha256': binding['normalized_audio_sha256'],
                     'settings_hash': signature, 'cache_key': key, 'cache_reused': False,
-                    'language': raw.get('language') or course['transcription']['language'],
+                    'language': raw.get('language') or course['transcription']['language'], **({'language_check': check} if (check := listened(attempt)) else {}),
                     'timestamp_quality': 'mixed' if untimed else 'indicative',
                     'completion_policy': 'text_saved', 'human_verified': False,
-                    'quality_warnings': [{'code': 'POSTPROCESSING_INCOMPLETE', 'message': str(error)}],
+                    'quality_warnings': [{'code': 'POSTPROCESSING_INCOMPLETE', 'message': 'La trascrizione è salvata, ma il controllo dei passaggi dubbi non è finito: rileggili prima di usarla.', 'detail': str(error)}],
                     'quality_summary': 'Trascrizione salvata. Il controllo successivo non è stato completato.' + (' Alcuni passaggi non hanno timestamp attendibili.' if untimed else ''),
                     'passes': [{k:raw.get(k) for k in ('engine','model','version')}], 'segments': segments}
         manifest['segments_sha256'] = segments_digest(segments)
@@ -1245,6 +1342,8 @@ def write_transcript_text(path: Path, manifest: dict) -> None:
     with NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False) as handle:
         if manifest.get('timestamp_quality') == 'indicative':
             handle.write('Timestamp indicativi. Trascrizione automatica.\n')
+        if (manifest.get('language_check') or {}).get('message'):
+            handle.write(manifest['language_check']['message'] + '\n')
         if manifest.get('quality_summary'):
             handle.write(manifest['quality_summary'] + '\nI passaggi incerti sono indicati con [passaggio incerto].\n')
         for segment in manifest["segments"]:
@@ -1252,7 +1351,7 @@ def write_transcript_text(path: Path, manifest: dict) -> None:
             timing = '' if segment.get('timestamp_unavailable') else f"[{segment['start']}–{segment['end']}] "
             handle.write(f"{timing}{segment.get('speaker', 'UNKNOWN')}{marker}: {segment['text']}\n")
         temporary = handle.name
-    os.replace(temporary, path)
+    replace_file(temporary, path)
 
 
 @contextmanager
@@ -1260,6 +1359,52 @@ def asr_workspace_lock(workspace: Workspace):
     from .asr_slots import admission
     with admission(workspace):
         yield
+
+
+def wav_intact(manifest) -> bool:
+    """The WAV of a finished transcription is made again from the recording, so it is not kept: only one that is there, and
+    is another, says that something is wrong."""
+    path = Path(manifest.get("normalized_audio_path") or "")
+    return not path.is_file() or file_sha256(path) == manifest.get("normalized_audio_sha256")
+
+
+def spare_audio(directory: Path, audio: Path, *, finished: bool) -> list[Path]:
+    """The copies of the recording in the attempts of this lesson, 115 MB of WAV for an hour, that can be made again from
+    `audio`: only while that is there, on this computer and identical to them.
+
+    `finished`: the text is complete and verified, no attempt has anything left to recover. Otherwise only the attempts that
+    were stopped before any text are looked at."""
+    from .recording_library import local_audio
+    spare, digest = [], None
+    if not local_audio(audio) or audio.resolve().is_relative_to(directory.resolve()):
+        return []  # A lesson may point to one of the copies: then it is the only recording left.
+    for attempt in sorted((directory / "attempts").glob("*")):
+        if not re.fullmatch(r"[a-f0-9]{32}", attempt.name) or not finished and (
+                (attempt / "primary-result.json").exists() or (attempt / "transcript.json").exists()):
+            continue
+        try:
+            copies = list(attempt.glob("original*"))
+            if not copies:
+                continue  # Nothing says which recording a WAV that is alone was made from.
+            digest = digest or file_sha256(audio)
+            # A copy of another recording may be the only one left: then its WAV stays too.
+            if all(copy.stat().st_size == audio.stat().st_size and file_sha256(copy) == digest for copy in copies):
+                spare += [path for path in attempt.rglob("*.wav") if path not in copies] + copies  # The proof goes last.
+        except OSError:
+            continue
+    return spare
+
+
+def drop_files(paths) -> int:
+    freed = 0
+    for path in paths:
+        try:
+            size = path.stat().st_size
+            path.unlink()
+            freed += size
+        except OSError:
+            continue  # Only untidy: never a reason to stop.
+    return freed
 
 
 def transcribe_audio(workspace, lecture_id, course, audio, *, engines=None, progress=False, _lecture_locked=False, recording_id=None, force=False, recover_from=None, queue_context=None):
@@ -1274,12 +1419,14 @@ def transcribe_audio(workspace, lecture_id, course, audio, *, engines=None, prog
             raise ASRError("Invalid standalone recording ID")
         lecture_id = "_recordings/" + recording_id
     try:
-        with (nullcontext() if _lecture_locked else _generation_lock(workspace, lecture_id)), asr_workspace_lock(workspace):
+        from .execution import prevent_idle_sleep
+        from .transcription_queue import present
+        with (nullcontext() if _lecture_locked else _generation_lock(workspace, lecture_id)), asr_workspace_lock(workspace), present(workspace), prevent_idle_sleep():
             directory = workspace.runs_dir / lecture_id / "asr"
+            drop_files(spare_audio(directory, Path(audio), finished=False))
             attempt_id = uuid.uuid4().hex
             attempt_dir = directory / "attempts" / attempt_id
             attempt_dir.mkdir(parents=True, mode=0o700)
-            state_path = directory / "status.json"
             from .asr_progress import AttemptProgress, continuous_time
             state = {"schema_version": 2, "lecture_id": lecture_id, "attempt_id": attempt_id, "pid": os.getpid(),
                      "started_at": time.time(), "started_clock": continuous_time(), "status": "RUNNING", **(queue_context or {})}
@@ -1307,15 +1454,19 @@ def transcribe_audio(workspace, lecture_id, course, audio, *, engines=None, prog
                 update("finalizing", engine_running=False)
                 result.update(finish_audio(workspace, audio, directory / 'transcript.json'))
                 update.finish("COMPLETED", archive_status=result.get('archive_status'))
-                return result
             except BaseException as error:
                 status = "NEEDS_REVIEW" if isinstance(error, ASRReviewError) else "INTERRUPTED" if isinstance(error, (KeyboardInterrupt, SystemExit)) else "FAILED"
                 update.finish(status, error=str(error), **({"issues": error.issues, "review_path": str(error.path)} if isinstance(error, ASRReviewError) else {}))
+                drop_files(spare_audio(directory, Path(audio), finished=False))
                 raise
             finally:
                 if previous_handler is not None:
                     signal.signal(signal.SIGTERM, previous_handler)
                 _execution.reset(token)
+            # Out of the `try`: whoever stops it here has a finished transcription all the same.
+            if result.get('completion_policy') != 'text_saved':  # That one stopped at a check: its audio stays with the report.
+                drop_files(spare_audio(directory, Path(result.get('current_audio_path') or audio), finished=True))
+            return result
     except WorkflowError as error:
         raise ASRBusyError(f"BUSY: {error}", transcription_status_read(workspace, lecture_id)) from error
 

@@ -1,0 +1,183 @@
+/* Sidebar · page · assistant, with the notices under the page: they take their own room and cover nothing. */
+.shell {
+  display: grid;
+  grid-template: minmax(0, 1fr) auto / var(--sidebar-width) minmax(0, 1fr) auto;
+  height: 100vh;
+  min-height: 0;
+  background: var(--color-bg-canvas);
+}
+
+.sidebar {
+  container: sidebar / inline-size;
+  grid-area: 1 / 1 / -1 / 2;
+  min-height: 0;
+}
+
+/* Pages fit the room they have (`@container page`), never the width of the window. */
+.main {
+  container: page / inline-size;
+  grid-area: 1 / 2;
+  min-width: 0;
+  position: relative;
+  overflow-y: auto;
+  scroll-padding-top: var(--space-6);
+}
+
+.toasts {
+  grid-area: 2 / 2;
+  min-width: 0;
+}
+
+/* Content column: centered once the window is wider than the column. */
+.content {
+  max-width: calc(var(--content-max) + 2 * var(--space-10));
+  margin: 0 auto;
+  padding: 0 var(--space-10) var(--space-16);
+}
+
+.notice {
+  padding-top: var(--space-6);
+}
+
+/* The page takes the focus when it changes, so the keyboard goes on from there. It is not a control: no ring around it. */
+.main:focus-visible {
+  outline: none;
+}
+
+.dock {
+  grid-area: 1 / 3 / -1 / 4;
+  min-height: 0;
+}
+
+@container page (max-width: 620px) {
+  .content {
+    padding-inline: var(--space-6);
+  }
+}
+
+@container page (max-width: 440px) {
+  .content {
+    padding-inline: var(--space-4);
+  }
+}
+
+/* With the assistant open the sidebar keeps its icons and gives its room to the page. */
+@media (max-width: 1239px) {
+  .withDock {
+    --sidebar-width: 64px;
+  }
+}
+
+/*
+ * Page and assistant no longer fit side by side: the assistant takes the place of the page, and
+ * closing it, or going to another page, gives it back. The same width is `SIDE_BY_SIDE` in Shell.tsx.
+ */
+@media (max-width: 823px) {
+  .withDock .main {
+    visibility: hidden;
+  }
+
+  .withDock .dock {
+    z-index: 1;
+    grid-area: 1 / 2;
+  }
+}
+
+/* Narrower than the smallest window: only enlarged text gets here (⌘/Ctrl +). */
+@media (max-width: 719px) {
+  .shell {
+    --sidebar-width: 64px;
+  }
+}
+
+.skip {
+  position: fixed;
+  z-index: 100;
+  top: var(--space-3);
+  left: var(--space-3);
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-button);
+  background: var(--color-action-primary);
+  color: var(--color-action-primary-label);
+  font: var(--text-button-sm);
+  text-decoration: none;
+  transform: translateY(-200%);
+}
+
+.skip:focus-visible {
+  transform: none;
+}
+
+.statusRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 40px;
+  padding: 0 var(--space-2) 0 10px;
+  border-radius: 10px;
+  color: var(--color-text-muted);
+  font: var(--text-small);
+  text-decoration: none;
+  transition: background-color var(--duration-fast) var(--ease-standard);
+}
+
+.statusRow:hover {
+  background: var(--color-bg-hover);
+  color: var(--color-text-primary);
+}
+
+.statusText {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 0;
+  line-height: 18px;
+  text-wrap: pretty;
+}
+
+/* Icons only (Sidebar.module.css): what the recorder is doing is in its colour and in the tooltip. */
+@container sidebar (max-width: 100px) {
+  .statusRow {
+    justify-content: center;
+    padding: 0;
+  }
+
+  .statusText {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+.statusLive {
+  color: var(--color-danger);
+  font-weight: 600;
+}
+
+.statusProblem {
+  color: var(--color-danger);
+}
+
+.liveDot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin: 0 6px;
+  border-radius: 50%;
+  background: var(--color-danger);
+  animation: pulse 1.6s var(--ease-standard) infinite;
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .liveDot {
+    animation: none;
+  }
+}

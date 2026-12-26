@@ -68,6 +68,22 @@ def test_missing_audio_is_not_visible(ws):
     assert queue.library(ws) == []
 
 
+def test_a_lesson_of_the_timetable_is_transcribed_as_soon_as_it_is_recorded(ws, monkeypatch):
+    """The recorder has finished it: the ninety seconds are for a file that somebody is copying."""
+    ws.configuration_store().update(lambda config: config['ingestion'].update(stable_seconds=90) or config)
+    code = add_course(ws, 'Statistics')['course']['code']
+    path, _ = audio(ws)
+    lesson = path.with_name(f'{code}_L02.wav')
+    path.rename(lesson)
+    Path(str(path) + '.capture.json').unlink()
+    atomic_json_write(capture.CaptureStore(ws).directory / 'sessions' / 'one.json', {
+        'id': 'one', 'event': {'id': 'local-one', 'courseCode': code, 'lessonNumber': 2, 'title': 'Statistics', 'sourceID': 'manual', 'startsAt': '2026-01-01T00:00:00Z'},
+        'outputPath': str(lesson), 'status': 'COMPLETED', 'partial': False, 'durationSeconds': 4, 'isTest': False})
+    assert queue.library(ws)[0]['can_transcribe']
+    engine = fake_registry(monkeypatch)
+    assert run_transcription(ws, f'{code}-L02', engines={'argmax': engine})['status'] == 'COMPLETED' and engine.calls == 1
+
+
 def test_unknown_course_is_nonblocking_and_uses_neutral_profile(ws, monkeypatch):
     path, identifier = audio(ws)
     data = edit_sidecar(path)
@@ -125,7 +141,7 @@ def test_selected_enqueue_does_not_enqueue_other_recordings_and_missing_id_is_re
     second, other = audio(ws)
     second.write_bytes(second.read_bytes() + b'distinct')
     before = {str(p) for p in ws.root.rglob('*')}
-    with pytest.raises(ValueError, match='non trovata'):
+    with pytest.raises(ValueError, match='aggiorna la pagina'):
         queue.enqueue(ws, recording_id=uuid.uuid4().hex)
     assert {str(p) for p in ws.root.rglob('*')} == before
     assert queue.enqueue(ws, recording_id=identifier)['added'] == 1
@@ -166,7 +182,7 @@ def test_existing_result_corruption_never_silently_runs_asr_again(ws, monkeypatc
         path.write_bytes(path.read_bytes() + b'changed')
     else:
         Path(saved['normalized_audio_path']).write_bytes(b'changed')
-    with pytest.raises((ValueError, ASRError), match='integrity|integrità|match|validation'):
+    with pytest.raises((ValueError, ASRError), match='integrità|non corrisponde|è rovinata'):
         run_transcription(ws, recording_id=identifier, engines={'argmax': engine})
     assert engine.calls == 1
 
@@ -176,7 +192,7 @@ def test_cli_recording_target_and_status_are_readable_and_reject_mixed_targets(w
     seen = []
     monkeypatch.setattr('mynotes.transcription.run_transcription', lambda *a, **kw: seen.append(kw) or {'status': 'COMPLETED'})
     assert main(['transcribe', '--recording', identifier, '--workspace', str(ws.root), '--json']) == 0
-    assert seen == [{'recording_id': identifier, 'progress': True}]
+    assert seen == [{'recording_id': identifier, 'progress': True, 'again': False}]
     assert json.loads(capsys.readouterr().out)['status'] == 'COMPLETED'
     assert main(['transcription-status', '--recording', identifier, '--workspace', str(ws.root), '--json']) == 0
     assert json.loads(capsys.readouterr().out)['recording_id'] == identifier
@@ -200,10 +216,11 @@ def test_missing_txt_is_not_advertised_and_explicit_reuse_restores_it(ws, monkey
     engine = fake_registry(monkeypatch)
     result = run_transcription(ws, recording_id=identifier, engines={'argmax': engine})
     text = Path(result['transcript_text']); text.unlink()
-    before = {str(p) for p in ws.root.rglob('*')}
+    files = lambda: {str(p) for p in ws.root.rglob('*') if not p.name.endswith(('-wal', '-shm'))}  # SQLite's own, while it reads.
+    before = files()
     item = queue.library(ws)[0]
     assert item['transcription_status'] == 'COMPLETED' and 'transcript_text' not in item
-    assert {str(p) for p in ws.root.rglob('*')} == before
+    assert files() == before
     assert run_transcription(ws, recording_id=identifier, engines={'argmax': engine})['cache_reused']
     assert text.is_file() and engine.calls == 1
 
@@ -228,7 +245,7 @@ def test_failed_queue_retry_is_explicit_and_keeps_original_profile(ws, monkeypat
         conn.execute("UPDATE jobs SET status='FAILED',error='Model missing' WHERE id=?", (job['id'],))
     item = queue.library(ws)[0]
     assert item['can_transcribe'] and item['transcription_status'] == 'FAILED'
-    assert 'Model missing' in item['warnings'][-1]['message']
+    assert item['warnings'][-1]['message'].startswith('La trascrizione non è riuscita: riprova.')
     code = add_course(ws, 'Another class')['course']['code']
     capture_associations.assign(capture.CaptureStore(ws), {'assignments': [
         {'recordingID': identifier, 'courseCode': code}]})
@@ -251,7 +268,7 @@ def test_direct_failure_and_interrupted_state_are_visible_without_queue(ws, monk
         run_transcription(ws, recording_id=identifier, engines={'argmax': engine})
     item = queue.library(ws)[0]
     assert item['transcription_status'] == 'FAILED' and item['can_transcribe']
-    assert 'model is missing' in item['warnings'][-1]['message']
+    assert item['warnings'][-1]['message'].endswith(ASRError.in_plain_words)
     state = queue.asr_directory(ws, item) / 'status.json'
     payload = json.loads(state.read_text()); payload.update(status='RUNNING', pid=99999999)
     atomic_json_write(state, payload)

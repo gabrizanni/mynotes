@@ -9,8 +9,10 @@ from __future__ import annotations
 from copy import deepcopy
 import hashlib
 import json
+from pathlib import Path
 
 from .configuration import ConfigurationError, effective_style, instruction_map, normalize_style_profile
+from .refusals import no_course
 
 
 class MemoryConflict(ConfigurationError):
@@ -21,10 +23,25 @@ def fingerprint(value) -> str:
     return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
 
 
+def course_revisions(settings) -> dict[str, str]:
+    """What `course edit --expected-revision` compares: one fingerprint per course record."""
+    return {course["code"]: fingerprint(course) for course in settings.get("courses", [])}
+
+
+def config_view(settings) -> dict:
+    """`config show --json`: the saved settings plus what is derived and never stored: each course's
+    revision, and whether the Word it is linked to is there, and open now. Until the first notes it is only a name."""
+    from .note_files import is_open
+    linked = {course["code"]: course.get("files", {}).get("handout") for course in settings["courses"]}
+    return {**settings, "courseRevisions": course_revisions(settings),
+            "courseWordExists": {code: bool(word) and Path(word).is_file() for code, word in linked.items()},
+            "courseWordOpen": {code: bool(word) and is_open(word) for code, word in linked.items()}}
+
+
 def _course(settings, code):
     course = next((c for c in settings.get("courses", []) if c["code"] == code.upper()), None)
     if course is None:
-        raise ConfigurationError(f"Course not found: {code}")
+        raise ConfigurationError(no_course(code))
     return course
 
 
@@ -45,9 +62,15 @@ def _field(area):
     return "note_instructions" if area == "notes" else "dialogue_instructions"
 
 
+# Until 0.5.0 every new workspace had this among the words of the student. It is how the Word is made, and no writer needs it.
+NOBODY_WROTE = (
+    "Word design: margins 1.5 cm on every side; built-in Heading 1 for lesson titles, Heading 2 for sections and Heading 3 for subsections; "
+    "orange key terms use the character style Termine tecnico.")
+
+
 def _legacy(settings, code):
     return (_course(settings, code)["preferences"].get("persistent_instructions", []) if code else
-            [settings["style"].get("freeform_preferences", "")])
+            [settings["style"].get("freeform_preferences", "").replace(NOBODY_WROTE, "").strip()])
 
 
 def _legacy_key(text, code=None):
@@ -110,7 +133,7 @@ def edit(settings, *, scope, area, course=None, expected_revision=None,
     """Apply a validated scoped edit to the caller's locked, current settings."""
     before = snapshot(settings, scope=scope, area=area, course=course)
     if expected_revision is not None and before["revision"] != expected_revision:
-        raise MemoryConflict("MEMORY_CONFLICT: preferences changed; reread memory before saving")
+        raise MemoryConflict("MEMORY_CONFLICT: Le preferenze sono cambiate in un’altra finestra. Riaprile e ripeti la modifica: non ho salvato nulla.")
     code = before["course"]
     set_rules = instruction_map(set_rules or {})
     if any(not isinstance(key, str) for key in remove):
@@ -140,7 +163,7 @@ def edit(settings, *, scope, area, course=None, expected_revision=None,
         legacy = list(_legacy(settings, code)) if area == "notes" else []
         for key in remove:
             if key not in before["own"]:
-                raise ConfigurationError(f"No own instruction: {key}; override an inherited rule instead")
+                raise ConfigurationError("Questa istruzione non è più tra quelle salvate: riapri le preferenze per vedere quelle di adesso.")
             rules.pop(key, None)
             legacy = [text for text in legacy if _legacy_key(text, code) != key]
         for key, text in set_rules.items():
@@ -150,7 +173,7 @@ def edit(settings, *, scope, area, course=None, expected_revision=None,
                 legacy = [text if _legacy_key(old, code) == key else old for old in legacy]
             else:
                 if key.startswith("legacy-") and key not in before["inherited"] and key not in before["own"]:
-                    raise ConfigurationError(f"Unknown legacy instruction: {key}")
+                    raise ConfigurationError("Questa istruzione non è più tra quelle salvate: riapri le preferenze per vedere quelle di adesso.")
                 rules[key] = text
         if rules:
             target[_field(area)] = rules
@@ -177,7 +200,7 @@ def update_memory(workspace, *, expected_revision, **options):
 def append_legacy(settings, text, course=None):
     """Compatibility for explicit configure/course input; never infer scope from prose."""
     if not isinstance(text, str) or not text.strip():
-        raise ConfigurationError("Instruction cannot be empty")
+        raise ConfigurationError("Scrivi l’istruzione prima di salvarla.")
     text = text.strip()
     texts = list(_legacy(settings, course))
     if text not in texts and "\n" + text + "\n" not in "\n" + "\n".join(texts) + "\n":
@@ -197,21 +220,43 @@ def writing_configuration(settings, code, *, instructions="", image_limit=None):
     style["notes_language"] = course["languages"]["notes"]
     if settings.get("personal", {}).get("background"):
         style["learner_background"] = settings["personal"]["background"]
-    style["question_language"] = str(settings.get("personal", {}).get("interface_language") or course["languages"]["notes"])
     if instructions.strip():
         style["lesson_instructions"] = instructions.strip()
     if image_limit is not None:
         if type(image_limit) is not int or image_limit < 0:
-            raise ConfigurationError("image_limit must be a non-negative integer")
+            raise ConfigurationError("Il numero massimo di immagini deve essere zero o più.")
         style["image_limit"] = image_limit
     return course, style
 
 
+# What the student wrote in their own words, in the order of its weight, and what a writer does with it.
+STUDENTS_WORDS = {
+    "this_lesson": "What the student asks for this lesson only.",
+    "how_i_want_my_notes": "Each request in it changes how you write; when two disagree, the later one wins.",
+    "course_in_the_students_words": "How the professor teaches, what counts and what is hard.",
+    "exam": "Ask the questions the way this exam does. If it is on the slides, make what they say complete with the speech.",
+    "hard_topics": "When the lesson treats one of them, explain it step by step, with an example of the sources, and ask a question about it.",
+    "notes_are_for": "What the notes have to be good for.",
+    "about_me": "Who the student is: it sets how much you explain, and which terms they know already.",
+}
+
+
+def students_words(course, style):
+    """The saved words of the student under the names of STUDENTS_WORDS, each once and as they were written.
+
+    The same for whoever writes the notes and for the chat. The style choices are not words: they are rules of the request.
+    """
+    words = {
+        "this_lesson": style.get("lesson_instructions"), "how_i_want_my_notes": style.get("freeform_preferences"),
+        "course_in_the_students_words": course.get("context"), "exam": course.get("assessment"), "hard_topics": course.get("difficult_topics"),
+        "notes_are_for": course.get("preparation"), "about_me": style.get("learner_background"),
+    }
+    return {key: words[key] for key in STUDENTS_WORDS if words[key]}
+
+
 def generation_course(course):
     course = deepcopy(course)
-    # Note rules are already resolved in the writing style; original answers are
-    # provenance, not a second authoritative preference set. Keep the academic
-    # context available but explicitly label its role in the provider prompt.
+    # Note rules are already resolved in the writing style, once: see `students_words`.
     course["preferences"] = {}
     # Search hints are administrative; an export/relink alone must not create
     # a new paid writing identity. Academic source hashes are checked separately.

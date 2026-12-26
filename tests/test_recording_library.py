@@ -9,6 +9,7 @@ import pytest
 
 from mynotes import asr, capture, capture_associations, recording_library as library, transcription_queue as queue
 from mynotes.capture_courses import add_course
+from mynotes.refusals import Refusal
 from mynotes.transcription import run_transcription
 from mynotes.utils import atomic_json_write, file_sha256
 from mynotes.workspace import Workspace
@@ -34,6 +35,14 @@ def audio(folder, name='A lecture from my phone.wav'):
     path = folder / name
     with wave.open(str(path), 'wb') as out:
         out.setnchannels(1);out.setsampwidth(2);out.setframerate(16000);out.writeframes(b'\0\0' * 64000)
+    return path
+
+
+def longer(path):
+    """Another audio, of another length."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(path), 'wb') as out:
+        out.setnchannels(1); out.setsampwidth(2); out.setframerate(16000); out.writeframes(b'\1\0' * 96000)
     return path
 
 
@@ -168,7 +177,8 @@ def test_missing_relinked_file_retains_identity_and_rejects_wrong_bytes(setup):
     source=audio(folder);identifier=queue.library(ws)[0]['id'];transcribe(ws,identifier)
     item=queue.library(ws)[0];Path(item['path']).unlink()
     wrong=audio(folder,'Wrong.wav');wrong.write_bytes(wrong.read_bytes()+b'bad')
-    with pytest.raises(ValueError,match='non corrisponde'):library.relink(ws,identifier,wrong)
+    with pytest.raises(Refusal,match='non è l’audio di questa lezione') as told:library.relink(ws,identifier,wrong)
+    assert told.value.code=='OTHER_AUDIO'
 
 
 def test_crash_after_move_can_finish_without_another_engine(setup,monkeypatch):
@@ -252,7 +262,7 @@ def test_two_external_files_for_same_lesson_get_independent_storage(setup):
     audio(folder,code+'_L01.wav');audio(folder,code+' lecture 1.wav')
     items=queue.library(ws)
     assert len(items)==2 and len({r['id'] for r in items})==2
-    assert all(r['storage_recording_id']==r['id'] and r['source_selection_required'] and not r['can_transcribe'] for r in items)
+    assert all(r['storage_recording_id']==r['id'] and r['source_selection_required'] and r['can_transcribe'] for r in items)
     from mynotes.audio_sources import choose
     choose(ws, items[0]['id'], 'prefer-audio')
     assert sum(r['can_transcribe'] for r in queue.library(ws)) == 1
@@ -378,3 +388,48 @@ def test_relink_refuses_non_audio_without_changing_catalogue(setup):
     wrong=folder/'Notes.txt';wrong.write_text('not audio')
     with pytest.raises(ValueError,match='audio supportato'):library.relink(ws,item['id'],wrong)
     assert library.records(ws)[item['id']]['path']==str(source)
+
+
+@pytest.mark.parametrize('tidied', [False, True], ids=['just lost', 'after a tidy up'])
+@pytest.mark.parametrize('listed', [False, True], ids=['found at once', 'listed as new meanwhile'])
+def test_a_lost_audio_found_again_keeps_its_transcript_at_once(setup, tmp_path, tidied, listed):
+    from mynotes import audio_sources, lesson_registry
+    ws, folder, engine = setup
+    code = add_course(ws, 'Example course')['course']['code']
+    imported = audio_sources.import_audio(ws, [str(audio(tmp_path / 'phone'))], course=code, lesson=5)
+    identifier = imported['imported'][0]['recording_id']
+    transcribe(ws, identifier)
+    path = Path(queue.library(ws)[0]['path'])
+    content = path.read_bytes(); path.unlink()
+    if tidied: library.sync(ws)
+    found = folder / 'Found again.wav'; found.write_bytes(content)
+    if listed:
+        library.sync(ws)
+        lesson_registry.save(ws, lesson_registry.snapshot(ws))
+    library.relink(ws, identifier, found)
+    for _ in 'before and after the next tidy up':
+        assert [(i['id'], i['path'], i['transcription_status'], i['lecture_id']) for i in queue.library(ws)] == [(identifier, str(found), 'COMPLETED', f'{code}-L05')]
+        assert [(r['recording_ids'], r['audio_missing'], len(r['transcript_ids'])) for r in lesson_registry.listing(ws)] == [([identifier], False, 1)]
+        library.sync(ws)
+    assert engine.calls == 1
+
+
+def test_a_file_that_cannot_be_the_lost_audio_is_refused_with_its_reason(setup, tmp_path):
+    from mynotes import audio_sources, lesson_registry
+    ws, folder, _ = setup
+    code = add_course(ws, 'Example course')['course']['code']
+    lost, other = (audio_sources.import_audio(ws, [str(file)], course=code, lesson=number)['imported'][0]['recording_id']
+                   for number, file in ((5, audio(tmp_path / 'phone')), (6, longer(tmp_path / 'phone/longer.wav'))))
+    where = {i['id']: Path(i['path']) for i in queue.library(ws)}
+    where[lost].unlink()
+    outside = audio(tmp_path / 'Desktop', 'Lesson five.wav')
+    wrong = longer(folder / 'Another.wav')
+    namesake = audio(tmp_path / 'elsewhere' / folder.name, 'Lesson five.wav')
+    # The folder is named, and shown whole only when the file comes from another one of the same name.
+    for file, code, words in ((outside, 'OUTSIDE_COLLECTION', f'«{folder.name}»'), (namesake, 'OUTSIDE_COLLECTION', f'«{folder}»'), (wrong, 'OTHER_AUDIO', 'Another.wav'), (where[other], 'AUDIO_IN_USE', 'lezione 6')):
+        with pytest.raises(Refusal, match=words) as told: library.relink(ws, lost, file)
+        assert told.value.code == code
+    with pytest.raises(FileNotFoundError): library.relink(ws, lost, folder / 'nowhere.wav')
+    with pytest.raises(ValueError, match='al suo posto'): library.relink(ws, other, wrong)
+    with pytest.raises(ValueError, match='non c’è più'): library.relink(ws, 'f' * 32, wrong)
+    assert {row['number']: row['recording_ids'] for row in lesson_registry.listing(ws) if row['number']} == {5: [lost], 6: [other]}

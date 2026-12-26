@@ -1,11 +1,14 @@
 """Real local persistence and CLI contracts for the Capture interface."""
 import json
 import os
+import subprocess
+import sys
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 
-from mynotes import capture, capture_dashboard as dashboard
+from mynotes import capture, capture_dashboard as dashboard, lesson_registry as lessons
 from mynotes.cli import main
 from mynotes.utils import atomic_json_write
 from test_capture import store, event, subscription, feed, component
@@ -27,6 +30,22 @@ def test_dashboard_does_not_configure_enable_sync_or_expose_link(store, monkeypa
     assert result['sources'][0]['label']=='Teaching calendar'
     assert 'private-token' not in json.dumps(result) and 'https://' not in json.dumps(result)
     assert store.config_path.read_bytes()==before
+
+
+@pytest.mark.parametrize('source,paused,waits',[('calendar',False,True),('calendar',True,False),('manual',True,True)])
+def test_a_paused_recorder_waits_only_for_what_was_started_by_hand(store,source,paused,waits):
+    config=store.config();config['paused']=paused;store.save_config(config)
+    atomic_json_write(store.directory/'runtime.json',{'pid':os.getpid(),'updatedAt':capture.iso(datetime.now(UTC)),'recording':False,'waitingSession':{'id':'one','event':{'id':'lesson','sourceID':source}}})
+    assert bool(dashboard.dashboard(store)['runtime'].get('waitingSession')) is waits
+
+
+def test_a_failed_recording_says_why_and_the_others_do_not(store):
+    sessions=[{'id':'one','event':{'id':'a'},'status':'FAILED','reason':'Microphone recorder stopped','segments':['one.caf']},
+              {'id':'two','event':{'id':'b'},'status':'COMPLETED','reason':'Scheduled end','segments':['two.caf']}]
+    atomic_json_write(store.directory/'runtime.json',{'recording':False,'sessions':sessions})
+    failed,done=dashboard.dashboard(store)['runtime']['sessions']
+    assert (failed['failure']['code'],failed['failure']['audioSaved'])==('RECORDING_MICROPHONE_LOST',True)
+    assert done=={**sessions[1],'failure':None}
 
 
 def test_special_lesson_survives_static_reimport_and_course_defaults(store):
@@ -99,7 +118,7 @@ def test_only_requested_calendar_is_downloaded_and_unknown_id_is_rejected(store,
     monkeypatch.setattr(capture,'download',lambda source,_:(calls.append(source['sourceID']) or feed(component()),{}))
     result=capture.sync(store,source_id='teaching')
     assert calls==['teaching'] and len(result['sources'])==1
-    with pytest.raises(capture.CaptureError,match='not found'):capture.sync(store,source_id='missing')
+    with pytest.raises(capture.CaptureError,match='non è più collegato'):capture.sync(store,source_id='missing')
 
 
 def test_sync_all_refreshes_every_calendar(store, monkeypatch):
@@ -111,6 +130,41 @@ def test_sync_all_refreshes_every_calendar(store, monkeypatch):
     assert calls == ['teaching', 'other']
     assert [r['sourceID'] for r in result['sources']] == calls
     assert set(capture.read_json(store.directory / 'sync.json')['sources']) == set(calls)
+
+
+def saved_by_an_earlier_version(store, **overrides):
+    """A lesson of the calendar whose times and title are still in lessons.json."""
+    value = lessons.snapshot(store.workspace)
+    row, = value['lessons'].values()
+    row.update(overrides)
+    atomic_json_write(lessons.path(store.workspace), value)
+    return row
+
+
+def test_an_earlier_edit_equal_to_the_calendar_follows_it_again(store, monkeypatch):
+    capture.subscribe(store, subscription())
+    monkeypatch.setattr(capture, 'download', lambda *_: (feed(component()), {}))
+    capture.sync(store)
+    event = store.schedule()['events'][0]
+    # The Mac app sent date, end and timezone with every edit, also when only the number changed.
+    saved_by_an_earlier_version(store, date_override=event['startsAt'], end_override=event['endsAt'], timezone_override=event['timezone'])
+    assert not dashboard.dashboard(store)['events'][0]['localChanges']
+    monkeypatch.setattr(capture, 'download', lambda *_: (feed(component(start='20261012T140000Z', end='20261012T150000Z')), {}))
+    for _ in range(2):
+        capture.sync(store)
+        assert store.schedule()['events'][0]['startsAt'] == '2026-10-12T14:00:00Z'
+
+
+@pytest.mark.parametrize('end', [None, '2026-10-21T10:00:00Z'])
+def test_an_earlier_edit_without_a_usable_end_never_blocks_the_calendar(store, monkeypatch, end):
+    capture.subscribe(store, subscription())
+    monkeypatch.setattr(capture, 'download', lambda *_: (feed(component()), {}))
+    capture.sync(store)
+    saved_by_an_earlier_version(store, date_override='2026-10-20T10:00:00+02:00', end_override=end)
+    assert capture.sync(store)['status'] == 'SYNCED'
+    event = store.schedule()['events'][0]
+    assert (event['startsAt'], event['endsAt']) == ('2026-10-20T08:00:00Z', '2026-10-20T09:00:00Z')
+    assert dashboard.dashboard(store)['events'][0]['localChanges']
 
 
 def test_failed_or_unchanged_sync_preserves_overrides(store,monkeypatch):
@@ -165,7 +219,7 @@ def test_active_recording_cannot_be_changed(store,monkeypatch,action):
     capture.subscribe(store,subscription());monkeypatch.setattr(capture,'download',lambda *_:(feed(component()),{}));capture.sync(store)
     identity=store.schedule()['events'][0]['id']
     atomic_json_write(store.runtime_path,{'pid':os.getpid(),'updatedAt':capture.iso(datetime.now(UTC)), 'recording':True,'currentSession':{'event':{'id':identity}}})
-    with pytest.raises(capture.CaptureError,match='Stop and save'):
+    with pytest.raises(capture.CaptureError,match='Ferma e salva'):
         if action=='edit':dashboard.edit_lesson(store,identity,{'title':'Changed'})
         elif action=='reset':dashboard.reset_lesson(store,identity)
         else:dashboard.unsubscribe(store,'teaching')
@@ -173,9 +227,9 @@ def test_active_recording_cannot_be_changed(store,monkeypatch,action):
 
 def test_duplicate_number_past_start_and_bad_title_are_rejected(store):
     dashboard.add_lesson(store,future())
-    with pytest.raises(capture.CaptureError,match='already exist'):dashboard.add_lesson(store,future())
-    with pytest.raises(capture.CaptureError,match='future'):dashboard.add_lesson(store,event())
-    with pytest.raises(capture.CaptureError,match='title'):dashboard.add_lesson(store,future(6,title=''))
+    with pytest.raises(capture.CaptureError,match='ha già una lezione'):dashboard.add_lesson(store,future())
+    with pytest.raises(capture.CaptureError,match='orario futuro'):dashboard.add_lesson(store,event())
+    with pytest.raises(capture.CaptureError,match='titolo'):dashboard.add_lesson(store,future(6,title=''))
 
 
 def test_dashboard_cli_uses_json_contract_and_add_edit_reset_commands(store,tmp_path,capsys):
@@ -207,3 +261,80 @@ def test_concurrent_calendar_refresh_and_local_edit_both_survive(store,monkeypat
         jobs=[pool.submit(capture.sync,store),pool.submit(dashboard.edit_lesson,store,identity,{'title':'Concurrent local'})]
         for job in jobs:job.result(timeout=10)
     assert store.schedule()['events'][0]['title']=='Concurrent local'
+
+
+def test_a_lesson_deleted_by_mistake_can_be_made_again(store):
+    ws = store.workspace
+    first = dashboard.add_lesson(store, future())
+    old = lessons.listing(ws)[0]
+    with pytest.raises(capture.CaptureError, match='già una lezione con questo numero'):
+        dashboard.add_lesson(store, future())
+    lessons.action(ws, {'id': old['id'], 'action': 'delete', 'files': []})
+
+    again = dashboard.add_lesson(store, future())
+    shown = {e['id']: e['eligibility'] for e in store.schedule()['events']}
+    assert shown == {first['eventID']: 'CANCELLED', again['eventID']: 'SCHEDULED'}
+    rows = {row['hidden']: row for row in lessons.listing(ws)}
+    assert rows[False]['event_ids'] == [again['eventID']] and rows[False]['number'] == 5
+    with pytest.raises(ValueError, match='ha già questo numero'):
+        lessons.action(ws, {'id': old['id'], 'action': 'restore'})
+
+    # The number of the new one is taken; without it, the one deleted comes back as it was.
+    with pytest.raises(capture.CaptureError):
+        dashboard.add_lesson(store, future())
+    lessons.action(ws, {'id': rows[False]['id'], 'action': 'delete', 'files': []})
+    lessons.action(ws, {'id': old['id'], 'action': 'restore'})
+    assert [row['id'] for row in lessons.listing(ws) if not row['hidden']] == [old['id']]
+
+
+def test_the_audio_of_a_lesson_made_again_is_its_own(store, tmp_path):
+    from mynotes.recording_library import save
+    from mynotes.transcription_queue import library
+    from test_recording_library import audio
+    ws = store.workspace
+    dashboard.add_lesson(store, future())
+    lessons.action(ws, {'id': lessons.listing(ws)[0]['id'], 'action': 'delete', 'files': []})
+    again = dashboard.add_lesson(store, future())
+    audio(Path(store.config()['outputDirectory']), 'MATH_L05.wav')
+    item = library(ws)[0]
+    item['recorded_at'] = next(e['startsAt'] for e in store.schedule()['events'] if e['id'] == again['eventID'])
+    save(ws, item)
+    assert library(ws)[0]['lecture_id'] == 'MATH-L05'
+    row = next(row for row in lessons.listing(ws) if row['recording_ids'])
+    assert not row['hidden'] and row['event_ids'] == [again['eventID']]
+
+
+def test_a_number_left_by_a_lesson_is_free_and_its_new_one_is_not(store):
+    ws = store.workspace
+    dashboard.add_lesson(store, future())
+    lessons.renumber(ws, [{'id': lessons.listing(ws)[0]['id'], 'number': 6}])
+    with pytest.raises(capture.CaptureError):
+        dashboard.add_lesson(store, future(6))
+    start = datetime.now(UTC) + timedelta(days=4)
+    dashboard.add_lesson(store, future(startsAt=capture.iso(start), endsAt=capture.iso(start + timedelta(hours=1))))
+    assert sorted(row['number'] for row in lessons.listing(ws)) == [5, 6]
+    assert {e['eligibility'] for e in store.schedule()['events']} == {'SCHEDULED'}
+
+
+def test_a_recorder_that_died_is_not_shown_as_recording(store):
+    """Killed or without power in the middle of a lesson: what it wrote last is not under way any more."""
+    session = {'event': {'id': 'one', 'title': 'Lesson'}}
+    status = {'pid': os.getpid(), 'updatedAt': capture.iso(datetime.now(UTC)), 'recording': True, 'exporting': True, 'currentSession': session, 'sessions': [session]}
+    atomic_json_write(store.runtime_path, status)
+    assert dashboard.dashboard(store)['runtime']['recording']
+    ended = subprocess.Popen([sys.executable, '-c', '']); ended.wait()
+    atomic_json_write(store.runtime_path, {**status, 'pid': ended.pid})
+    shown = dashboard.dashboard(store)
+    assert shown['running'] is False and shown['runtime']['sessions'] == [{**session, 'failure': None}]
+    assert not any(shown['runtime'][key] for key in ('recording', 'exporting', 'currentSession', 'waitingSession'))
+
+
+def test_a_recording_is_not_asked_to_a_recorder_that_is_off(store, monkeypatch, capsys):
+    """Nobody would answer: the student would believe that the lesson is being recorded."""
+    monkeypatch.setattr(capture, 'require_standalone', lambda _: None)
+    start = ['capture', 'start', '--workspace', str(store.workspace.root), '--unassigned', '--title', 'Lecture', '--duration-minutes', '60', '--wait-seconds', '0']
+    assert main(start) != 0 and 'spento' in capsys.readouterr().err
+    assert not list((store.directory / 'requests').glob('*.json'))
+    # Back from a sleep, the recorder is there and has not written yet.
+    atomic_json_write(store.runtime_path, {'pid': os.getpid(), 'updatedAt': capture.iso(datetime.now(UTC) - timedelta(hours=1))})
+    assert main(start) == 0 and json.loads(capsys.readouterr().out)['status'] == 'PENDING'

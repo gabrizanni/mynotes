@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -34,15 +36,37 @@ def test_defaults_omit_overrides_and_do_not_certify_unreported_settings(tmp_path
         else:
             output = json.dumps({"status": "SUCCESS", "subtype": "success", "structured_output": {"title": "test"}})
         return subprocess.CompletedProcess(command, 0, output, "")
-    monkeypatch.setattr("mynotes.providers._run_agy_worker" if provider == "agy" else "mynotes.providers.subprocess.run", run)
+    monkeypatch.setattr("mynotes.providers._run_agy_worker" if provider == "agy" else "mynotes.providers.run_leashed", run)
     response = invoke_provider(request(tmp_path, provider), adapter())
     command = captured[0][0]
-    assert "--model" not in command and "--effort" not in command
-    assert not any("model_reasoning_effort" in item for item in command)
+    if provider == "codex":  # Its file with the default model also starts the user's MCP servers: see the next test.
+        assert "--ignore-user-config" in command and command[command.index("--model") + 1]
+    else:
+        assert "--model" not in command and "--effort" not in command
     assert response.model == response.effort == ""
     saved = json.loads(Path(response.attempt_path).read_text())
     assert saved["requested"]["model"] == ""
     assert saved["stdout"]
+
+
+@pytest.mark.parametrize("config,model,effort", [
+    ('model = "gpt-own"\nmodel_reasoning_effort = "low"\n[mcp_servers.mail]\ncommand = "mail"\n', "gpt-own", "low"),
+    ('model = "gpt-own"\n', "gpt-own", None),
+    ('model = "llama"\nmodel_provider = "local"\n', None, None),
+    ("not toml [", None, None), (None, None, None)])
+def test_codex_never_loads_the_users_servers_even_without_a_chosen_model(tmp_path, monkeypatch, config, model, effort):
+    from mynotes.models import DEFAULT_PRESET, preset_choice
+    from mynotes.providers import codex_settings
+    if config:
+        (tmp_path / "config.toml").write_text(config, encoding="utf-8")
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    settings = codex_settings(RequestedModel("codex", "", "", "standard"))
+    proposed = preset_choice("codex", DEFAULT_PRESET["codex"])
+    if model is None:
+        model, effort = proposed["model"], proposed["default_effort"]
+    assert settings == ["--ignore-user-config", "--model", model, *(["-c", f'model_reasoning_effort="{effort}"'] if effort else [])]
+    chosen = codex_settings(RequestedModel("codex", "gpt-chosen", "high", "standard"))
+    assert chosen == ["--ignore-user-config", "--model", "gpt-chosen", "-c", 'model_reasoning_effort="high"']
 
 
 def test_claude_structured_transport_preserves_actual_model_usage_and_requested_override(tmp_path, monkeypatch):
@@ -54,7 +78,7 @@ def test_claude_structured_transport_preserves_actual_model_usage_and_requested_
     def run(command, **kwargs):
         commands.append((command, kwargs))
         return subprocess.CompletedProcess(command, 0, json.dumps(envelope), "")
-    monkeypatch.setattr("mynotes.providers.subprocess.run", run)
+    monkeypatch.setattr("mynotes.providers.run_leashed", run)
     response = ClaudeAdapter().generate(request(tmp_path, "claude", "requested-alias", "high"))
     command, options = commands[0]
     assert command[command.index("--model") + 1] == "requested-alias"
@@ -69,13 +93,33 @@ def test_claude_structured_transport_preserves_actual_model_usage_and_requested_
     assert attempt["envelope"] == envelope
 
 
+def test_a_long_lesson_reaches_claude_on_stdin(tmp_path, monkeypatch):
+    # One argument holds at most 128 KiB on Linux, and a real 18,000-word lesson
+    # needs more. As an argument, the prompt could also be read as one more
+    # `--add-dir` value.
+    fake = tmp_path / "claude"
+    fake.write_text(f"#!{sys.executable}\n" + """import json, sys
+text = sys.stdin.read()
+print(json.dumps({"type": "result", "subtype": "success", "is_error": False,
+                  "structured_output": {"title": str(len(text)) + " " + str(max(map(len, sys.argv)))}}))
+""")
+    fake.chmod(0o755)
+    monkeypatch.setattr("mynotes.providers.provider_executable", lambda _: str(fake))
+    long = "word " * 60_000
+    monkeypatch.setattr("mynotes.providers._prompt", lambda *_args, **_kwargs: long)
+    if os.name == "nt":
+        pytest.skip("A script cannot stand in for the executable on Windows")
+    read, longest = map(int, ClaudeAdapter().generate(request(tmp_path, "claude")).notes["title"].split())
+    assert read == len(long) and longest < 100_000
+
+
 @pytest.mark.parametrize("returncode,output,error", [
     (1, "", "quota reached"),
     (0, '{"subtype":"error_during_execution","is_error":true,"error":"rate limit"}', ""),
 ])
 def test_claude_quota_is_saved_and_never_accepted(tmp_path, monkeypatch, returncode, output, error):
     monkeypatch.setattr("mynotes.providers.shutil.which", lambda _: "/bin/claude")
-    monkeypatch.setattr("mynotes.providers.subprocess.run", lambda command, **_: subprocess.CompletedProcess(command, returncode, output, error))
+    monkeypatch.setattr("mynotes.providers.run_leashed", lambda command, **_: subprocess.CompletedProcess(command, returncode, output, error))
     with pytest.raises(ProviderQuotaError):
         ClaudeAdapter().generate(request(tmp_path, "claude"))
     attempts = list((tmp_path / "run" / "provider-attempts").glob("*.json"))
@@ -85,7 +129,7 @@ def test_claude_quota_is_saved_and_never_accepted(tmp_path, monkeypatch, returnc
 @pytest.mark.parametrize("output", ["not JSON", "[]", '{"subtype":"success","result":"free prose"}'])
 def test_claude_malformed_transport_preserves_failure_attempt(tmp_path, monkeypatch, output):
     monkeypatch.setattr("mynotes.providers.shutil.which", lambda _: "/bin/claude")
-    monkeypatch.setattr("mynotes.providers.subprocess.run", lambda command, **_: subprocess.CompletedProcess(command, 0, output, ""))
+    monkeypatch.setattr("mynotes.providers.run_leashed", lambda command, **_: subprocess.CompletedProcess(command, 0, output, ""))
     with pytest.raises(ProviderError):
         ClaudeAdapter().generate(request(tmp_path, "claude"))
     attempt = next((tmp_path / "run" / "provider-attempts").glob("*.json"))
@@ -107,15 +151,14 @@ def test_chat_launches_defaults_in_private_workspace_with_managed_instructions(t
     assert options["cwd"] == workspace.root
     assert options["env"]["MYNOTES_WORKSPACE"] == str(workspace.root)
     assert str(Path.home() / ".local/bin") in options["env"]["PATH"]
-    if provider == "claude":
-        assert "--model" not in command and "--effort" not in command
+    expected_model = {"codex": "gpt-6.1-terra", "agy": "gemini-4-hydrogen-high", "claude": "sonnet"}[provider]
+    assert command[command.index("--model") + 1] == expected_model
+    if provider == "codex":
+        assert 'model_reasoning_effort="high"' in command
+    elif provider == "claude":
+        assert command[command.index("--effort") + 1] == "medium"
     else:
-        expected_model = "gpt-6.1-terra" if provider == "codex" else "gemini-3.8-flash-high"
-        assert command[command.index("--model") + 1] == expected_model
-        if provider == "codex":
-            assert 'model_reasoning_effort="high"' in command
-        else:
-            assert command[command.index("--effort") + 1] == "high"
+        assert "--effort" not in command  # The Agy name already carries it.
     assert "three-line welcome" in command[-1]
     assert "Do not ask course names or lesson numbers yet" in command[-1]
     root = workspace.root / (".claude/skills" if provider == "claude" else ".agents/plugins" if provider == "agy" else ".agents/skills") / "mynotes"
@@ -165,7 +208,7 @@ def test_bare_mynotes_opens_selected_agent_before_courses_exist(tmp_path, monkey
     assert main([]) == 0
     assert calls[0]["providers"]["default"] == "claude"
     assert calls[0]["courses"] == []
-    assert resolve_model(calls[0], None, "standard").model == ""
+    assert resolve_model(calls[0], None, "standard").model == "sonnet"
 
 
 def test_simple_course_cli_uses_defaults_and_preserves_sources(tmp_path, monkeypatch, capsys):
@@ -177,7 +220,7 @@ def test_simple_course_cli_uses_defaults_and_preserves_sources(tmp_path, monkeyp
     recordings = tmp_path / "existing recordings"; recordings.mkdir()
     assert main(["course", "add", "--workspace", str(workspace.root), "--name", "Operations Analytics",
                  "--notes-language", "it", "--materials", str(materials), "--recordings", str(recordings)]) == 0
-    course = json.loads(capsys.readouterr().out)
+    course = json.loads(capsys.readouterr().out)["course"]
     assert course["name"] == "Operations Analytics"
     assert course["languages"]["notes"] == "it"
     assert course["folders"]["materials"] == str(materials)
@@ -228,7 +271,7 @@ def test_doctor_provider_override_does_not_change_saved_selection(tmp_path, monk
     observed = []
     def check(provider):
         observed.append(provider)
-        return {"status": "ready", "provider": provider, "action": "Open the chat."}
+        return {"status": "ready", "provider": provider, "action": "Tutto pronto."}
     monkeypatch.setattr("mynotes.onboarding.provider_check", check)
     assert main(["doctor", "--json", "--workspace", str(workspace.root), "--provider", "claude"]) == 1
     report = json.loads(capsys.readouterr().out)

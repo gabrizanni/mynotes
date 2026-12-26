@@ -1,5 +1,5 @@
 """Regression tests for real admission, trustworthy time, and source-safe recovery."""
-import json, os, signal, subprocess, sys, time, uuid, shutil, wave
+import json, os, select, signal, subprocess, sys, time, uuid, shutil, wave
 from pathlib import Path
 import pytest
 from mynotes import asr, transcription_queue as q, recording_library as lib, capture, capture_associations as links
@@ -14,18 +14,17 @@ from test_asr_selective_recovery import wav, rows
 def test_prepared_bundled_tokenizer_allows_two_reader_processes(tmp_path, ready_argmax):
     engine=asr.ArgmaxEngine('/usr/bin/true',tmp_path/'models',tmp_path/'tokens')
     engine.model_dir.mkdir();engine.tokenizer_dir.mkdir();ready_argmax(engine,'fixture')
-    code='''import sys,time;from pathlib import Path;from mynotes.asr import _model_read_lease
+    code='''import sys;from pathlib import Path;from mynotes.asr import _model_read_lease
 with _model_read_lease(Path(sys.argv[1]),Path(sys.argv[2]),'fixture'):
- print('acquired',flush=True);time.sleep(2)
+ print('acquired',flush=True);sys.stdin.read()
 '''
     workers=[]
     try:
         for _ in range(2):
-            worker=subprocess.Popen([sys.executable,'-c',code,str(engine.model_dir),str(engine.tokenizer_dir)],stdout=subprocess.PIPE,text=True)
+            worker=subprocess.Popen([sys.executable,'-c',code,str(engine.model_dir),str(engine.tokenizer_dir)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
             workers.append(worker)
-        start=time.monotonic()
-        assert all(p.stdout.readline().strip()=='acquired' for p in workers)
-        assert time.monotonic()-start<1.5
+        for p in workers:  # The first still holds it when the second gets it.
+            assert select.select([p.stdout],[],[],30)[0] and p.stdout.readline().strip()=='acquired'
     finally:
         for p in workers:
             p.terminate();p.wait(timeout=5)
@@ -34,7 +33,7 @@ with _model_read_lease(Path(sys.argv[1]),Path(sys.argv[2]),'fixture'):
 def test_missing_assets_never_launch_asr(tmp_path,monkeypatch):
     e=asr.ArgmaxEngine('/usr/bin/true',tmp_path/'models',tmp_path/'tokens')
     monkeypatch.setattr(asr,'_run',lambda *a:pytest.fail('No inference with incomplete components'))
-    with pytest.raises(asr.ASRError,match='MODEL_NOT_READY'):
+    with pytest.raises(asr.ASRError,match='ENGINE_MISSING'):
         e.transcribe(tmp_path/'a.wav',tmp_path/'out',model='fixture',language='en',vocabulary=[],prompt='')
 
 

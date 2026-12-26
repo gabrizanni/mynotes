@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from .configuration import ConfigurationError, SUPPORTED_PROVIDERS, merge_group_answers
 from .workspace import Workspace
-from .models import preset_choice, valid_model, validate_effort
+from .models import preset_choice, resolve_provider_options, valid_model, validate_effort
 
 
 def save_preferences(workspace: Workspace, provider: str, model: str, language: str | None = None,
@@ -19,7 +19,7 @@ def save_preferences(workspace: Workspace, provider: str, model: str, language: 
         raise ConfigurationError("Model must be text")
     model = model.strip()
     if not valid_model(model):
-        raise ConfigurationError("Enter a model identifier without spaces or control characters")
+        raise ConfigurationError("Il nome del modello non può avere spazi: sceglilo dall’elenco.")
     if effort is not None:
         if not isinstance(effort, str):
             raise ConfigurationError("Effort must be text")
@@ -47,7 +47,7 @@ def save_preferences(workspace: Workspace, provider: str, model: str, language: 
 
 def save_background(workspace: Workspace, background: str, *, skip: bool = False) -> dict:
     if not isinstance(background, str) or (not background.strip() and not skip):
-        raise ConfigurationError("Tell us about your background, or choose to skip it")
+        raise ConfigurationError("Scrivi qualcosa su di te e sui tuoi studi, oppure salta questo passaggio.")
     workspace.initialize()
     def edit(settings):
         # A deliberate skip acknowledges this step without erasing a saved profile.
@@ -60,19 +60,12 @@ def save_background(workspace: Workspace, background: str, *, skip: bool = False
 
 def model_preferences(workspace: Workspace) -> dict:
     """Read model choices without initializing a workspace or contacting providers."""
-    import hashlib
-    import json
-    from .configuration import validate_configuration
-    # Read one atomically replaced file once: the revision must describe the
-    # same bytes as the returned settings, even if another editor saves now.
-    content = workspace.configuration_path.read_bytes()
-    settings = validate_configuration(json.loads(content))
-    revision = hashlib.sha256(content).hexdigest()
-    return _model_preferences_snapshot(settings, revision)
+    # The revision must describe the same bytes as the returned settings, even if another editor saves now.
+    return _model_preferences_snapshot(*workspace.configuration_store().read())
 
 
 def _model_preferences_snapshot(settings: dict, revision: str) -> dict:
-    from .models import resolve_role_selection, resolve_provider_options
+    from .models import resolve_role_selection
     provider = settings['providers']['default']
     model, effort = resolve_provider_options(settings, provider) if provider else ('', '')
     return {'default': dict(provider=provider, model=model, effort=effort),
@@ -99,17 +92,25 @@ def save_model_preferences(workspace: Workspace, payload: dict, expected_revisio
                 or not isinstance(value['effort'], str)):
             raise ConfigurationError('Each selection needs an agent, model and effort')
         validate_effort(value['provider'], value['model'], value['effort'])
-    if payload['default'] is None or not isinstance(expected_revision, str) or not expected_revision:
-        raise ConfigurationError('A shared default and expected revision are required')
+    if not isinstance(expected_revision, str) or not expected_revision:
+        raise ConfigurationError('An expected revision is required')
     before = {}
     def edit(settings):
         from copy import deepcopy
         before.update(deepcopy(settings))
         if file_sha256(workspace.configuration_path) != expected_revision:
-            raise ConfigurationError('CONFIGURATION_CONFLICT: settings changed; reread before saving')
+            raise ConfigurationError('CONFIGURATION_CONFLICT: Le impostazioni sono cambiate in un’altra finestra. Riaprile e ripeti la modifica: non ho salvato nulla.')
         shared = payload['default']
-        settings['providers']['default'] = shared['provider']
-        settings['providers']['configured'].setdefault(shared['provider'], {}).update(model=shared['model'], effort=shared['effort'])
+        if shared is None:
+            # The language is asked before the assistant. A choice already made is never taken away.
+            if settings['providers']['default']:
+                raise ConfigurationError('Scegli l’assistente AI che MyNotes deve usare: non ho cambiato nulla.')
+        else:
+            settings['providers']['default'] = shared['provider']
+            options = settings['providers']['configured'].setdefault(shared['provider'], {})
+            # The app sends back what it was shown, also to change the language alone: what MyNotes proposes is not a choice until it differs.
+            if 'model' in options or (shared['model'], shared['effort']) != resolve_provider_options(settings, shared['provider']):
+                options.update(model=shared['model'], effort=shared['effort'])
         settings['providers']['roles'] = payload['overrides']
         for custom in payload['overrides'].values():
             if custom is not None:

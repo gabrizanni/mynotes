@@ -1,79 +1,56 @@
-# MyNotes for Mac
+# MyNotes
 
-MyNotes is an open-source study app for Apple Silicon Macs. Record lectures with the included Capture tool, transcribe audio locally, and turn recordings, slides, and personal notes into Word study handouts with editable equations.
+MyNotes turns your lectures into Word notes to study from. Record a lecture, or add the
+audio, transcript, slides and handwritten notes you already have: MyNotes transcribes on your
+computer, asks the AI assistant you already pay for to write the notes, and adds them to the course
+Word, one per course, with editable equations and your own edits kept.
 
 English | [Italiano](README.it.md)
 
-## Get MyNotes for Mac
+## Install it on a Mac
 
-**[Download MyNotes 0.4 for Apple Silicon](https://github.com/gabrizanni/mynotes/releases/download/v0.4.0/MyNotes-0.4.0-macOS-arm64.dmg)** · [Preview release and checksums](https://github.com/gabrizanni/mynotes/releases/tag/v0.4.0) · [All releases](https://github.com/gabrizanni/mynotes/releases)
+You need a Mac with Apple Silicon (M1 or newer), macOS 14 or later, about 5 GB of free space,
+and one of these assistants with its own subscription: **Codex**, **Antigravity** or
+**Claude Code** (a free Claude account does not include it).
 
-MyNotes 0.4 is a public preview for **Macs with Apple Silicon (M1 or newer) and macOS 14 or later**. The initial setup uses an internet connection. AI-generated handouts require access to Codex, Antigravity (Agy), or Claude Code through its CLI. Recording and transcription run locally.
+1. Download the `.dmg` of the latest version from [Releases](https://github.com/gabrizanni/mynotes/releases).
+2. Open it and drag **MyNotes** into **Applications**.
+3. Open it. The first time macOS blocks it, because the app is not notarized by Apple: go to
+   **System Settings → Privacy & Security → Open Anyway**.
+4. Answer a few questions while MyNotes downloads and prepares everything else by itself.
 
-1. Open the downloaded `.dmg`.
-2. Drag **MyNotes** into **Applications**.
-3. Open **MyNotes** and follow setup. From the sidebar, open the external chat to work with your selected agent.
+Coming from 0.4? Do the same three steps, then press **Update now**: courses, recordings and
+Word files stay where they are. [Installation, update and problems](docs/INSTALL.md)
 
-MyNotes opens the selected agent in macOS Terminal. [What's new in 0.4](docs/UPDATES.md#040--shared-chat-startup)
+## Use it
 
-The setup prepares Python, local transcription and the Word tools for you. You do not need Python, Homebrew or Xcode beforehand. Choose Codex, Agy or Claude Code; if it is missing, MyNotes opens its official installation guide and lets you retry. Provider access and any subscription are managed by that provider.
+1. Add a course and, if you have one, the folder with its slides.
+2. Record the lecture, or add an audio file or a transcript (TXT, MD, DOCX, PDF, SRT, VTT).
+3. Press **Generate notes**. You see the sources and how many requests it will use before it starts.
+4. Open the Word. You can edit it: MyNotes keeps your edits, and every update can be undone.
 
-Claude Code requires an eligible plan or API access with credits. Claude Free does not include the CLI, even with Haiku. [Claude plans](https://claude.com/pricing).
+A lesson is meant to take about ten minutes and stops at twenty. Several lessons asked together
+are written one at a time, and each one knows the notes of those before it. If something stops
+halfway, what was paid for is kept, and MyNotes says what going on costs.
 
-### If macOS blocks opening
+The complete guide, in English and Italian, is [docs/Guida.html](docs/Guida.html): it is also in
+the DMG and works offline. The notes can be wrong: check them against the slides.
 
-This candidate is not notarized by Apple and uses an ad-hoc signature. After trying to open MyNotes, go to **System Settings → Privacy & Security**, scroll to the blocked-app notice, choose **Open Anyway**, and confirm **Open**. The wording can differ across macOS versions or managed Macs. [Apple's instructions](https://support.apple.com/102445).
+## Your data
 
-![Illustrated Open Anyway guide; a schematic, not a screenshot](docs/images/open-anyway.svg)
+Audio never leaves your computer. To write the notes, the transcript, the selected slides and
+the relevant images go to the assistant you chose, under its terms. MyNotes has no account and
+never sees your password. [Privacy](docs/PRIVACY.md)
 
-[Installation and troubleshooting](docs/INSTALL.md) · [First use](docs/ONBOARDING.md)
+## Other systems
 
-## Your first conversation
+- **Linux x86-64**: the same app, still being checked on real computers; a [release](https://github.com/gabrizanni/mynotes/releases) says if it has a package to try. [Linux](docs/LINUX.md)
+- **Windows 11 x64**: the same app, still being checked on real computers; a [release](https://github.com/gabrizanni/mynotes/releases) says if it has a package to try. [Acceptance list](windows/PARITY.md)
 
-Before opening the chat, choose its language and optionally a model in the app: the same choice applies to chat and notes. MyNotes briefly introduces itself and asks about your background. It then asks two questions together about course context and note style; answer in one free-form message. Course preferences are saved and reused for later lessons. Then link audio and materials. You can drag files into Terminal. MyNotes proposes `~/Documents/MyNotes` for recordings, materials and handouts. Its private configuration and database stay in Application Support. Existing folders can be connected without moving their contents.
+## For developers
 
-Start with **standard** quality and the built-in handout style. Change preferences later when you need them; model names and reasoning settings are optional.
+One Python engine (`src/mynotes`) does the work; the app in `desktop/` (Tauri 2, React) talks to
+it through `mynotes serve`. Start from [CONTRIBUTING.md](CONTRIBUTING.md), which lists the other
+documents.
 
-To configure recording, say **“Here is my calendar; set up the recordings.”** The agent previews the lessons, asks you to confirm the schedule, then guides you through microphone permission and a short recording with playback. Capture stays disabled until you enable it. A valid file plus your listening confirmation establishes that the microphone test worked.
-
-Capture records with the chat closed; the Mac must be on and awake, with its lid open. It saves audio and does not generate notes automatically. [Capture controls and limitations](docs/CAPTURE.md).
-
-Ask **“Prepare notes for the first lecture from this audio and these slides.”** The agent prepares sources, generates and checks the notes, then updates the same Word handout with a safety backup. Ask for preview-first mode if you prefer approval. You can ask to undo the last update.
-
-Later, open MyNotes again or use:
-
-```sh
-mynotes          # chosen agent
-mynotes codex
-mynotes agy
-mynotes claude
-mynotes setup   # revisit setup
-mynotes doctor --json
-```
-
-## Where your data goes
-
-Recording and transcription run locally. Note generation can send transcript text, selected course materials and relevant visuals to your chosen AI provider through its CLI. The provider's account, permissions, policies and possible usage charges apply. MyNotes does not provide its own account or store provider credentials in course configuration. [Privacy details](docs/PRIVACY.md).
-
-## Developers
-
-```sh
-git clone https://github.com/gabrizanni/mynotes.git
-cd mynotes
-uv sync --locked
-uv run pytest
-uv run python scripts/check_public_tree.py
-uv run python scripts/build_dmg.py
-```
-
-Build tools are required only on the packaging machine. The release builder compiles the native setup, Capture and local transcription executable, and bundles locked runtime inputs. The user installs the compiled result.
-
-The Windows 11 x64 edition is under validation. The [Windows acceptance matrix](windows/PARITY.md) tracks the desktop app, installer and tests required before a public release for 64-bit Intel and AMD PCs.
-
-The usual pipeline is `prepare → generate → update`; `build` and `publish` remain available separately for preview-first work. It retains source provenance, uses JSON contracts for candidates, writes editable Word equations, and guards publication against concurrent changes and duplicate lectures. [Models and coordinated generation](docs/GENERATION.md) · [Script reference](scripts/README.md) · [Validation evidence and pending acceptance](docs/VALIDATION.md) · [Updates and rollback](docs/UPDATES.md).
-
-[MIT license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Gabriele Zanni](https://github.com/gabrizanni)
-
-## Development workflow
-
-[Contributing](CONTRIBUTING.md) · [Git and GitHub](docs/GIT_WORKFLOW.md)
+[MIT license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [What's new](docs/UPDATES.md)

@@ -134,16 +134,9 @@ struct WorkspaceCourseProfileView: View {
     private func openChat() {
         launching = true
         launchError = nil
-        let message = [
-            "Vorrei modificare il profilo del corso \(code).",
-            "Leggi il profilo attuale con mynotes transcription-queue course-profile --course \(code) e chiedimi cosa desidero cambiare.",
-            "Applica solo le modifiche che richiedo per questo codice. Usa memory show/update con la revisione corrente e ambito corso per le preferenze.",
-            "Per gli altri campi usa course edit \(code) --file con i soli campi richiesti. Conserva la descrizione originale e le altre impostazioni.",
-            "Dopo il salvataggio riassumi cosa è cambiato. Non avviare trascrizioni, generazione o pubblicazione di appunti."
-        ].joined(separator: " ")
         Task {
             defer { launching = false }
-            do { try await setup.launchChat(message: message) }
+            do { try await setup.launchChat(message: CourseChatRequest.edit(code)) }
             catch { launchError = "Impossibile aprire la chat. \(error.localizedDescription)" }
         }
     }

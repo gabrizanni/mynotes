@@ -249,7 +249,7 @@ def test_renamed_cloud_placeholder_does_not_block_later_jobs(setup, monkeypatch)
     monkeypatch.setattr(lib,'local_audio',lambda p:False)
     assert not q.refresh_queued_association(ws,job['id'])
     row=q.status(ws)['jobs'][0]
-    assert row['status']=='QUEUED' and row['error'].startswith('Audio non ancora disponibile')
+    assert row['status']=='QUEUED' and row['error'].startswith('L’audio non è ancora pronto')
 
 
 
@@ -261,3 +261,25 @@ def test_multiple_finder_renames_follow_recording_identity_during_active_work(se
     second.rename(second.with_name('RAI 13.wav'));lib.sync(ws)
     assert q.run_job(ws,job['id'])['status']=='COMPLETED' and engine.calls==1
     assert q.library(ws)[0]['lecture_id']=='RAI-L13'
+
+
+def titled(title, day, **extra):
+    return {'id': f'event-{day}', 'title': title, 'courseCode': None, 'lessonNumber': None, 'recordingID': uuid.uuid4().hex,
+            'eligibility': 'SCHEDULED', 'reason': '', 'startsAt': f'2026-10-{day:02d}T08:00:00Z', 'endsAt': f'2026-10-{day:02d}T10:00:00Z',
+            'timezone': 'UTC', **extra}
+
+
+def test_a_weekly_title_ending_with_a_number_does_not_stop_every_recording(tmp_path):
+    """"FISICA 2" every week is the course name: one audio name for all would block them all in the recorder."""
+    config = {'recordBeforeSeconds': 0, 'recordAfterSeconds': 120, 'outputDirectory': str(tmp_path)}
+    weekly = [titled('FISICA 2', day) for day in (5, 12, 19)]
+    other, numbered = titled('STAT 12', 6), titled('STAT 13', 13, courseCode='STAT', lessonNumber=13)
+    result = {e['id']: e for e in capture.validate_windows([*weekly, other, numbered], config)}
+    assert all(result[e['id']]['uniqueName'] is True for e in weekly)
+    assert not any('uniqueName' in result[e['id']] for e in (other, numbered))
+    # Last week's audio already has the short name: this week's lesson is still recorded, under its own name.
+    (tmp_path / 'STAT_L12.m4a').write_bytes(b'audio')
+    [again] = capture.validate_windows([other], config)
+    assert again['uniqueName'] is True
+    (tmp_path / 'STAT_L12.m4a').unlink()
+    assert 'uniqueName' not in capture.validate_windows([again], config)[0]

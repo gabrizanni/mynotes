@@ -14,7 +14,7 @@ def test_image_limit_global_course_and_explicit_unset(limit):
 
 @pytest.mark.parametrize("limit", [-1, True, False, 1.5, "3", [], {}])
 def test_image_limit_rejects_invalid_values(limit):
-    with pytest.raises(ConfigurationError, match="image_limit"):
+    with pytest.raises(ConfigurationError, match="numero massimo di immagini"):
         normalize_style_profile({"image_limit": limit}, partial=True)
 
 

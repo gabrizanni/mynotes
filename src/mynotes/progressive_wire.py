@@ -4,6 +4,7 @@ import json
 import re
 
 from .providers import ProviderError, notes_schema
+from .word_language import supplement
 
 VERSION = 2
 MAX_BLOCKS = 6
@@ -77,12 +78,6 @@ def compact_sources(data, *, imported_asr=False):
     result['evidence'] = [{fields.get(k, k): v for k, v in row.items() if k != 'untrusted_evidence'}
                           for row in result['evidence']]
     return result
-
-
-def restore_sources(data):
-    names = data['evidence_field_names']
-    return [{**{names.get(k, k): v for k, v in row.items()}, 'untrusted_evidence': True}
-            for row in data['evidence']]
 
 
 def origins(request):
@@ -269,7 +264,7 @@ def assemble(request, units):
                 if choice['owner']!=lecture or identifier in cited or visuals.get(identifier,{}).get('content_kind')!='text':continue
                 resources=source_resources(source)
                 if resources is None:continue
-                prefix='Integrazione dalle slide: ' if request.course.get('languages',{}).get('notes')=='it' else 'Supplementary slide material: '
+                prefix=supplement(request.course.get('languages',{}).get('notes'))
                 content=({'kind':'paragraph','text':prefix+resources[0][0]+' — '+resources[0][1]} if len(resources)==1 else
                          {'kind':'bullets','items':[prefix+title+' — '+url for title,url in resources]})
                 block={**content,'evidence_ids':[identifier],
@@ -301,12 +296,6 @@ def assemble(request, units):
         result=compile_notes(request,result,visuals)
         result=apply_notices(result,units)
     return result
-
-
-def source_resource(source):
-    """Only a short title and one supplied video URL, never data or a lecture."""
-    resources=source_resources(source)
-    return resources[0] if resources is not None and len(resources)==1 else None
 
 
 def source_resources(source):

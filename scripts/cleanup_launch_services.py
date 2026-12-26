@@ -9,7 +9,7 @@ import subprocess
 from pathlib import Path
 
 LSREGISTER = Path('/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister')
-MAIN = 'com.gabrizanni.mynotes'
+MAIN = 'io.github.gabrizanni.mynotes.desktop'
 CAPTURE = 'com.gabrizanni.mynotes-capture'
 
 
@@ -23,16 +23,19 @@ def registered_apps(dump: str):
             path = None
 
 
+def identifier_of(app: Path) -> str | None:
+    try:
+        return plistlib.loads((app / 'Contents/Info.plist').read_bytes()).get('CFBundleIdentifier')
+    except (OSError, plistlib.InvalidFileException):
+        return None
+
+
 def canonical_apps(app_home: Path, main_app: Path | None):
     result = {}
     for identifier, path in [(CAPTURE, app_home / 'current/MyNotes Capture.app'), (MAIN, main_app)]:
         if path is None:
             continue
-        try:
-            info = plistlib.loads((path / 'Contents/Info.plist').read_bytes())
-        except (OSError, plistlib.InvalidFileException):
-            continue
-        if info.get('CFBundleIdentifier') == identifier:
+        if identifier_of(path) == identifier:
             result[identifier] = path.resolve()
     return result
 
@@ -61,9 +64,8 @@ def cleanup(app_home: Path, main_app: Path | None, *, registry=LSREGISTER, run=s
 
 def refresh():
     home = Path.home()
-    main = home / 'Applications/MyNotes.app'
-    if not main.is_dir():
-        main = Path('/Applications/MyNotes.app')
+    # The app of 0.4 is called MyNotes too: in the other folder it is not the one to keep.
+    main = next((app for app in (Path('/Applications/MyNotes.app'), home / 'Applications/MyNotes.app') if identifier_of(app) == MAIN), None)
     return cleanup(home / 'Library/Application Support/MyNotes/app', main)
 
 

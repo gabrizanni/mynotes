@@ -11,7 +11,7 @@ onboarding; return to any missing setup only when needed. Model preferences use 
 --model MODEL --effort EFFORT` to change the shared default without clearing explicit role overrides. Changes apply to new chats and new writing jobs; resume preserves its original settings.
 Use `mynotes models --provider PROVIDER --json` to show available catalog choices,
 their preset/default effort, selected effort and availability evidence. Keep the
-three exact presets visible: Gemini Flash 3.8 High, Gemini Flash 3.8 Medium,
-GPT Terra High. Never invent additional models or account access; discovery
+presets it returns visible: they are the mid-priced models MyNotes is built for.
+Never invent additional models or account access; discovery
 must not generate notes. An empty
 MODEL restores the agent's default. Do not claim the current chat changed model.

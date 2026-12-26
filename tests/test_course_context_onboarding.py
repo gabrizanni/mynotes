@@ -31,7 +31,7 @@ def test_one_course_answer_reaches_saved_settings_and_generation_context(workspa
                    "preferences": {"persistent_instructions": ["Schemi finali e massimo 3 figure pertinenti per lezione."]}}
     assert main(["course", "add", "--workspace", str(workspace.root), "--name", "Financial Mathematics",
                  "--context-answer", answer, "--settings-json", json.dumps(interpreted)]) == 0
-    course = json.loads(capsys.readouterr().out)
+    course = json.loads(capsys.readouterr().out)["course"]
     saved = workspace.configuration_store().load()
     assert len(saved["courses"]) == 1
     assert course["context"] == answer
@@ -45,24 +45,32 @@ def test_one_course_answer_reaches_saved_settings_and_generation_context(workspa
     context = _context(request)
     assert "Financial Mathematics" in context and "Discounting" in context and "massimo 3" in context
     instructions = " ".join(_editorial_instructions(style, "it"))
-    assert "Write detailed" in instructions and "Prefer connected paragraphs" in instructions
-    assert "maximum, not a quota" in instructions
+    assert "in full detail" in instructions and "Prefer connected paragraphs" in instructions
 
 
-def test_updating_course_context_merges_only_supplied_preferences(workspace, tmp_path):
+def test_a_name_that_is_already_there_changes_nothing_and_an_edit_merges_only_what_it_says(workspace, tmp_path, capsys):
     first = add_first_course(workspace, "Design Methods", "it", context_answer="Cases with a final project",
                              course_settings={"kind": "cases", "assessment": "Final project",
-                                              "style": {"image_policy": "explanatory", "writing_style": "detailed"}})
-    other = add_first_course(workspace, "Applied Statistics", "en")
+                                              "style": {"image_policy": "explanatory", "writing_style": "detailed"}})["course"]
+    other = add_first_course(workspace, "Applied Statistics", "en")["course"]
     old_candidate = workspace.runs_dir / (first["code"] + "-L01") / "candidate.json"
     old_candidate.parent.mkdir(parents=True)
     old_candidate.write_text("keep previous candidate")
-    updated = add_first_course(workspace, "design methods", context_answer="Prefer more outlines now",
-                               course_settings={"style": {"list_density": "list_first"}})
+    before, history = workspace.configuration_path.read_bytes(), workspace.configuration_store().history()
+    again = add_first_course(workspace, "design methods", "en", materials=str(tmp_path), recordings=str(tmp_path), context_answer="Prefer more outlines now",
+                             course_settings={"style": {"list_density": "list_first"}})
+    assert (again["status"], again["code"], again["name"], again["course"]) == ("EXISTS", first["code"], "Design Methods", first)
+    assert "Design Methods" in again["message"] and "Non è cambiato nulla" in again["message"]
+    assert workspace.configuration_path.read_bytes() == before and workspace.configuration_store().history() == history
+    patch = tmp_path / "patch.json"
+    patch.write_text(json.dumps({"context": "Prefer more outlines now", "style": {"list_density": "list_first"}, "languages": {"lesson": "it"}}))
+    assert main(["course", "edit", first["code"], "--file", str(patch), "--workspace", str(workspace.root)]) == 0
+    capsys.readouterr()
     saved = workspace.configuration_store().load()
+    updated = saved["courses"][0]
     assert updated["code"] == first["code"] and updated["folders"] == first["folders"]
     assert updated["assessment"] == "Final project"
-    assert updated["languages"] == first["languages"]
+    assert updated["languages"] == {"lesson": "it", "notes": "it"} and updated["context"] == "Prefer more outlines now"
     assert updated["style"]["image_policy"] == "explanatory"
     assert updated["style"]["writing_style"] == "detailed"
     assert updated["style"]["list_density"] == "list_first"
@@ -72,7 +80,7 @@ def test_updating_course_context_merges_only_supplied_preferences(workspace, tmp
 
 def test_explicit_lecture_language_is_used_for_transcription(workspace):
     course = add_first_course(workspace, "History", "en", context_answer="Lezioni in italiano, appunti in inglese",
-                             course_settings={"languages": {"lesson": "it"}})
+                             course_settings={"languages": {"lesson": "it"}})["course"]
     assert course["languages"] == {"lesson": "it", "notes": "en"}
     assert course["transcription"]["language"] == "it"
 

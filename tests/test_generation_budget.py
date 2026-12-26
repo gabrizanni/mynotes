@@ -148,7 +148,7 @@ def test_other_adapters_share_phase_limit_and_report_actual_residual(tmp_path, m
     def timeout(command, **kwargs):
         calls.append(kwargs['timeout'])
         raise subprocess.TimeoutExpired(command,kwargs['timeout'])
-    monkeypatch.setattr(providers.subprocess,'run',timeout)
+    monkeypatch.setattr(providers, 'run_leashed',timeout)
     expected = math.inf if remaining is None else remaining
     with pytest.raises(providers.ProviderTimeoutError,match=f'{provider} writing phase exceeded its remaining {expected:.1f}-second'):
         adapter_class().generate(request)

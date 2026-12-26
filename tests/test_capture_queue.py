@@ -69,7 +69,8 @@ def test_name_only_course_preserves_onboarding_and_existing_settings(ws):
 def test_queue_and_library_read_only_with_no_audio_hashing(ws, monkeypatch):
     audio(ws)
     before={str(p) for p in ws.root.rglob('*')}
-    monkeypatch.setattr(q,'file_sha256',lambda p:pytest.fail('Library must not hash audio'))
+    from mynotes import recording_library
+    monkeypatch.setattr(recording_library,'file_sha256',lambda p:pytest.fail('Library must not hash audio'))
     assert q.status(ws)['jobs']==[]
     assert q.library(ws)[0]['status']=='NOT_STARTED'
     assert {str(p) for p in ws.root.rglob('*')}==before

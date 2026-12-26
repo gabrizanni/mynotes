@@ -16,7 +16,7 @@ from test_agy_parts import request,portion,_fake_session
 
 def test_one_network_recovery_saves_init_before_first_portion(tmp_path,monkeypatch):
     req=request(tmp_path);calls=[];waits=[]
-    monkeypatch.setattr(a,'provider_executable',lambda _:sys.executable)
+    monkeypatch.setattr(a.providers,'provider_executable',lambda _:sys.executable)
     monkeypatch.setattr(a.time,'sleep',lambda n:waits.append(n))
     def run(command,prompt,accept,**kw):
         calls.append((list(command),prompt))
@@ -36,7 +36,7 @@ def test_one_network_recovery_saves_init_before_first_portion(tmp_path,monkeypat
 
 @pytest.mark.parametrize('failure',[ProviderQuotaError('quota exhausted'),ProviderError('invalid source')])
 def test_non_network_error_does_not_retry(tmp_path,monkeypatch,failure):
-    calls=[];monkeypatch.setattr(a,'provider_executable',lambda _:sys.executable)
+    calls=[];monkeypatch.setattr(a.providers,'provider_executable',lambda _:sys.executable)
     def run(*args,**kwargs):calls.append(1);raise failure
     monkeypatch.setattr(a,'run_session',run)
     with pytest.raises(type(failure)):a.generate_parts(request(tmp_path))
@@ -44,7 +44,7 @@ def test_non_network_error_does_not_retry(tmp_path,monkeypatch,failure):
 
 
 def test_second_network_failure_stops_across_resumes(tmp_path,monkeypatch):
-    calls=[];monkeypatch.setattr(a,'provider_executable',lambda _:sys.executable);monkeypatch.setattr(a.time,'sleep',lambda _:None)
+    calls=[];monkeypatch.setattr(a.providers,'provider_executable',lambda _:sys.executable);monkeypatch.setattr(a.time,'sleep',lambda _:None)
     def run(*args,**kwargs):calls.append(1);raise ProviderTransportError('broken pipe')
     monkeypatch.setattr(a,'run_session',run)
     with pytest.raises(ProviderTransportError):a.generate_parts(request(tmp_path))
@@ -69,7 +69,7 @@ def test_targeted_insert_preserves_all_existing_blocks_and_stops_paid_retry(tmp_
     plan=plan_batch(ws,'OPS',[1],selection=selection);packs,sources,inventory=_packs(ws,['OPS-L01'])
     from mynotes.providers import RequestedModel
     runtime={**plan,'packs':packs,'sources':sources,'inventory':inventory,'requested':RequestedModel(**plan['requested_model'])}
-    req,maps=_request(runtime,['OPS-L01'],tmp_path/'run',[]);notes=notes_for(req,'OPS-L01')
+    req,maps=_request(runtime,['OPS-L01'],tmp_path/'batches/one/run',[]);notes=notes_for(req,'OPS-L01')
     original_image=tmp_path/'source-image.png';original_image.write_bytes(b'verified source image')
     staged_image=req.run_dir/'visuals/source-image.png'
     req=replace(req,source_pack={**req.source_pack,'visuals':[{'evidence_id':'S002','image_path':str(staged_image),
@@ -132,7 +132,7 @@ def test_reuse_survives_module_only_change_but_not_changed_sources(tmp_path,monk
     from mynotes import providers,batch
     ws,deck,sel=workspace_and_deck(tmp_path,lessons=1,slides=2)
     config=ws.configuration_store().load();config['providers']['configured']['agy']={'model':'test-model','effort':'high'};ws.configuration_store().save(config)
-    commands=[];monkeypatch.setenv('MYNOTES_AGY_PARTS','1');monkeypatch.setattr(providers,'provider_executable',lambda _:sys.executable);monkeypatch.setattr(a,'provider_executable',lambda _:sys.executable)
+    commands=[];monkeypatch.setenv('MYNOTES_AGY_PARTS','1');monkeypatch.setattr(providers,'provider_executable',lambda _:sys.executable);monkeypatch.setattr(a.providers,'provider_executable',lambda _:sys.executable)
     monkeypatch.setattr(providers,'AGY_INLINE_CONTEXT_BYTES',0)
     class Writer:
         def generate(self,req):
@@ -319,7 +319,7 @@ def test_transport_receipt_overrides_unrecorded_citation_edits(tmp_path,monkeypa
     from mynotes.batch_recovery import certify_response
     ws,_,sel=workspace_and_deck(tmp_path,lessons=1,slides=2)
     config=ws.configuration_store().load();config['providers']['configured']['agy']={'model':'test-model','effort':'high'};ws.configuration_store().save(config)
-    monkeypatch.setenv('MYNOTES_AGY_PARTS','1');monkeypatch.setattr(providers,'provider_executable',lambda _:sys.executable);monkeypatch.setattr(a,'provider_executable',lambda _:sys.executable)
+    monkeypatch.setenv('MYNOTES_AGY_PARTS','1');monkeypatch.setattr(providers,'provider_executable',lambda _:sys.executable);monkeypatch.setattr(a.providers,'provider_executable',lambda _:sys.executable)
     plan=plan_batch(ws,'OPS',[1],selection=sel,provider='agy');packs,sources,inventory=_packs(ws,['OPS-L01'])
     from mynotes.providers import RequestedModel
     runtime={**plan,'packs':packs,'sources':sources,'inventory':inventory,'requested':RequestedModel(**plan['requested_model'])}

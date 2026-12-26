@@ -16,7 +16,7 @@ internal sealed record Lesson(
     string Id, string SourceID, string? CourseCode, int? LessonNumber, DateTimeOffset StartsAt,
     DateTimeOffset EndsAt, DateTimeOffset RecordAt, DateTimeOffset StopAt, string Timezone,
     string Title, string Eligibility, string Reason, string? RecordingID = null,
-    string? TranscriptionLanguage = null)
+    string? TranscriptionLanguage = null, bool? UniqueName = null, string? ReasonCode = null)
 {
     private static readonly Regex ShortTitle = new(@"^([A-Z][A-Z0-9]{1,15})[ _-]+(?:L[ _-]*)?([0-9]{1,3})$");
     private static readonly Regex Course = new(@"^[A-Z0-9]+$");
@@ -26,6 +26,9 @@ internal sealed record Lesson(
     {
         get
         {
+            // Set by the engine when several recordings would share the short title's name.
+            if (UniqueName == true && RecordingID is not null)
+                return LegacyStem;
             var match = ShortTitle.Match(Title.Trim());
             if (match.Success && int.TryParse(match.Groups[2].Value, out var number)
                 && number is >= 1 and <= 999 && (LessonNumber is null || LessonNumber == number))
@@ -70,19 +73,39 @@ internal sealed record Lesson(
             && EndsAt - StartsAt <= TimeSpan.FromHours(12) && StopAt - RecordAt <= TimeSpan.FromHours(14);
     }
 
-    internal bool IsCurrent(DateTimeOffset now) => Eligibility == "SCHEDULED" && RecordAt <= now && now < EndsAt;
+    /// <summary>The timetable has put another lesson over this one, or records another one in its place.</summary>
+    internal bool GaveWay => Eligibility == "CONFLICT" || ReasonCode is "SAME_LESSON" or "OTHER_LESSON";
 
-    internal bool CanResume(Lesson lesson) => Id == lesson.Id && RecordingID == lesson.RecordingID
-        && CourseCode == lesson.CourseCode && LessonNumber == lesson.LessonNumber
-        && RecordAt == lesson.RecordAt && StartsAt == lesson.StartsAt && EndsAt == lesson.EndsAt
-        && StopAt == lesson.StopAt && OutputStem.Equals(lesson.OutputStem, StringComparison.OrdinalIgnoreCase);
+    internal bool IsCurrent(DateTimeOffset now) => Eligibility == "SCHEDULED" && RecordAt <= now && now < EndsAt;
 }
 
 internal sealed record CaptureSession(
     int SchemaVersion, string Id, Lesson Event, string Directory, DateTimeOffset ActualStart,
     DateTimeOffset? ActualStop, string Status, bool Partial, string Reason, string[] Segments,
     string? OutputPath, string DestinationDirectory, double? DurationSeconds, string? RequestID,
-    bool IsTest, string? ExportSHA256 = null, string? ExportTemporaryPath = null);
+    bool IsTest, string? ExportSHA256 = null, string? ExportTemporaryPath = null,
+    bool Stopped = false) // By the student: only the student starts it again.
+{
+    /// <summary>A lesson that moves by less is the same lesson.</summary>
+    private static readonly TimeSpan SameStart = TimeSpan.FromMinutes(15);
+
+    internal bool IsSaved => Status is "COMPLETED" or "PARTIAL";
+
+    /// <summary>
+    /// An attempt counts for the time it was made for: a lesson moved to another time is still to be recorded.
+    /// One that moves by a few minutes, or whose new time this recording already overlaps, is the same lesson.
+    /// </summary>
+    internal bool IsAttemptOf(Lesson item)
+    {
+        if (Event.Id != item.Id)
+            return false;
+        if ((Event.StartsAt - item.StartsAt).Duration() <= SameStart)
+            return true;
+        var from = ActualStart > Event.StartsAt ? ActualStart : Event.StartsAt;
+        var to = ActualStop is { } stop && stop < Event.EndsAt ? stop : Event.EndsAt;
+        return from < item.EndsAt && item.StartsAt < to;
+    }
+}
 
 internal sealed record RequestPayload(Lesson? Event, string? SessionID);
 internal sealed record ControlRequest(
@@ -118,9 +141,9 @@ internal static class CaptureJson
                     File.Move(temporary, path, overwrite: true);
                     break;
                 }
-                catch (IOException error) when ((error.HResult & 0xffff) == 32 && attempt < 5)
+                catch (Exception error) when (attempt < 5 && (error is UnauthorizedAccessException || (error is IOException && (error.HResult & 0xffff) == 32)))
                 {
-                    // Python readers open these short-lived snapshots without FILE_SHARE_DELETE.
+                    // Python readers open these short-lived snapshots without FILE_SHARE_DELETE: Windows calls it "access denied".
                     Thread.Sleep(20 * (attempt + 1));
                 }
             }
@@ -141,7 +164,9 @@ internal static class CaptureLease
         try
         {
             // Uses the same first-byte range as MyNotes' Python LockFileEx wrapper.
-            stream.Lock(0, 1);
+            // .NET has no range locks on macOS, where only the tests run.
+            if (!OperatingSystem.IsMacOS())
+                stream.Lock(0, 1);
             return stream;
         }
         catch

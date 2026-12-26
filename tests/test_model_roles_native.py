@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from mynotes.preferences import model_preferences, save_model_preferences, save_preferences
 from mynotes.workspace import Workspace
+from swift_modules import module_cache
 
 pytestmark=pytest.mark.skipif(sys.platform!='darwin' or not shutil.which('swiftc'),reason='macOS Swift required')
 
@@ -21,7 +22,7 @@ print(String(decoding: try JSONEncoder().encode(value), as: UTF8.self))
 ''')
     sources=Path(__file__).parents[1]/'setup/Sources/MyNotesSetup'
     binary=tmp_path/'payload'
-    subprocess.run(['swiftc','-module-cache-path',str(tmp_path/'cache'),str(sources/'ModelChoices.swift'),str(sources/'ModelRoles.swift'),str(driver),'-o',str(binary)],check=True,capture_output=True,text=True)
+    subprocess.run(['swiftc','-module-cache-path',module_cache(),str(sources/'ModelChoices.swift'),str(sources/'ModelRoles.swift'),str(driver),'-o',str(binary)],check=True,capture_output=True,text=True)
     payload=json.loads(subprocess.check_output([str(binary)],text=True))
     assert payload['overrides']['chat'] is None
     assert payload['overrides']['notes']==dict(provider='agy',model='',effort='')
@@ -61,19 +62,19 @@ struct ChatTerminal {
   try setup.savePreferences()
   try await setup.launchChat()
   let fm=FileManager.default
-  let version=setup.runtime.appendingPathComponent("app/versions/0.4.1")
+  let version=setup.runtime.appendingPathComponent("app/versions/0.5.0")
   try fm.createDirectory(at:version,withIntermediateDirectories:true)
   try Data("{}".utf8).write(to:version.appendingPathComponent("installation.json"))
   try fm.createSymbolicLink(at:setup.runtime.appendingPathComponent("app/current"),withDestinationURL:version)
   try JSONSerialization.data(withJSONObject:["version":"0.4.0"]).write(to:setup.runtime.appendingPathComponent("setup.json"))
-  precondition(setup.receiptIsCurrent(expectedVersion:"0.4.1"))
-  precondition(!setup.receiptIsCurrent(expectedVersion:"0.4.2"))
+  precondition(setup.receiptIsCurrent(expectedVersion:"0.5.0"))
+  precondition(!setup.receiptIsCurrent(expectedVersion:"0.5.1"))
  }
 }
 ''')
     binary=tmp_path/'settings-bridge'
     paths=[p for p in sources.glob('*.swift') if p.name not in {'App.swift','ChatTerminal.swift'}]
-    compiled=subprocess.run(['swiftc','-parse-as-library','-module-cache-path',str(tmp_path/'cache'),*[str(p) for p in paths],str(app),str(stub),str(driver),'-o',str(binary)],capture_output=True,text=True)
+    compiled=subprocess.run(['swiftc','-wmo','-parse-as-library','-module-cache-path',module_cache(),*[str(p) for p in paths],str(app),str(stub),str(driver),'-o',str(binary)],capture_output=True,text=True)
     assert compiled.returncode==0,compiled.stderr[-6000:]
     (tmp_path/'runtime').mkdir()
     environment=dict({key:os.environ[key] for key in ('PATH','TMPDIR','USER') if key in os.environ}, HOME=str(tmp_path), MYNOTES_HOME=str(tmp_path/'runtime'),MYNOTES_WORKSPACE=str(ws.root),MYNOTES_PREFIX=str(prefix),MYNOTES_MODEL_PRESETS=str(root/'src/mynotes/resources/model-presets.json'),ROLE_TEST_CHAT_SCRIPT=str(tmp_path/'chat-script.txt'))

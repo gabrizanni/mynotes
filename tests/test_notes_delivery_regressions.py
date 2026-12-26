@@ -72,7 +72,7 @@ def test_failed_envelope_cannot_trigger_whole_job_restart_on_resume(tmp_path):
         generate_batch(ws, 'OPS', [1, 2], autonomous_organization=True,
                        budgets=VERIFIED, provider_adapter=writer)
     identifier = next((ws.runs_dir / '_batches').iterdir()).name
-    with pytest.raises(WorkflowError, match='no automatic whole-lesson restart'):
+    with pytest.raises(WorkflowError, match='per non consumare quota due volte'):
         generate_batch(ws, 'OPS', [1, 2], autonomous_organization=True,
                        budgets=VERIFIED, provider_adapter=writer, batch_id=identifier)
     assert writer.calls == 1
@@ -97,7 +97,7 @@ def test_updating_program_cannot_reset_failed_whole_writing_guard(tmp_path, monk
             marker.unlink()  # Construct the previous guard format.
     original = batch.file_sha256
     monkeypatch.setattr(batch, 'file_sha256', lambda p: 'updated-provider-module' if str(p).endswith('/providers.py') else original(p))
-    with pytest.raises(WorkflowError, match='no automatic whole-lesson restart'):
+    with pytest.raises(WorkflowError, match='per non consumare quota due volte'):
         generate_batch(ws, 'OPS', [1, 2], autonomous_organization=True,
                        provider_adapter=writer, batch_id=root.name)
     assert writer.calls == 1
@@ -122,7 +122,6 @@ def test_joint_portions_reach_two_words_and_resume_without_another_session(tmp_p
     commands = []
     monkeypatch.setenv('MYNOTES_AGY_PARTS', '1')
     monkeypatch.setattr(providers, 'provider_executable', lambda _: sys.executable)
-    monkeypatch.setattr(agy_parts, 'provider_executable', lambda _: sys.executable)
     monkeypatch.setattr(publication, '_render_and_validate', fake_render)
     monkeypatch.setattr(batch_documents, '_render_and_validate', fake_render)
     def session(command, prompt, accept, **kwargs):
@@ -213,6 +212,8 @@ def pdf_fixture(path, *, x=50, y=750, text='Ordinary text'):
     data += b''.join(f'{offset:010} 00000 n \n'.encode() for offset in offsets[1:])
     data += f'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF'.encode()
     path.write_bytes(data)
+    from docx import Document
+    Document().save(path.with_name('input.docx'))
 
 
 @pytest.mark.parametrize('x,text,rejected', [(50, 'Ordinary text', False), (540, 'Outside printable area', True), (50, '', True)])
@@ -304,6 +305,9 @@ def test_long_english_recaps_are_collected_for_one_bounded_correction():
     maps = {l: {'S001': 'S001'} for l in ['OPS-L01', 'OPS-L02']}
     assert len(recap_language_defects(response, {'style': {'recap_language': 'it'}}, list(maps), maps)) == 2
     assert not recap_language_defects(response, {'style': {'recap_language': 'en'}}, list(maps), maps)
+    same = {'style': {'recap_language': 'same_as_notes'}}
+    assert len(recap_language_defects(response, {**same, 'course': {'languages': {'notes': 'it'}}}, list(maps), maps)) == 2
+    assert not recap_language_defects(response, {**same, 'course': {'languages': {'notes': 'en'}}}, list(maps), maps)
 
 
 def test_visual_can_follow_a_replaced_anchor_without_rewriting_other_blocks():

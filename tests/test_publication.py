@@ -6,13 +6,16 @@ from pathlib import Path
 
 import pytest
 from docx import Document
+from docx.oxml.ns import qn
 from docx.shared import Cm, Pt, RGBColor
 from PIL import Image
 
+from mynotes import publication
 from mynotes.configuration import course_template
 from mynotes.publication import (
     PublicationError,
     append_equation,
+    append_note_blocks,
     build_word_candidate,
     publication_history,
     publish_word_candidate,
@@ -92,11 +95,50 @@ def test_real_agy_mathbb_and_inline_math_stay_native(tmp_path, monkeypatch) -> N
     assert document.part.element.xpath('//m:r[m:rPr/m:scr[@m:val="double-struck"]]/m:t')
 
 
-def test_unsupported_formula_blocks_candidate(tmp_path, monkeypatch) -> None:
-    workspace, _ = prepared(tmp_path, formula=r"\begin{matrix}a\end{matrix}")
+def test_inline_math_delimiters_never_reach_the_page() -> None:
+    from mynotes.publication import _new_document
+    document = _new_document({"code": "OPS", "name": "Operations"}, {})
+    before = len(document.paragraphs)
+    append_note_blocks(document, {"blocks": [{"kind": "paragraph", "evidence_ids": [], "text": text} for text in (
+        r"Utilization is \(\rho = \lambda/(c\mu)\) and it costs $5 to $10.", r"The limit is $Q^*$ and then $0, 1, 2$ follow.")]}, {"visuals": []})
+    assert document.part.element.xml.count("</m:oMath>") == 3
+    assert [p.text for p in document.paragraphs[before:]] == ["Utilization is  and it costs $5 to $10.", "The limit is  and then  follow."]
+
+
+@pytest.mark.parametrize("text,plain,formulas", [
+    ("Il ricavo è $R =$ «prezzo per quantità».", "Il ricavo è  «prezzo per quantità».", 1),
+    ("La condizione $p \\geq$ costo marginale.", "La condizione  costo marginale.", 1),
+    ("Somma $x + $y$ e basta.", "Somma $x +  e basta.", 1),
+    ("Costa $5 = $10 meno lo sconto.", "Costa $5 = $10 meno lo sconto.", 0),
+    ("Un modello da $250$M parametri.", "Un modello da M parametri.", 1),
+    ("Tra $5 e $10M di ricavi, o $5-$10M.", "Tra $5 e $10M di ricavi, o $5-$10M.", 0),
+    ("Vale $a=$b oppure no.", "Vale $a=$b oppure no.", 0),
+])
+def test_a_formula_that_goes_on_in_words_is_a_formula(text, plain, formulas):
+    paragraph = Document().add_paragraph()
+    publication._append_inline(paragraph, text)
+    assert paragraph.text == plain and len(paragraph._p.findall(qn("m:oMath"))) == formulas
+
+
+def test_introductions_of_lists_and_tables_are_written() -> None:
+    from mynotes.publication import _new_document
+    document = _new_document({"code": "OPS", "name": "Operations"}, {})
+    append_note_blocks(document, {"blocks": [
+        {"kind": "bullets", "text": "Three causes matter.", "items": ["One"], "evidence_ids": []},
+        {"kind": "table", "text": "Costs by plant.", "rows": [["A"], ["B"]], "evidence_ids": []}]}, {"visuals": []})
+    text = [p.text for p in document.paragraphs]
+    assert text.index("Three causes matter.") < text.index("One") < text.index("Costs by plant.")
+
+
+def test_unsupported_formula_is_delivered_as_text_with_a_point(tmp_path, monkeypatch) -> None:
+    workspace, _ = prepared(tmp_path, formula=r"\begin{tikzcd}a\end{tikzcd}")
     monkeypatch.setattr("mynotes.publication._render_and_validate", fake_render)
+    result = build_word_candidate(workspace, "OPS7-L01")
+    assert any(r"\begin{tikzcd}a\end{tikzcd}" in p.text for p in Document(result["candidate"]).paragraphs)
+    assert [row["code"] for row in result["review_points"]] == ["formula"]
+    # A caller that needs an exact equation still gets the error.
     with pytest.raises(PublicationError, match="Unsupported formula"):
-        build_word_candidate(workspace, "OPS7-L01")
+        append_equation(Document(), r"\begin{tikzcd}a\end{tikzcd}")
 
 
 def test_build_embeds_visual_and_publish_backup_restore(tmp_path, monkeypatch) -> None:
@@ -124,6 +166,30 @@ def test_build_embeds_visual_and_publish_backup_restore(tmp_path, monkeypatch) -
     assert len(history) == 1 and history[0]["sha256"] == original
     restored = restore_backup(workspace, history[0]["backup_id"])
     assert restored["status"] == "RESTORED" and file_sha256(target) == original
+
+
+def test_a_backup_is_read_in_a_copy_that_the_student_may_write_in(tmp_path, monkeypatch, capsys) -> None:
+    from mynotes.cli import main
+    workspace, target = prepared(tmp_path)
+    target.parent.mkdir(parents=True); Document().save(target)
+    monkeypatch.setattr("mynotes.publication._render_and_validate", fake_render)
+    publish_word_candidate(workspace, "OPS7-L01", Path(build_word_candidate(workspace, "OPS7-L01")["candidate"]))
+    backup, = publication_history(workspace, "OPS7")
+    word = file_sha256(target)
+
+    def copy() -> Path:
+        assert main(["restore", backup["backup_id"], "--copy", "--workspace", str(workspace.root)]) == 0
+        answer = json.loads(capsys.readouterr().out)
+        assert answer["status"] == "COPIED" and file_sha256(Path(answer["output"])) == backup["sha256"]
+        return Path(answer["output"])
+
+    first = copy()
+    assert first.name.startswith("OPS7 20") and copy() == first != Path(backup["path"])
+    first.write_bytes(b"What the student wrote in the copy.")
+    assert copy() != first and first.read_bytes() == b"What the student wrote in the copy."
+    # Reading changes nothing: the course Word, the list and the backup are what they were.
+    assert file_sha256(target) == word and publication_history(workspace, "OPS7") == [backup]
+    assert restore_backup(workspace, backup["backup_id"])["status"] == "RESTORED"
 
 
 def test_external_edit_after_build_blocks_publish(tmp_path, monkeypatch) -> None:
@@ -210,6 +276,7 @@ def test_rendered_source_ids_stay_in_metadata_and_caption_uses_description(tmp_p
     assert _display_source_citations('Evidence (S001, T002).',['S001','T002'])=='Evidence.'
     assert _display_source_citations('Value (S001, T999).',['S001','T002'])=='Value (S001, T999).'
     assert _display_source_citations('Keep (37%) and ($1).',['S001'])=='Keep (37%) and ($1).'
+    assert _display_source_citations('Several meanings (S001–S002).',['S001','S002'])=='Several meanings.'
     assert _display_source_citations('Code `(T002)` and math $f(T002)$.',['T002'])=='Code `(T002)` and math $f(T002)$.'
     image=tmp_path/'graph.png';Image.new('RGB',(50,50),'orange').save(image)
     notes={'blocks':[{'kind':'paragraph','text':'Evidence (S001, T002).','evidence_ids':['S001','T002']},
@@ -308,6 +375,29 @@ def test_study_profile_uses_neutral_template_and_character_style(tmp_path, monke
     regular_bold = next(run for paragraph in document.paragraphs for run in paragraph.runs if run.text == "service")
     assert regular_bold.bold and regular_bold.font.color.rgb != RGBColor(0xED, 0x7D, 0x31)
     assert "Why hold stock?" in "\n".join(paragraph.text for paragraph in document.paragraphs)
+
+
+@pytest.mark.parametrize("language, recap, title, caption, closing", [
+    ("en", "it", "Lecture 3: Scorte", "Figure — Costi. (deck.pdf, page 2)", "Riepilogo in italiano"),
+    ("en", "same_as_notes", "Lecture 3: Scorte", "Figure — Costi. (deck.pdf, page 2)", "Recap"),
+    ("it", "it", "Lezione 3: Scorte", "Figura — Costi. (deck.pdf, pagina 2)", "Riepilogo"),
+    ("it", "same_as_notes", "Lezione 3: Scorte", "Figura — Costi. (deck.pdf, pagina 2)", "Riepilogo"),
+    ("it", "en", "Lezione 3: Scorte", "Figura — Costi. (deck.pdf, pagina 2)", "Recap in English"),
+])
+def test_fixed_labels_follow_the_language_of_the_notes(tmp_path, language, recap, title, caption, closing):
+    from mynotes.publication import _append_block, _new_document
+    from PIL import Image
+    image = tmp_path / "graph.png"; Image.new("RGB", (50, 50), "orange").save(image)
+    for written in ("Scorte", "Lezione 3: Scorte", "Lecture 3 - Scorte"):
+        document = _new_document({}, {})
+        _append_block(document, {"lecture_id": "OPS-L03", "title": written, "blocks": [
+            {"kind": "visual", "visual_id": "S001", "text": "Costi.", "evidence_ids": ["S001"]},
+            {"kind": "recap", "text": "Fine.", "evidence_ids": ["S001"]}],
+            "visual_decisions": [{"evidence_id": "S001", "decision": "include", "reason": "x"}]},
+            {"visuals": [{"evidence_id": "S001", "image_path": str(image), "source_file": "deck.pdf", "page": 2}]},
+            language=language, recap_language=recap)
+        texts = [paragraph.text for paragraph in document.paragraphs]
+        assert title in texts and caption in texts and closing in texts
 
 
 def test_style_preview_is_self_contained_and_preferences_change_output(tmp_path) -> None:

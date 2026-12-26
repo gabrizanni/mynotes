@@ -1,31 +1,23 @@
 {
   "presets": [
     {
-      "id": "gemini-flash-3.8-high",
+      "id": "gemini-hydrogen-4-medium",
       "provider": "agy",
-      "label": "Gemini Flash 3.8 High",
-      "model": "gemini-3.8-flash-high",
-      "default_effort": "high",
+      "label": "Gemini 4 Hydrogen Medium",
+      "model": "gemini-4-hydrogen-medium",
+      "default_effort": "medium",
       "supported_efforts": [
-        "low",
-        "medium",
-        "high",
-        "xhigh",
-        "max"
+        "medium"
       ]
     },
     {
-      "id": "gemini-flash-3.8-medium",
+      "id": "gemini-hydrogen-4-high",
       "provider": "agy",
-      "label": "Gemini Flash 3.8 Medium",
-      "model": "gemini-3.8-flash-medium",
-      "default_effort": "medium",
+      "label": "Gemini 4 Hydrogen High",
+      "model": "gemini-4-hydrogen-high",
+      "default_effort": "high",
       "supported_efforts": [
-        "low",
-        "medium",
-        "high",
-        "xhigh",
-        "max"
+        "high"
       ]
     },
     {
@@ -35,12 +27,32 @@
       "model": "gpt-6.1-terra",
       "default_effort": "high",
       "supported_efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
+    },
+    {
+      "id": "claude-sonnet-medium",
+      "provider": "claude",
+      "label": "Claude Sonnet Medium",
+      "model": "sonnet",
+      "default_effort": "medium",
+      "supported_efforts": [
+        "low",
+        "medium",
         "high"
       ]
     }
   ],
   "defaults": {
     "codex": "gpt-terra-high",
-    "agy": "gemini-flash-3.8-high"
+    "agy": "gemini-hydrogen-4-high",
+    "claude": "claude-sonnet-medium"
+  },
+  "fallbacks": {
+    "agy": "gemini-hydrogen-4-medium"
   }
 }

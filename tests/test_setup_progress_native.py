@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from swift_modules import module_cache
 
 pytestmark = pytest.mark.skipif(sys.platform != "darwin" or shutil.which("swiftc") is None, reason="macOS Swift compiler required")
 
@@ -26,7 +27,7 @@ if let view = SetupProgressPresentation.read(state, modifiedAt: date("modified")
 ''')
     helper = Path(__file__).parents[1] / "setup/Sources/MyNotesSetup/SetupProgress.swift"
     binary = root / "progress-test"
-    compiled = subprocess.run([shutil.which("swiftc"), str(helper), str(main), "-o", str(binary)], capture_output=True, text=True)
+    compiled = subprocess.run([shutil.which("swiftc"), "-module-cache-path", module_cache(), str(helper), str(main), "-o", str(binary)], capture_output=True, text=True)
     assert compiled.returncode == 0, compiled.stderr
     def read(state, *, now=1_700_000_100, modified=1_700_000_100, started=1_700_000_000):
         result = subprocess.run([str(binary)], input=json.dumps({"state": state, "now": now, "modified": modified, "started": started}), capture_output=True, text=True)

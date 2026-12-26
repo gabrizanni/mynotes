@@ -230,10 +230,15 @@ def test_codex_adapter_uses_structured_read_only_cli_and_logs_attempt(tmp_path, 
         final = Path(command[command.index("--output-last-message") + 1])
         atomic_json_write(final, valid_notes())
         return subprocess.CompletedProcess(command, 0, '{"type":"turn.completed","usage":{"total_tokens":42}}\n', "")
-    monkeypatch.setattr("mynotes.providers.subprocess.run", fake_run)
+    monkeypatch.setattr("mynotes.providers.run_leashed", fake_run)
     response = CodexAdapter().generate(request)
     assert "--sandbox" in captured and captured[captured.index("--sandbox") + 1] == "read-only"
+    assert 'web_search="disabled"' in captured and "features.apps=false" in captured, "no way out for what a source asks"
+    assert "features.shell_tool=false" in captured, "the writer runs no commands: the sandbox alone still reads the whole disk"
     assert "--output-schema" in captured and 'model_reasoning_effort="medium"' in captured
+    # The agent's own instructions are those of a programmer who answers in few words: a lesson lost a quarter of its length.
+    [own] = [value for value in captured if value.startswith("model_instructions_file=")]
+    assert "study notes" in Path(json.loads(own.partition("=")[2])).read_text() and 'model_verbosity="high"' in captured
     assert response.usage["total_tokens"] == 42
     assert Path(response.attempt_path).is_file()
 
@@ -313,11 +318,11 @@ def test_editorial_prompt_is_self_contained_and_reflects_course_style() -> None:
         style={"writing_style": "detailed", "list_density": "prose_first", "image_policy": "none", "question_count": 2, "recap": False},
     )
     prompt = _prompt(request)
-    assert "configured notes language (it)" in prompt
-    assert "detailed, connected explanations" in prompt
+    assert "Write the lesson in Italian" in prompt
+    assert "in full detail" in prompt
     assert "Prefer connected paragraphs" in prompt
     assert "Do not include images" in prompt
-    assert "between one and 2 qa blocks" in prompt
+    assert "write 2 qa blocks, or fewer" in prompt
     assert "Word adds the numbering" in prompt
     assert "Do not add a recap block" in prompt
     assert "review_questions" in notes_schema()["required"]
@@ -325,16 +330,16 @@ def test_editorial_prompt_is_self_contained_and_reflects_course_style() -> None:
     assert "source-supported technical terms" in prompt
     assert "ordinary black emphasis" in prompt and "fixed density" in prompt
     assert "bold orange throughout the narrative" in prompt
-    assert "do not turn an ordinary set of concepts or bullet points into a table" in prompt
+    assert "Do not turn an ordinary set of concepts or bullet points into a table" in prompt
     assert {"overview", "qa"} <= set(notes_schema()["properties"]["blocks"]["items"]["properties"]["kind"]["enum"])
     same_language = _prompt(ProviderRequest(
         "OPS7-L01", {"name": "Operations", "languages": {"notes": "en"}}, {},
         RequestedModel("agy", "gemini-test", "high", "standard"),
         style={"recap": True, "recap_language": "same_as_notes", "question_language": "it", "freeform_preferences": "Use simple terms."},
     ))
-    assert "one concise recap block written entirely in en" in same_language
-    assert "retain their original wording and language" in same_language
-    assert "additional question and answer in it" in same_language
+    assert "one concise recap block written entirely in English" in same_language
+    assert "keep their original wording and language" in same_language
+    assert "if the sources do not support so many, in Italian:" in same_language
     assert "Do not add a 'Question 1' prefix" in same_language
     assert "Use simple terms." in same_language
 
@@ -468,9 +473,11 @@ def test_black_emphasis_is_distinct_from_bold_orange_terms(tmp_path) -> None:
     # Writing remains reviewable and saved legacy candidates still build.
     assert _validate_candidate_notes(candidate, "OPS7-L01", pack, style=style, final_phase=False)
     assert _validate_candidate_notes(candidate, "OPS7-L01", pack)
-    warned = _validate_candidate_notes(candidate, "OPS7-L01", pack, style=style, editorial_warnings=True)
-    assert warned['blocks'][1]['text'] == candidate['blocks'][1]['text']
-    assert 'grassetto' in warned['blocks'][0]['review_comments'][0]
+    # New requests deliver: missing bold is a matter of taste, not a point to review.
+    from mynotes.review_points import collecting
+    with collecting() as points:
+        delivered = _validate_candidate_notes(candidate, "OPS7-L01", pack, style=style)
+    assert delivered['blocks'][1]['text'] == candidate['blocks'][1]['text'] and points == []
     candidate["blocks"][1]["text"] += " **Additional stock has a cost.**"
     assert _validate_candidate_notes(candidate, "OPS7-L01", pack, style=style)
 
@@ -596,7 +603,7 @@ def test_simultaneous_same_lesson_generation_never_starts_second_paid_call(tmp_p
     source_pack(workspace)
     class ReentrantProvider(CandidateProvider):
         def generate(self, request):
-            with pytest.raises(WorkflowError, match='already running'):
+            with pytest.raises(WorkflowError, match='già un lavoro in corso'):
                 generate_candidate(workspace, 'OPS7-L01', provider_adapter=self)
             return super().generate(request)
     adapter = ReentrantProvider()

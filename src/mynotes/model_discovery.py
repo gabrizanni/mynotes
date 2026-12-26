@@ -38,9 +38,9 @@ def environment() -> dict[str, str]:
     return provider_environment()
 
 
-def context_key(provider: str, env: dict | None = None) -> str:
+def context_key(provider: str) -> str:
     """Invalidate private snapshots on detectable auth/config changes, not tokens."""
-    env = env or environment()
+    env = environment()
     home = Path.home()
     roots = {"codex": Path(env.get("CODEX_HOME", home / ".codex")),
              "agy": home / ".gemini", "claude": Path(env.get("CLAUDE_CONFIG_DIR", home / ".claude"))}
@@ -111,7 +111,7 @@ class Channel:
         for pipe, chunk in chunks:
             self.received += len(chunk)
             if self.received > 2_000_000:
-                raise DiscoveryError("incompatible", "Il catalogo della CLI supera i limiti supportati.")
+                raise DiscoveryError("incompatible", "L’elenco dei modelli dell’assistente AI è troppo lungo per essere letto: aggiorna l’assistente AI e riprova.")
             if pipe == "out": self.buffer += chunk
             else: self.errors = (self.errors + chunk)[-8192:]
         return bool(self.pipes.active)
@@ -141,8 +141,8 @@ class Channel:
         # Never expose raw CLI errors: they may contain account/URL information.
         text = self.errors.decode(errors="replace").lower()
         if any(s in text for s in ("login", "unauthorized", "not authenticated", "sign in")):
-            raise DiscoveryError("login_required", "Accedi all’agente e aggiorna i modelli.")
-        raise DiscoveryError("incompatible", "La CLI non ha restituito metadati validi. Controlla accesso e aggiornamenti.")
+            raise DiscoveryError("login_required", "Accedi all’assistente AI e aggiorna i modelli.")
+        raise DiscoveryError("incompatible", "L’assistente AI non ha dato un elenco di modelli leggibile: controlla l’accesso e aggiornalo, poi riprova.")
 
     def listing(self, include_stderr: bool = False) -> str:
         self.process.stdin.close()
@@ -235,6 +235,12 @@ def codex(executable: str, env: dict, deadline: float) -> dict:
     finally: channel.close()
 
 
+def named_effort(model: str) -> str | None:
+    """The effort an Agy model carries in its own name. Agy refuses a second one."""
+    match = re.search(r"-(none|low|medium|high|xhigh|max)$", model)
+    return match[1] if match else None
+
+
 def agy(executable: str, env: dict, deadline: float) -> dict:
     output = run([executable, "models"], env, deadline)
     help_text = run([executable, "--help"], env, deadline, include_stderr=True)
@@ -245,7 +251,8 @@ def agy(executable: str, env: dict, deadline: float) -> dict:
     for line in output.splitlines():
         model, separator, name = line.partition("\t")
         if not separator: continue
-        row = _row(model, name, levels, effort_scope="agent", is_default=False, description="")
+        own = named_effort(model)
+        row = _row(model, name, [own] if own else levels, effort_scope="agent", is_default=False, description="")
         if row: entries.append(row)
     quota = []
     try:
@@ -288,10 +295,10 @@ def discover(provider: str, timeout: float = 20, env: dict | None = None) -> dic
     env = env or environment()
     from .providers import provider_executable
     executable = provider_executable(provider, path=env["PATH"])
-    if not executable: raise DiscoveryError("not_installed", "Installa l’agente per leggere il suo catalogo.")
+    if not executable: raise DiscoveryError("not_installed", "Installa l’assistente AI per leggere il suo catalogo.")
     result = {"codex": codex, "agy": agy, "claude": claude}[provider](executable, env, time.monotonic() + max(0.1, min(20, timeout)))
     unique = {}
     for row in result["entries"]: unique.setdefault(row["model"], row)
     result["entries"] = list(unique.values())
-    if not result["entries"]: raise DiscoveryError("incompatible", "La CLI ha restituito un catalogo vuoto o non riconosciuto. Controlla accesso e aggiornamenti.")
+    if not result["entries"]: raise DiscoveryError("incompatible", "L’assistente AI non ha dato un elenco di modelli leggibile: controlla l’accesso e aggiornalo, poi riprova.")
     return result

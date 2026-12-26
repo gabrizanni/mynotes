@@ -2,18 +2,23 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from dataclasses import replace
 from difflib import SequenceMatcher
 import json
 import math
 from pathlib import Path
 import re
 
+from .refusals import said
 from .utils import atomic_json_write, file_sha256
 
 POLICY_VERSION = 3
 PARSER_VERSION = 3
 # Completion policy changed; the bounded audio/decoder request did not.
 CLIP_POLICY_VERSION = 2
+ROUNDING = .5  # Seconds, as at the two ends of a recording (`asr.validate_transcript`).
+# The words may be wrong, but each has its place in the audio: a passage to listen to again, not a text to stop.
+DOUBTS = {'REPETITIVE_TEXT', 'REPETITIVE_SEGMENTS', 'ENGINE_QUALITY_WARNING'}
 
 
 def _finite(value):
@@ -121,8 +126,24 @@ def _word_segments(words):
     return parse_asr_payload({'wordTimings': words})
 
 
+def _rounded(primary):
+    """The recognizer rounds: a sentence may start a hair before the one above it. They follow each other, nothing is wrong."""
+    rows, previous = deepcopy(primary.segments), None
+    for row in rows:
+        start, end = row.get('start'), row.get('end')
+        if not _finite(start) or not _finite(end):
+            continue
+        if previous is not None and previous - ROUNDING <= start < previous < end:
+            row['start'] = start = previous
+        if previous is None or start >= previous:
+            previous = start
+    return primary if rows == primary.segments else replace(primary, segments=rows)
+
+
 def repair(primary, *, audio, duration, engine, settings, directory, update):
-    from .asr import ASRReviewError, EngineResult, validate_engine_result, extract_audio_clip, parse_asr_payload
+    from .asr import ASRReviewError, EngineResult, validate_engine_result, extract_audio_clip
+    if engine is None:
+        primary = _rounded(primary)
     issues, groups = assessment(primary.segments, duration, settings)
     report = directory/'repair-plan.json'
     plan = {'policy_version': POLICY_VERSION, 'parser_version': PARSER_VERSION,
@@ -137,6 +158,16 @@ def repair(primary, *, audio, duration, engine, settings, directory, update):
         return primary, plan
     if not groups or any(x.get('code') == 'UNLOCATABLE_REPAIR' for x in issues):
         reject('UNLOCATABLE_REPAIR', 'Local recovery has no trustworthy timing anchors; a new complete attempt is required')
+    if engine is None and all(issue.get('code') in DOUBTS and issue.get('segment') for issue in issues):
+        # Setup installs one engine: without a second one the doubts are marked where they are, and the text is ready.
+        rows = deepcopy(primary.segments)
+        for issue in issues:
+            codes = rows[issue['segment']-1].setdefault('uncertainty_codes', [])
+            if issue['code'] not in codes:
+                codes.append(issue['code'])
+        plan['warnings'] = [{'code': 'PASSAGE_TO_CHECK', 'start': group['start'], 'end': group['end']} for group in groups]
+        atomic_json_write(report, plan)
+        return EngineResult(primary.engine, primary.model, primary.version, rows, primary.timestamp_mode, language=primary.language), plan
     fraction = sum(g['clip_end']-g['clip_start'] for g in groups)/duration
     plan['audio_fraction'] = fraction
     if fraction > .30:
@@ -261,6 +292,20 @@ def repair(primary, *, audio, duration, engine, settings, directory, update):
     return repaired, plan
 
 
+def doubts_summary(plan):
+    """What the student reads about the doubts of a text that is ready; None when there are none."""
+    from .asr import timestamp
+    warnings = (plan or {}).get('warnings', [])
+    if not warnings:
+        return None
+    if (plan or {}).get('attempted_clips'):
+        return 'Pronta per gli appunti. I passaggi dubbi sono stati confrontati con un secondo motore; alcune incertezze restano segnalate.'
+    places = [timestamp(warning['start']) for warning in warnings]
+    more = f' e altri {len(places)-3}' if len(places) > 4 else ''
+    shown = places[:3] if more else places
+    return f"Pronta per gli appunti. {'Un passaggio' if len(places) == 1 else 'Alcuni passaggi'} da riascoltare: {', '.join(shown)}{more}."
+
+
 def recovery_candidate(directory):
     """Read-only discovery; admission performs all hashes and source checks."""
     try:
@@ -306,9 +351,9 @@ def attest_recovery(directory, audio_sha256, model=None):
     report = attempt/'primary-result.json'
     raw = json.loads(report.read_text())
     if raw.get('engine') != 'argmax' or not isinstance(raw.get('segments'), list) or not raw['segments']:
-        raise ValueError('Report primario non recuperabile')
+        raise ValueError('Questa trascrizione non si può recuperare: trascrivi di nuovo la registrazione. L’audio è al suo posto.')
     if model is not None and raw.get('model') != model:
-        raise ValueError('Il modello del report non corrisponde al tentativo richiesto')
+        raise ValueError('Questa trascrizione è stata fatta con un altro modello: trascrivi di nuovo la registrazione. L’audio è al suo posto.')
     engine_reports = {str(p.relative_to(attempt)): file_sha256(p) for p in (attempt/'primary').glob('*.json')}
     binding_path = attempt/'primary-binding.json'
     binding = json.loads(binding_path.read_text()) if binding_path.exists() else None
@@ -316,7 +361,7 @@ def attest_recovery(directory, audio_sha256, model=None):
         raise ValueError('Report originali modificati: usa Trascrivi da zero')
     if binding and (binding.get('audio_sha256') != audio_sha256 or binding.get('primary_sha256') != file_sha256(report)
                     or binding.get('normalized_audio_sha256') != file_sha256(attempt/'input.wav')):
-        raise ValueError('Integrità del tentativo non verificata: usa Trascrivi da zero')
+        raise ValueError('Quello che era già trascritto è rovinato: trascrivi di nuovo dall’inizio. L’audio è al suo posto.')
     # Pre-policy attempts have no binding: their normalized PCM must match a
     # fresh normalization of the hash-verified original before any repair runs.
     return {**candidate, 'audio_sha256': audio_sha256, 'report_sha256': file_sha256(report),
@@ -389,7 +434,7 @@ def review_message(error):
         'EMPTY_REPAIR': 'Il secondo motore non ha restituito testo utilizzabile nel passaggio dubbio.',
         'UNRESOLVED_REPAIR': 'Restano problemi dopo l’unico passaggio automatico di riparazione.',
     }
-    return messages[code] + ' Audio e diagnosi sono conservati; nessuna trascrizione finale è stata pubblicata.' if code in messages else str(error)
+    return messages[code] + ' Audio e diagnosi sono conservati; nessuna trascrizione finale è stata pubblicata.' if code in messages else said(error)
 
 
 

@@ -47,7 +47,7 @@ def test_saved_model_reaches_both_chat_and_notes_and_default_clears_override(wor
 def test_provider_switch_keeps_each_choice_and_unrelated_user_data(workspace):
     prepare_conversation(workspace, "codex")
     save_background(workspace, "Original wording")
-    course = add_first_course(workspace, "Quantitative Finance", "it")
+    course = add_first_course(workspace, "Quantitative Finance", "it")["course"]
     save_preferences(workspace, "codex", "first-model", "it")
     save_preferences(workspace, "claude", "sonnet", "en")
     settings = prepare_conversation(workspace, "codex")
@@ -119,7 +119,7 @@ def test_setup_undo_does_not_remove_a_new_background_answer(workspace):
     assert workspace.configuration_store().load()["personal"]["background"] == "Answer saved after setup"
 
 
-@pytest.mark.parametrize("provider,model", [("codex", "gpt-5.6-terra"), ("agy", "gemini-3.8-flash-medium"), ("claude", "saved-claude-model")])
+@pytest.mark.parametrize("provider,model", [("codex", "gpt-5.6-terra"), ("agy", "saved-agy-model"), ("claude", "saved-claude-model")])
 def test_saved_effort_reaches_chat_and_notes_without_changing_model(workspace, monkeypatch, provider, model):
     prepare_conversation(workspace, provider)
     save_preferences(workspace, provider, model, effort="high")

@@ -9,11 +9,13 @@ import pytest
 from docx import Document
 from docx.enum.section import WD_SECTION_START
 from docx.enum.table import WD_TABLE_ALIGNMENT
+from docx.oxml.ns import qn
 from docx.shared import Cm
+from docx.text.paragraph import Paragraph
 
 from mynotes.publication import (
-    PublicationError, _append_rows, _append_text, _configure_document,
-    _docx_structure, _legacy_table_text, build_word_candidate,
+    PublicationError, _append_inline, _append_rows, _append_text, _configure_document,
+    _docx_structure, _legacy_table_text, _marker, build_word_candidate, is_students,
 )
 from mynotes.utils import atomic_json_write, file_sha256
 from test_publication import fake_render, prepared
@@ -89,14 +91,16 @@ def test_renderer_rejects_invalid_matrix_without_inventing_cells(rows):
     "| A | B |\n| :--- | :--- |\n| 1 | 2",
     r"Summary | A | B |\n| :--- | :--- |\n| 1 | 2 |",
 ])
-def test_ambiguous_markdown_table_blocks_validation(tmp_path, monkeypatch, text):
+def test_ambiguous_markdown_table_is_delivered_with_a_point(tmp_path, monkeypatch, text):
     workspace, target = prepared(tmp_path)
     set_notes(workspace, [{"kind": "paragraph", "text": text}])
     monkeypatch.setattr("mynotes.publication._render_and_validate", fake_render)
-    with pytest.raises(PublicationError, match="table|Markdown"):
-        build_word_candidate(workspace, "OPS7-L01")
-    assert not target.exists()
-    assert not list((workspace.runs_dir / "OPS7-L01" / "word").glob("*.validation.json"))
+    result = build_word_candidate(workspace, "OPS7-L01")
+    document = Document(result["candidate"])
+    written = " ".join([p.text for p in document.paragraphs] + [c.text for t in document.tables for r in t.rows for c in r.cells])
+    assert all(value in written.split() for value in ("A", "B", "1"))
+    assert {row["code"] for row in result["review_points"]} <= {"table_cells", "markup"} and result["review_points"]
+    assert len(list(document.comments)) >= 1 and not target.exists()
 
 
 @pytest.mark.parametrize("value", [
@@ -117,13 +121,16 @@ def test_native_table_cells_allow_emphasis_math_and_paths():
     assert document.tables[0].cell(1, 0)._tc.xpath(".//m:oMath")
 
 
-def test_new_candidate_changes_all_section_margins_and_keeps_baseline(tmp_path, monkeypatch):
+def test_new_candidate_keeps_the_margins_that_the_word_has(tmp_path, monkeypatch):
     workspace, target = prepared(tmp_path)
     target.parent.mkdir(parents=True)
     baseline = Document()
     baseline.add_paragraph("Historical notes with a literal malformed table | :--- | :--- |")
     baseline.add_section(WD_SECTION_START.NEW_PAGE)
+    _marker(baseline, "MYNOTES START OPS7-L02")
     baseline.add_paragraph("Second historical section")
+    _marker(baseline, "MYNOTES END OPS7-L02")
+    assert not is_students(baseline)
     for section in baseline.sections:
         section.top_margin = section.bottom_margin = section.left_margin = section.right_margin = Cm(2.5)
     baseline.save(target)
@@ -135,15 +142,8 @@ def test_new_candidate_changes_all_section_margins_and_keeps_baseline(tmp_path, 
     document = Document(built["candidate"])
     assert len(document.sections) == 2
     assert document.paragraphs[0].text == baseline.paragraphs[0].text
-    assert all(abs(margin.cm - 1.5) < 0.01 for section in document.sections for margin in
+    assert all(abs(margin.cm - 2.5) < 0.01 for section in document.sections for margin in
                (section.top_margin, section.bottom_margin, section.left_margin, section.right_margin))
-    with zipfile.ZipFile(built["candidate"]) as archive:
-        from lxml import etree
-        xml = etree.fromstring(archive.read("word/document.xml"))
-        namespaces = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
-        for margins in xml.xpath(".//w:sectPr/w:pgMar", namespaces=namespaces):
-            assert all(abs(int(margins.get("{" + namespaces["w"] + "}" + side)) - 850) <= 1
-                       for side in ("top", "bottom", "left", "right"))
 
 
 def test_structure_checks_cells_but_ignores_historical_lesson_defects(tmp_path):
@@ -249,6 +249,20 @@ def test_bold_wildcard_parameter_names_are_not_mistaken_for_markdown_residue(tmp
     assert any(r.bold and 'min_*' in r.text for r in paragraph.runs)
 
 
+def test_a_quoted_prompt_and_a_bold_formula_are_written_as_they_are(monkeypatch):
+    from mynotes import publication
+    said = []
+    monkeypatch.setattr(publication, 'degrade', lambda error, code='', reason='', **_: said.append(code))
+    document = Document(); _configure_document(document, {}, set_page_layout=True)
+    _append_text(document, r'- **Zero-shot:** il template è (*"Dialogue:\n{dialogue}\nWhat was going on?"*), poi si genera.')
+    _append_text(document, r'Il docente adotta un rango **$r = 32$** e `print("a\n")` stampa una riga.')
+    [prompt, formula] = document.paragraphs
+    assert prompt.text == r'Zero-shot: il template è ("Dialogue:\n{dialogue}\nWhat was going on?"), poi si genera.'
+    assert len(formula._p.xpath('.//m:oMath')) == 1 and r'print("a\n") stampa' in formula.text and '*' not in formula.text and said == []
+    _append_text(document, r'Prima frase.\nSeconda frase con un segno **aperto.')  # These are still repaired, and said.
+    assert [p.text for p in document.paragraphs[2:]] == ['Prima frase.', 'Seconda frase con un segno aperto.'] and said == ['markup']
+
+
 def test_percentage_math_delimiters_do_not_capture_intervening_prose():
     from mynotes.publication import _inline_math_tokens
     value=r'Female survival is $74\%$, whereas male survival is under $19\%$. Missing `Age` values total $177$ ($19.87\%$).'
@@ -289,6 +303,27 @@ def test_native_visual_leaves_clearance_after_a_table(tmp_path):
     assert picture.paragraph_format.keep_with_next is True
 
 
+def test_the_text_after_a_table_does_not_touch_it():
+    from mynotes.publication import _append_block, _new_document
+    table = {'kind': 'table', 'rows': [['Model', 'Stock'], ['Shop', '0']], 'evidence_ids': []}
+    after = [{'kind': 'paragraph', 'text': 'What follows.'}, {'kind': 'bullets', 'items': ['One', 'Two']}, {'kind': 'formula', 'label': 'Cost', 'expression': 'c=1'},
+             {'kind': 'heading', 'text': 'Next topic', 'level': 4}, {'kind': 'qa', 'question': 'Why?', 'answer': 'Because.'}]
+    document = _new_document({}, {})
+    _append_block(document, {'lecture_id': 'OPS-L01', 'title': 'Stock', 'blocks': [row for block in after for row in (table, block)] + [table]}, {'visuals': []})
+    nodes = [node for node in document._body._element if node.tag != qn('w:sectPr')]
+    first = {}
+    for before, node in zip(nodes, nodes[1:]):
+        if before.tag == qn('w:tbl'):
+            paragraph = Paragraph(node, document._body)
+            first[paragraph.text] = paragraph.paragraph_format.space_before or paragraph.style.paragraph_format.space_before
+    assert len(first) == len(after) + 1
+    end = first.pop('MYNOTES END OPS-L01')  # The hidden mark of the lesson takes no room.
+    assert not end and all(space and space.pt >= 8 for space in first.values()), first
+    assert sum(node.tag == qn('w:tbl') for node in nodes) == 6
+    # Only what follows a table: the rest keeps the spacing of its style.
+    assert next(p for p in document.paragraphs if p.text == 'Two').paragraph_format.space_before is None
+
+
 def test_imported_numbering_is_schema_ordered_and_new_overviews_are_independent():
     from mynotes.publication import _new_numbered_list
     from docx.oxml.ns import qn
@@ -308,3 +343,55 @@ def test_imported_numbering_is_schema_ordered_and_new_overviews_are_independent(
         assert not list(abstract.iter(qn('w:pStyle')))
         assert number.find(qn('w:lvlOverride')).find(qn('w:startOverride')).get(qn('w:val'))=='1'
     assert len(set(ids))==2
+
+
+def test_nested_emphasis_and_acronyms_in_running_text():
+    from docx import Document
+    from mynotes.publication import _append_inline, _new_document
+    document = _new_document({'name': 'Test', 'code': 'T', 'languages': {'notes': 'it'}}, {})
+    paragraph = document.add_paragraph()
+    _append_inline(paragraph, 'Apple in *"The price of **Apple** rises"* e adattarli ai casi della AI e del Bias', ('AI', 'bias'))
+    assert '*' not in paragraph.text
+    assert [run.text for run in paragraph.runs if run.bold and run.italic] == ['Apple']
+    assert [run.text for run in paragraph.runs if run.style.name == 'Termine tecnico'] == ['AI', 'Bias']
+
+
+def test_products_decimal_commas_roots_and_names_keep_their_meaning():
+    """Formulas of real lessons that came out broken in the Word."""
+    def written(line):
+        document = Document()
+        _configure_document(document, {}, set_page_layout=True)
+        paragraph = document.add_paragraph()
+        _append_inline(paragraph, line)
+        shown = "".join(node.text or "" for node in paragraph._p.iter() if node.tag.endswith("}t"))
+        return paragraph, shown
+
+    paragraph, shown = written("accuracy drops to 0.99 * 0.99 * 0.99 * 0.50 = 0.485, *not* 0.5")
+    assert "0.99 * 0.99 * 0.99 * 0.50" in shown
+    assert [run.text for run in paragraph.runs if run.italic] == ["not"]
+
+    paragraph, shown = written("da $x$ a $1{,}7x$–$1{,}8x$ rispetto al raddoppio $2x$ (non $1{,}1x$), a $3–$6 l'ora")
+    assert shown == "da x a 1,7x–1,8x rispetto al raddoppio 2x (non 1,1x), a $3–$6 l'ora"
+    assert len(paragraph._p.xpath("./m:oMath")) == 5
+
+    paragraph, shown = written(r"$\sqrt[3]{x}$ e $\sqrt{y}$")
+    assert [node.text for node in paragraph._p.xpath(".//m:deg//m:t")] == ["3"] and "[" not in shown
+    assert len(paragraph._p.xpath(".//m:degHide")) == 1
+
+    assert written(r"$\text{drop\_factor}^{2}$")[1] == "drop_factor2"
+    assert written(r"bastano $4\text{--}5$ epoche")[1] == "bastano 4–5 epoche"
+
+    paragraph, shown = written(r"$[0{,}1,\, 0{,}2]$ su $16\,777\,216$ parametri")
+    assert "$" not in shown and "\\" not in shown
+    assert len(paragraph._p.xpath(".//m:r[m:rPr/m:nor]")) == 3  # A space in plain math is not shown.
+
+
+def test_a_question_shows_its_formulas_and_code_without_marks(tmp_path, monkeypatch):
+    workspace, _ = prepared(tmp_path)
+    set_notes(workspace, [{"kind": "paragraph", "text": "Two models are compared."},
+                          {"kind": "qa", "question": "Why prefer $M_2$ on `base-model`, *not* $M_1$?", "answer": "It costs less."}])
+    monkeypatch.setattr("mynotes.publication._render_and_validate", fake_render)
+    document = Document(build_word_candidate(workspace, "OPS7-L01")["candidate"])
+    question = next(p for p in document.paragraphs if p.style.name == "MyNotes Question")
+    assert len(question._p.xpath("./m:oMath")) == 2
+    assert not set("$`*") & set(question.text) and "base-model" in question.text
