@@ -331,6 +331,11 @@ kbd{font:600 .875em ui-monospace,Menlo,Consolas,monospace;background:var(--tint)
   .guide:has(#bot-claude:not(:checked)) .only-claude{display:none}
 }
 
+.remove{margin-top:1.25rem;border-top:1px solid var(--page-line);padding-top:.35rem}
+.remove summary{cursor:pointer;font-weight:600;padding:.7rem 0}
+.remove ul{list-style:disc;padding-left:1.2rem;display:grid;gap:.35rem}
+.remove p{margin-top:.6rem;color:var(--page-soft)}
+
 .three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2rem;margin-top:2rem}
 .three section{border-top:2px solid var(--page-head);padding-top:1rem}
 .three p{color:var(--page-soft);margin-top:.35rem;font-size:.95rem}
