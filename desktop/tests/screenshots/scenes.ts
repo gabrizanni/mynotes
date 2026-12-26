@@ -83,6 +83,17 @@ const ask = async (page: Page) => {
   await page.locator("main").getByRole("button", { name: /^(It's a lesson|È una lezione)/ }).first().click();
 };
 
+/** One search is saved, another is being written. */
+const search = async (page: Page) => {
+  await tall(page);
+  const main = page.locator("main");
+  await main.getByRole("searchbox").fill("statistics study");
+  await main.getByRole("combobox", { name: /^(Course|Corso)/ }).selectOption({ label: "Statistics" });
+  await main.getByRole("button", { name: /^(Record|Registra) 1 / }).click();
+  await main.getByRole("button", { name: /^(Remove|Togli) .*statistics/ }).waitFor();
+  await main.getByRole("searchbox").fill("stat");
+};
+
 const SETTINGS_SECTIONS = ["assistant", "transcription", "recording", "calendars", "general", "profile", "diagnostics"] as const;
 
 export const WORKSPACE_SCENES: Scene[] = [
@@ -248,6 +259,19 @@ export const WORKSPACE_SCENES: Scene[] = [
     },
   },
   { name: "settings-calendars-mixed", path: "/", hash: "#/settings/calendars", scenario: "calendar-mixed", time: "2026-11-26T09:42:00Z" },
+  { name: "settings-calendars-search", path: "/", hash: "#/settings/calendars", scenario: "calendar-mixed", time: "2026-11-26T09:42:00Z", act: search },
+  {
+    // What the assistant proposes for the calendar, beside it.
+    name: "settings-calendars-proposal",
+    path: "/",
+    hash: "#/settings/calendars",
+    scenario: "calendar-mixed",
+    time: "2026-11-26T09:42:00Z",
+    act: async (page) => {
+      await openAssistant(page);
+      await page.getByRole("complementary").getByRole("button", { name: /^(Record|Registra) 1 / }).click();
+    },
+  },
   { name: "settings-calendars-ask", path: "/", hash: "#/settings/calendars", scenario: "calendar-mixed", time: "2026-11-26T09:42:00Z", act: ask },
   { name: "settings-calendars-nothing", path: "/", hash: "#/settings/calendars", scenario: "calendar-nothing", time: "2026-11-26T09:42:00Z" },
   { name: "settings-calendars-old", path: "/", hash: "#/settings/calendars", scenario: "calendar-old", time: "2026-11-26T09:42:00Z" },

@@ -1,5 +1,5 @@
 import { Ban, ChevronDown, ChevronRight, CircleAlert, CircleCheck, LoaderCircle, type LucideIcon } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useId, useRef, useState } from "react";
 
 import { Banner, Button, Icon } from "../../components";
 import { cx } from "../../design/cx";
@@ -8,6 +8,7 @@ import { shallowEqual, useActions, useAppState } from "../../state";
 import { courseNameOf } from "../lesson/model";
 import { openWebPage } from "../lesson/platform";
 import { useOpenFile } from "../lesson/useOpenFile";
+import { CalendarProposal } from "./CalendarProposal";
 import type { Link } from "./links";
 import {
   durationParts,
@@ -28,6 +29,9 @@ import styles from "./Conversation.module.css";
 
 const STATUS_ICONS: Record<ToolStatus, LucideIcon> = { running: LoaderCircle, completed: CircleCheck, failed: CircleAlert, denied: Ban };
 
+/** Whether the text is a whole reply: half an address is another address, and what the student writes proposes nothing. */
+const WholeReply = createContext(false);
+
 /** A screen of the app: the words are the app's, whatever the reply called the link. */
 function ScreenLink({ link }: { link: Extract<Link, { kind: "screen" }> }) {
   const { t, lang } = useI18n();
@@ -41,12 +45,14 @@ function ScreenLink({ link }: { link: Extract<Link, { kind: "screen" }> }) {
   );
 }
 
-/** A document, a page or a screen named in a reply. Always a button: an `<a>` could take the whole window away. */
-function ReplyLink({ text, link }: { text: string; link: Link }) {
+/** A document, a page, a screen or a proposal in a reply. Always a button: an `<a>` could take the whole window away. */
+function ReplyLink({ text, raw, link }: { text: string; raw: string; link: Link }) {
   const t = useT();
   const actions = useActions();
   const { openFile } = useOpenFile();
+  const whole = useContext(WholeReply);
   if (link.kind === "screen") return <ScreenLink link={link} />;
+  if (link.kind === "proposal") return whole ? <CalendarProposal proposal={link.proposal} text={text} raw={raw} /> : <span title={raw}>{text}</span>;
   if (link.kind === "file") {
     return (
       <button type="button" className={styles.link} title={link.path} onClick={() => void openFile(link.path)}>
@@ -85,7 +91,7 @@ function InlineParts({ parts }: { parts: readonly Inline[] }) {
           case "em":
             return <em key={index}>{part.text}</em>;
           case "link":
-            return part.link ? <ReplyLink key={index} text={part.text} link={part.link} /> : <span key={index} title={part.raw}>{part.text}</span>;
+            return part.link ? <ReplyLink key={index} text={part.text} raw={part.raw} link={part.link} /> : <span key={index} title={part.raw}>{part.text}</span>;
           case "text":
             return <span key={index}>{part.text}</span>;
         }
@@ -267,7 +273,11 @@ export function Conversation({ turns, provider, onFix, openTools = [] }: Convers
                 ))}
               </ul>
             )}
-            {turn.text && <MessageText text={turn.text} codeLabel={t.assistant.codeLabel} />}
+            {turn.text && (
+              <WholeReply value={turn.state === "completed"}>
+                <MessageText text={turn.text} codeLabel={t.assistant.codeLabel} />
+              </WholeReply>
+            )}
             {(turn.state === "sending" || turn.state === "running") && (
               <p className={styles.working} aria-live="polite">
                 <Icon icon={LoaderCircle} size={16} className={styles.spin} />

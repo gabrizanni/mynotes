@@ -326,8 +326,8 @@ function inlineOf(token: string, name: string | undefined, target: string | unde
     const text = token.slice(1, -1);
     const path = documentPath(text);
     if (path !== null) return { kind: "link", text: fileName(path), raw: path, link: { kind: "file", path } };
-    const screen = linkOf(text);
-    return screen?.kind === "screen" ? { kind: "link", text, raw: text, link: screen } : { kind: "code", text };
+    const link = linkOf(text);
+    return link?.kind === "screen" || link?.kind === "proposal" ? { kind: "link", text, raw: text, link } : { kind: "code", text };
   }
   if (token.startsWith("**")) return { kind: "strong", parts: splitInline(token.slice(2, -2)) };
   if (token.startsWith("*")) return { kind: "em", text: token.slice(1, -1) };
@@ -342,8 +342,11 @@ export function splitInline(text: string): Inline[] {
   for (const match of text.matchAll(INLINE)) {
     const index = match.index;
     if (index > last) parts.push({ kind: "text", text: text.slice(last, index) });
-    parts.push(inlineOf(match[0], match.groups?.name, match.groups?.target));
     last = index + match[0].length;
+    const part = inlineOf(match[0], match.groups?.name, match.groups?.target);
+    // A bare address stops at a character it cannot have: half of a title is another title.
+    const cut = match[0].startsWith("mynotes:") && /^[^\s.,;:!?…)\]]/.test(text.slice(last, last + 2));
+    parts.push(cut && part.kind === "link" && part.link?.kind === "proposal" ? { kind: "text", text: match[0] } : part);
   }
   if (last < text.length) parts.push({ kind: "text", text: text.slice(last) });
   return parts;

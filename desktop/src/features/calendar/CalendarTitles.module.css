@@ -59,6 +59,45 @@
   gap: var(--space-1);
 }
 
+/* Set apart from the lists of the calendar, which do not change while the student types. */
+.search {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--color-border-hairline);
+  border-radius: var(--radius-input);
+}
+
+/* Always there, so that a screen reader hears what it says. */
+.answer {
+  font: var(--text-small);
+  color: var(--color-text-muted);
+}
+
+.answer:not(:empty) {
+  margin-top: var(--space-2);
+}
+
+.found {
+  display: grid;
+  gap: 2px;
+  padding: var(--space-2) 0;
+  overflow-wrap: anywhere;
+}
+
+.found + .found {
+  border-top: 1px solid var(--color-border-hairline);
+}
+
+.saved {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-4);
+  overflow-wrap: anywhere;
+}
+
 .ask {
   display: grid;
   justify-items: start;

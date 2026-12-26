@@ -22,6 +22,26 @@ export function addRule(source: JsonObject, rule: JsonObject): void {
 export const ruleTakes = (rule: JsonObject, title: string): boolean =>
   rule.exact ? nameKey(text(rule.match)) === nameKey(title) : ` ${words(title)} `.includes(` ${words(text(rule.match))} `);
 
+/** Whether a saved search finds this title: its words, the last only begun. */
+export const searchTakes = (rule: JsonObject, title: string): boolean => rule.search === true && ` ${words(title)}`.includes(` ${words(text(rule.match))}`);
+
+export const sameSearch = (rule: JsonObject, match: string): boolean => rule.search === true && words(text(rule.match)) === words(match);
+
+/** As `classify`, for the events still to come of a calendar whose searches changed. `changed`: the one that was added or removed. */
+export function searchAgain(dashboard: JsonObject, source: JsonObject, changed: JsonObject, now: Date): void {
+  for (const event of rows(dashboard.events)) {
+    const title = text(event.title);
+    if (event.sourceID !== source.sourceID || Date.parse(text(event.startsAt)) <= now.getTime() || !searchTakes(changed, title)) continue;
+    const said = rows(source.mappings).find((rule) => rule.exact && ruleTakes(rule, title));
+    const named = rows(dashboard.courses).find((course) => ` ${words(title)} `.includes(` ${words(text(course.name))} `));
+    // The name of a course that has the words and more says better what it is.
+    const name = named ? words(text(named.name)) : "";
+    const search = rows(source.mappings).find((rule) => searchTakes(rule, title) && !(name !== words(text(rule.match)) && ` ${name} `.includes(` ${words(text(rule.match))} `)));
+    Object.assign(event, { courseCode: (said ?? search)?.courseCode ?? (said ? null : (named?.code ?? null)), lessonNumber: null });
+  }
+  settleCalendars(dashboard);
+}
+
 /** As `leave_out_what_is_no_lesson`: only lessons are recorded, unless every event of the calendar is. */
 export function settleCalendars(dashboard: JsonObject): void {
   for (const source of rows(dashboard.sources)) {

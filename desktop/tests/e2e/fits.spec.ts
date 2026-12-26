@@ -9,6 +9,7 @@ const PAGES: ReadonlyArray<readonly [hash: string, scenario: string]> = [
   ["#/today", "workspace"],
   ["#/calendar", "workspace"],
   ["#/calendar?view=month", "workspace"],
+  ["#/settings/calendars", "calendar-mixed"], // With what the assistant proposes for it.
   ["#/courses", "course"],
   ...["lessons", "notes", "general", "style", "profile", "files"].map((tab) => [`#/courses/STAT/${tab}`, "course"] as const),
   ["#/library", "workspace"],

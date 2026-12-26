@@ -1,0 +1,46 @@
+.proposal {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-1);
+  min-width: 0;
+  margin: var(--space-1) 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.proposal:focus {
+  outline: none;
+}
+
+/* It says all of what it does: with a long name it takes more lines. */
+.button {
+  height: auto;
+  min-height: var(--control-height-sm);
+  max-width: 100%;
+  padding-block: 6px;
+  text-align: left;
+  white-space: normal;
+}
+
+.about,
+.done,
+.failed {
+  font: var(--text-small);
+  color: var(--color-text-muted);
+}
+
+.done {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.done > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--color-success);
+}
+
+.failed {
+  color: var(--color-danger);
+}

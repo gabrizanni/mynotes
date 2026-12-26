@@ -15,7 +15,9 @@ export type Waiting =
   /** A lesson in Calendar: which one is in the address to go back to. `all`: with every lesson of its name. */
   | { readonly kind: "lesson"; readonly all: boolean; readonly course: string | null }
   /** A name in a calendar, among what it records (calendar/CalendarTitles.tsx). */
-  | { readonly kind: "title"; readonly source: string; readonly title: string; readonly course: string | null };
+  | { readonly kind: "title"; readonly source: string; readonly title: string; readonly course: string | null }
+  /** The words of a search in a calendar (calendar/CalendarSearch.tsx). */
+  | { readonly kind: "search"; readonly source: string; readonly text: string; readonly course: string | null };
 
 type Kind = Waiting["kind"];
 

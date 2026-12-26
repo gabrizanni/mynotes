@@ -105,6 +105,19 @@ export function captureActions(ctx: SliceContext<"capture">) {
         await refresh();
         return data;
       }),
+    /** What has these words in its title is of this course: how many are recorded for them, when the engine says it. */
+    addSearch: (source: string, course: string, text: string) =>
+      attempt(async () => {
+        const { data } = await ctx.rpc.call("capture.addSearch", { source, course, text });
+        await refresh();
+        return data.records ?? null;
+      }),
+    removeSearch: (source: string, text: string) =>
+      attempt(async () => {
+        const { data } = await ctx.rpc.call("capture.removeSearch", { source, text });
+        await refresh();
+        return data;
+      }),
     configure: (config: CaptureSettingsPatch) =>
       attempt(async () => {
         const { data } = await ctx.rpc.call("capture.configure", { config });

@@ -1,4 +1,5 @@
 import type { Messages } from "../en";
+import { plural } from "../plural";
 import { to } from "./to";
 
 const lessonWord = (lessons: string) => (/[,–-]/.test(lessons) ? `lezioni ${lessons}` : `lezione ${lessons}`);
@@ -37,6 +38,19 @@ export const assistant: Messages["assistant"] = {
   codeLabel: "Codice",
   linkFailed: "La pagina non si è aperta nel browser.",
   openScreen: (name: string) => `Apri ${name}`,
+  proposal: {
+    record: (n: number, text: string, course: string) => plural("it", n, { one: `Registra 1 evento con «${text}» in ${course}`, other: `Registra ${n} eventi con «${text}» in ${course}` }),
+    skip: (n: number, title: string) => plural("it", n, { one: `Non registrare «${title}» (1 evento)`, other: `Non registrare «${title}» (${n} eventi)` }),
+    name: (title: string, n: number, course: string | null) => `${title} (${n}${course ? `, ora in ${course}` : ""})`,
+    names: (names: readonly string[], more: number) => `${names.join(", ")}${more > 0 ? ` ${plural("it", more, { one: "e un altro nome", other: `e altri ${more} nomi` })}` : ""}. Anche i prossimi.`,
+    skipMeans: "Tutti quelli con questo nome, anche i prossimi.",
+    calendar: (label: string) => `Calendario: ${label}.`,
+    noneWith: (text: string) => `Nessun evento in programma ha «${text}» nel titolo.`,
+    noneCalled: (title: string) => `Nessun evento in programma si chiama «${title}».`,
+    kept: "Hanno già il loro corso, oppure hai detto che non sono lezioni: restano come sono.",
+    settled: "È già così: non c'è niente da fare.",
+    changeMind: "Per cambiare: Impostazioni, Calendari.",
+  },
   tool: {
     show: "Mostra il comando",
     hide: "Nascondi il comando",

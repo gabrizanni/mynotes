@@ -1,5 +1,6 @@
 /** What a calendar records, by title: pure view-model of `titles` in `capture.dashboard`. */
 import type { CaptureDashboard, CaptureSource } from "../../rpc";
+import { takesRules } from "./search";
 
 export interface TitleDate {
   readonly id: string;
@@ -34,8 +35,7 @@ export function calendarTitles(source: CaptureSource, dashboard: CaptureDashboar
   if (!source.titles) return null;
   const events = new Map(dashboard.events.map((event) => [event.id, event]));
   const names = new Map(courses.map((course) => [course.code, course.name]));
-  // An older calendar has its own rules, which these choices do not change.
-  const takesRules = source.importMode === "courses" || source.importMode === "all_timed";
+  const choices = takesRules(source);
   const rows = source.titles.map((row): TitleRow => {
     const mine = row.eventIDs.flatMap((id) => events.get(id) ?? []);
     // One that has begun may be being recorded: it keeps its course until it ends.
@@ -54,7 +54,7 @@ export function calendarTitles(source: CaptureSource, dashboard: CaptureDashboar
         end: new Date(event.endsAt),
         flag: event.eligibility === "SCHEDULED" || event.reasonCode === "NOT_A_LESSON" ? null : event.eligibility === "CONFLICT" ? "clash" : "excluded",
       })),
-      recordingId: takesRules ? (ahead?.recordingID ?? null) : null,
+      recordingId: choices ? (ahead?.recordingID ?? null) : null,
     };
   });
   return { recorded: rows.filter((row) => row.records > 0), others: rows.filter((row) => row.records === 0) };
