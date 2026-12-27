@@ -206,7 +206,7 @@ export const settings = {
       capture: "The microphone test isn't confirmed.",
     } as Record<string, string>,
     speechUnchecked: "Transcription is installed, but not checked yet.",
-    officeMissing: "LibreOffice is missing (0.4 GB): it checks the layout of your Word files. Notes are written without it too.",
+    officeMissing: "LibreOffice is missing (0.4 GB). Notes are written without it.",
     officeDownload: "Download LibreOffice",
     officeFailed: "LibreOffice didn't arrive. Your notes are written anyway. Check your connection and try again: it goes on from where it was.",
     agentUnverified: "MyNotes can't check the sign-in by itself: the first answer confirms it.",
