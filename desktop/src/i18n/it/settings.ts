@@ -208,7 +208,7 @@ export const settings: Messages["settings"] = {
       capture: "La prova del microfono non è confermata.",
     },
     speechUnchecked: "La trascrizione è installata, ma non ancora verificata.",
-    officeMissing: "Manca LibreOffice (0,4 GB, una volta sola). Gli appunti si fanno anche senza: serve a controllare l'impaginazione dei Word e a leggere le slide fatte di immagini.",
+    officeMissing: "Manca LibreOffice (0,4 GB): controlla l'impaginazione dei Word. Gli appunti si fanno anche senza.",
     officeDownload: "Scarica LibreOffice",
     officeFailed: "LibreOffice non è arrivato. Gli appunti si fanno lo stesso. Controlla la connessione e riprova: riparte da dove era.",
     agentUnverified: "MyNotes non può controllare l'accesso da sé: lo conferma la prima risposta.",
