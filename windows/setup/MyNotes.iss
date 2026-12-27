@@ -12,6 +12,8 @@
 AppId=MyNotes.Windows.Desktop
 AppName=MyNotes
 AppVersion={#MyNotesVersion}
+VersionInfoVersion={#MyNotesVersion}
+VersionInfoProductName=MyNotes
 DefaultDirName={localappdata}\Programs\MyNotes
 DefaultGroupName=MyNotes
 DisableProgramGroupPage=yes

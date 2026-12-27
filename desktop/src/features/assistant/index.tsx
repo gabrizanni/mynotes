@@ -73,7 +73,8 @@ export function AssistantPanel() {
   const context = pageContext(route, label);
   const conversation = view.status === "ready" ? view.conversation : null;
   const provider = providerInfo(conversation?.provider ?? chosen);
-  const note = useAgentNote(provider.name, answersOnly(conversation, chosen) ? "answersOnly" : isRestricted(conversation, chosen) ? null : "unrestricted");
+  const noteKind = answersOnly(conversation, chosen) ? "answersOnly" : isRestricted(conversation, chosen) ? null : "unrestricted";
+  const note = useAgentNote(provider.name, noteKind);
   const busy = isBusy(view);
   const { study, act } = t.assistant.prompts[route.name === "lesson" || route.name === "course" ? route.name : "other"];
 
@@ -92,6 +93,7 @@ export function AssistantPanel() {
       assistantName={provider.name}
       company={provider.company}
       note={note}
+      warning={noteKind === "unrestricted" ? t.assistant.faintWarning(provider.name) : undefined}
       draft={draft}
       onDraftChange={assistant.setDraft}
       onClose={() => ui.setAssistantOpen(false)}

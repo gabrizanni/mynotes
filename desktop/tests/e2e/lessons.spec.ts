@@ -212,11 +212,17 @@ test("course tabs are links with their own address", async ({ page }) => {
   await page.goto("/?lang=en&scenario=course&simulate=0#/courses");
   await page.getByRole("link", { name: /Statistics/ }).first().click();
   await expect(page.getByRole("heading", { level: 1, name: "Statistics" })).toBeVisible();
-  const tabs = page.getByRole("navigation", { name: "Statistics sections" });
+  // The settings are apart, behind the ⋯ next to the name of the course.
+  await page.getByRole("main").getByRole("button", { name: "More for Statistics" }).click();
+  await page.getByRole("menuitem", { name: "Course settings" }).click();
+  await expect(page).toHaveURL(/#\/courses\/STAT\/general$/);
+  const tabs = page.getByRole("navigation", { name: "Statistics settings" });
   await tabs.getByRole("link", { name: "Style" }).click();
   await expect(page).toHaveURL(/#\/courses\/STAT\/style$/);
   await expect(tabs.getByRole("link", { name: "Style" })).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("radiogroup", { name: "Detail" })).toBeVisible();
+  await page.getByRole("link", { name: "Back to the course" }).click();
+  await expect(page).toHaveURL(/#\/courses\/STAT\/lessons$/);
 });
 
 test("a conflict outcome hands over to the assistant with the message prefilled, unsent", async ({ page }) => {

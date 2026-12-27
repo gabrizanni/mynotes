@@ -7,6 +7,7 @@ import { Banner, Button, Icon } from "../../components";
 import { useT } from "../../i18n";
 import type { Route } from "../../state/routes";
 import { shallowEqual, useActions, useAppState } from "../../state";
+import { FeedbackButton } from "../feedback";
 import { OnboardingProvider, backendProgress, useOnboarding } from "./controller";
 import { draftChecklist, megabytes, mustWait, redirectFor, resumeStep, SEGMENTS, segmentStates, shouldOpenOnboarding, NO_BACKEND, type SegmentState, type StepId } from "./model";
 import styles from "./Onboarding.module.css";
@@ -173,6 +174,7 @@ export function OnboardingWindow({ route }: { route: Extract<Route, { name: "wel
           <Segments label={t.onboarding.window.progress} segments={SEGMENTS.map((id) => ({ id, label: t.onboarding.segments[id], state: states[id] }))} />
           <div className={styles.status}>
             <SetupStatus />
+            <FeedbackButton />
             {again && (
               <Button variant="ghost" size="sm" onClick={() => actions.ui.navigate({ name: "today" })}>
                 {t.onboarding.window.leave}

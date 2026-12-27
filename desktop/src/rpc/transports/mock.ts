@@ -15,6 +15,7 @@ import { RpcCode, RpcError } from "../errors";
 import type { Config } from "../schema";
 import type { Transport } from "../transport";
 import { dayOffset, resolveFixtures, shiftDates, type Json } from "./fixtures";
+import { calendarView } from "./mockCalendar";
 import { mockJobs, type JsonObject } from "./mockJobs";
 import { createLibraryMock } from "./mockLibrary";
 import { createNotesMock } from "./mockNotes";
@@ -71,10 +72,12 @@ export function createMockTransport(partial: Partial<MockOptions> = {}): Transpo
 
   // `<topic>.changed` travels as a watch snapshot, like the server's (serve_watch.py).
   let revision = 0;
+  /** What the engine works out at every read, which no fixture has. */
+  const view = (topic: string, data: JsonObject): JsonObject => (topic === "config" ? configView(data) : topic === "capture" ? calendarView(data, options.now()) : data);
   const emit = (method: string, params: Json) => {
     const topic = method.endsWith(".changed") ? method.slice(0, -".changed".length) : null;
     revision += 1;
-    const data = topic === "config" && isObject(params) ? configView(params) : params;
+    const data = topic && isObject(params) ? view(topic, params) : params;
     const payload: Json = topic && WATCH_TOPICS.has(topic) ? { topic, hash: `mock-${revision}`, data } : params;
     for (const listener of listeners) listener(method, structuredClone(payload));
   };
@@ -115,10 +118,17 @@ export function createMockTransport(partial: Partial<MockOptions> = {}): Transpo
       for (const topic of asked) {
         const method = WATCH_TOPICS.get(topic);
         const saved = method ? envelopeData(method) : null;
-        const data = saved && topic === "config" ? configView(saved) : saved;
+        const data = saved && view(topic, saved);
         if (method) snapshots[topic] = data ? { topic, hash: `mock-${revision}`, data } : { topic, hash: "", data: null, error: { message: "No snapshot" } };
       }
       return { topics: [...asked].sort(), snapshots };
+    },
+
+    "capture.dashboard": () => {
+      const answer = state.get("capture.dashboard");
+      if (answer === undefined) throw new RpcError("capture.dashboard", RpcCode.MethodNotFound, "No mock fixture for capture.dashboard");
+      const saved = envelopeData("capture.dashboard");
+      return saved && isObject(answer) ? { ...answer, data: view("capture", saved) } : answer;
     },
 
     "config.get": () => {

@@ -1,6 +1,8 @@
 {
   "data": {
     "status": "unverified",
-    "version": null
+    "version": null,
+    "install_url": "https://code.claude.com/docs/en/setup",
+    "install_command": "curl -fsSL https://claude.ai/install.sh | bash"
   }
 }

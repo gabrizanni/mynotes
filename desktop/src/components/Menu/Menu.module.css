@@ -23,6 +23,15 @@
   right: 0;
 }
 
+/* In <body>, placed by Menu.tsx in window coordinates. */
+.floating {
+  position: fixed;
+  z-index: 60;
+  top: 0;
+  left: 0;
+  right: auto;
+}
+
 .item {
   display: flex;
   align-items: flex-start;

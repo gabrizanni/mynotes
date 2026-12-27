@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -48,6 +48,36 @@ describe("Menu", () => {
     expect(screen.getByText("Pick a day and time.")).toBeTruthy();
     await user.keyboard("{Escape}");
     expect(outer).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it("floating: drawn outside the box that holds it, gone when that scrolls, and Tab goes on from its button", async () => {
+    const user = userEvent.setup();
+    const settings = vi.fn();
+    render(
+      <div data-testid="box">
+        <Menu trigger="icon" floating label="More for Statistics" items={[{ id: "a", label: "Course settings", onSelect: settings }]} />
+        <button type="button">After</button>
+      </div>,
+    );
+    const box = screen.getByTestId("box");
+    const trigger = screen.getByRole("button", { name: "More for Statistics" });
+
+    trigger.focus();
+    await user.keyboard("{Enter}");
+    expect(box.contains(screen.getByRole("menu"))).toBe(false);
+    expect(document.activeElement).toBe(screen.getByRole("menuitem", { name: "Course settings" }));
+    await user.tab();
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "After" }));
+
+    await user.click(trigger);
+    await user.click(screen.getByRole("menuitem", { name: "Course settings" }));
+    expect(settings).toHaveBeenCalledOnce();
+
+    await user.click(trigger);
+    fireEvent.scroll(box);
+    expect(screen.queryByRole("menu")).toBeNull();
     expect(document.activeElement).toBe(trigger);
   });
 });

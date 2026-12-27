@@ -77,16 +77,28 @@ describe("when MyNotes cannot use its settings or its work folder", () => {
     expect(app.store.getState().workspace.trouble).toMatchObject({ code: "SETTINGS_LOST" });
   });
 
-  it.each(["SETTINGS_NEWER", "SETTINGS_UNREADABLE", "WORKSPACE_UNREACHABLE", "WORKSPACE_FROM_THE_FUTURE"])("%s: can only be tried again, and says when nothing changed", async (code) => {
+  it.each(["SETTINGS_NEWER", "SETTINGS_UNREADABLE", "WORKSPACE_UNREACHABLE", "WORKSPACE_FROM_THE_FUTURE"])("%s: can only be tried again or reported, and says when nothing changed", async (code) => {
     const { app, works } = broken(code);
     const dialog = await open(app);
     const user = userEvent.setup();
-    expect(dialog.getAllByRole("button").map((button) => button.textContent)).toEqual(["Riprova"]);
+    expect(dialog.getAllByRole("button").map((button) => button.textContent)).toEqual(["Segnala un problema o un’idea", "Riprova"]);
     await user.click(dialog.getByRole("button", { name: "Riprova" }));
     expect(await dialog.findByText("Ho riprovato: per ora non è cambiato niente.")).toBeTruthy();
     works();
     await user.click(dialog.getByRole("button", { name: "Riprova" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  });
+
+  it("can be reported from there", async () => {
+    const { app } = broken("SETTINGS_UNREADABLE");
+    const dialog = await open(app);
+    const user = userEvent.setup();
+    await user.click(dialog.getByRole("button", { name: "Segnala un problema o un’idea" }));
+    const report = within(screen.getByRole("dialog", { name: "Segnala un problema o un’idea" }));
+    await user.type(report.getByRole("textbox", { name: /Che cosa è successo/ }), "Non si apre");
+    await waitFor(() => expect(report.getByRole<HTMLButtonElement>("button", { name: "Invia" }).disabled).toBe(false));
+    await user.click(report.getByRole("button", { name: "Invia" }));
+    expect(await report.findByText(/^Inviata, grazie/)).toBeTruthy();
   });
 
   it("makes a new work folder only after a yes that says what it means", async () => {

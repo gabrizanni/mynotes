@@ -1,0 +1,17 @@
+{
+  "title": "Which events are lessons?",
+  "providerSession": "fixture-provider-session",
+  "turns": [
+    {
+      "id": "turn-1",
+      "message": "Take only the study group from my calendar: volley is personal, and I dropped Diritto commerciale.",
+      "context": null,
+      "state": "COMPLETED",
+      "text": "Volley isn't recorded. These are the two changes to make: press each one if it is right.\n\n[Record the study group](mynotes:/calendar/record?source=personal&course=STAT&text=statistics%20study)\n\n[Leave out Diritto commerciale](mynotes:/calendar/skip?source=personal&title=Diritto%20commerciale)\n\nThe list is in [Calendars](mynotes:/settings/calendars).",
+      "tools": [],
+      "error": null,
+      "startedAt": 1795685400,
+      "finishedAt": 1795685440
+    }
+  ]
+}

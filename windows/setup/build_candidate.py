@@ -172,6 +172,8 @@ def build_candidate(args: argparse.Namespace) -> Path:
         stage_diarization(stage, args.segmentation_tar, args.embedding_model, args.embedding_license)
         for name in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
             shutil.copyfile(ROOT / name, stage / name)
+        # x264 and x265 come with PyAV: their license goes with the installer (see third_party_sources.py).
+        shutil.copytree(ROOT / "licenses", stage / "licenses", dirs_exist_ok=True)
         run(iscc, "--quiet-progress", f"/DStageDir={stage}", f"/DOutputFolder={output}", f"/DMyNotesVersion={version}",
             ROOT / "windows/setup/MyNotes.iss", timeout=720)
     installer = output / "MyNotes-Setup-x64-internal.exe"

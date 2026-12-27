@@ -21,6 +21,23 @@
   padding-top: var(--space-8);
 }
 
+/* Above the title of the course settings, in the room the header leaves there. */
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-top: var(--space-5);
+  margin-bottom: calc(-1 * var(--space-6));
+  color: var(--color-text-muted);
+  font: var(--text-small);
+  text-decoration: none;
+}
+
+.back:hover {
+  color: var(--color-text-primary);
+  text-decoration: underline;
+}
+
 /* ---------- Course cards ---------- */
 
 /* Two columns at the default window, one per row when narrow: never an orphan in a row of 3. */

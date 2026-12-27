@@ -33,21 +33,23 @@ export function Dialog({ open, onClose, title, description, children, footer, ro
   const titleId = useId();
   const descriptionId = useId();
   const inner = (
-    <div className={styles.inner}>
-      <div className={styles.header}>
-        <h2 id={titleId} className={styles.title}>
-          {title}
-        </h2>
-        {dismissible && <IconButton label={t.common.close} icon={X} size="sm" className={styles.close} onClick={onClose} />}
+    <>
+      <div className={styles.inner}>
+        <div className={styles.header}>
+          <h2 id={titleId} className={styles.title}>
+            {title}
+          </h2>
+          {dismissible && <IconButton label={t.common.close} icon={X} size="sm" className={styles.close} onClick={onClose} />}
+        </div>
+        {description && (
+          <p id={descriptionId} className={styles.description}>
+            {description}
+          </p>
+        )}
+        {children}
       </div>
-      {description && (
-        <p id={descriptionId} className={styles.description}>
-          {description}
-        </p>
-      )}
-      {children}
       {footer && <div className={styles.footer}>{footer}</div>}
-    </div>
+    </>
   );
   if (inline) {
     return (

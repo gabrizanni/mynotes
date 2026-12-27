@@ -240,7 +240,8 @@ export function deriveToday(input: TodayInput): TodayModel {
   const sessionByEvent = new Map(sessions.map((session) => [session.event.id, session]));
   const saved = new Set(sessions.filter((session) => savedStatuses.has(session.status)).map((session) => session.event.id));
 
-  const events = [...(dashboard?.events ?? [])].sort((a, b) => a.startsAt.localeCompare(b.startsAt) || a.id.localeCompare(b.id));
+  // What a calendar has besides the lessons is in Calendar alone.
+  const events = (dashboard?.events ?? []).filter((event) => event.reasonCode !== "NOT_A_LESSON").sort((a, b) => a.startsAt.localeCompare(b.startsAt) || a.id.localeCompare(b.id));
   const takesPlace = (event: CaptureEvent) => event.eligibility !== "CANCELLED" && !leftCalendar(event);
   const upcoming = events.find((event) => takesPlace(event) && Date.parse(event.endsAt) > nowMs && !saved.has(event.id));
 

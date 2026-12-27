@@ -9,15 +9,15 @@ import re
 
 LABELS = {
     'en': {'lesson': 'Lecture', 'overview': 'Lecture overview', 'questions': 'Review questions', 'recap': 'Recap', 'key_points': 'Key takeaways',
-           'formulas': 'Formulas', 'figure': 'Figure', 'page': 'page', 'course_figure': 'Relevant course visual', 'supplement': 'Supplementary slide material'},
+           'formulas': 'Formulas', 'figure': 'Figure', 'page': 'page', 'course_figure': 'Relevant course visual', 'supplement': 'Supplementary slide material', 'ai_notice': 'Written with AI: it can be wrong. Check it against your sources.'},
     'it': {'lesson': 'Lezione', 'overview': 'Argomenti della lezione', 'questions': 'Domande di ripasso', 'recap': 'Riepilogo', 'key_points': 'Punti chiave',
-           'formulas': 'Formule', 'figure': 'Figura', 'page': 'pagina', 'course_figure': 'Figura del corso', 'supplement': 'Integrazione dalle slide'},
+           'formulas': 'Formule', 'figure': 'Figura', 'page': 'pagina', 'course_figure': 'Figura del corso', 'supplement': 'Integrazione dalle slide', 'ai_notice': 'Scritto con l’intelligenza artificiale: può contenere errori. Confrontalo con le fonti.'},
     'fr': {'lesson': 'Cours', 'overview': 'Plan du cours', 'questions': 'Questions de révision', 'recap': 'Résumé', 'key_points': 'Points clés',
-           'formulas': 'Formules', 'figure': 'Figure', 'page': 'page', 'course_figure': 'Figure du cours', 'supplement': 'Complément tiré des diapositives'},
+           'formulas': 'Formules', 'figure': 'Figure', 'page': 'page', 'course_figure': 'Figure du cours', 'supplement': 'Complément tiré des diapositives', 'ai_notice': 'Rédigé avec une IA : des erreurs sont possibles. Vérifie avec tes sources.'},
     'es': {'lesson': 'Clase', 'overview': 'Temas de la clase', 'questions': 'Preguntas de repaso', 'recap': 'Resumen', 'key_points': 'Puntos clave',
-           'formulas': 'Fórmulas', 'figure': 'Figura', 'page': 'página', 'course_figure': 'Figura del curso', 'supplement': 'Material complementario de las diapositivas'},
+           'formulas': 'Fórmulas', 'figure': 'Figura', 'page': 'página', 'course_figure': 'Figura del curso', 'supplement': 'Material complementario de las diapositivas', 'ai_notice': 'Escrito con IA: puede contener errores. Compruébalo con tus fuentes.'},
     'de': {'lesson': 'Vorlesung', 'overview': 'Themen der Vorlesung', 'questions': 'Wiederholungsfragen', 'recap': 'Zusammenfassung', 'key_points': 'Kernpunkte',
-           'formulas': 'Formeln', 'figure': 'Abbildung', 'page': 'Seite', 'course_figure': 'Abbildung aus dem Kurs', 'supplement': 'Ergänzung aus den Folien'},
+           'formulas': 'Formeln', 'figure': 'Abbildung', 'page': 'Seite', 'course_figure': 'Abbildung aus dem Kurs', 'supplement': 'Ergänzung aus den Folien', 'ai_notice': 'Mit KI geschrieben: Fehler sind möglich. Prüfe es mit deinen Quellen.'},
 }
 # A recap can be asked for in Italian or English, whatever the notes are in: its title then says so.
 RECAP_IN = {'it': 'Riepilogo in italiano', 'en': 'Recap in English'}

@@ -168,8 +168,8 @@ async function first(step: Do): Promise<void> {
     await step("setup-running", async (w) => { await w.click(PROVIDER); await w.click(go, true); await w.see(o.signIn.title(PROVIDER)); await sleep(4000); }, "sign-in");
     await step("setup-details", async (w) => { await w.click(o.setup.panelTitle); await sleep(3000); });
     await step("setup-done", (w) => w.until("the engine", (state) => state.text.includes(o.setup.complete), 600));
-    await step("sign-in-missing", async (w) => { await w.click(o.signIn.checkAgain); await w.see(o.signIn.missing(PROVIDER)); });
-  } else await step("sign-in-missing", async (w) => { await w.click(PROVIDER); await w.click(go, true); await w.see(o.signIn.missing(PROVIDER)); }, "sign-in");
+    await step("sign-in-missing", async (w) => { await w.click(o.signIn.checkAgain); await w.see(t.install.title(PROVIDER)); });
+  } else await step("sign-in-missing", async (w) => { await w.click(PROVIDER); await w.click(go, true); await w.see(t.install.title(PROVIDER)); }, "sign-in");
   await step("privacy", async (w) => {
     const agent = args.get("--agent");
     if (agent) {
@@ -190,7 +190,7 @@ async function first(step: Do): Promise<void> {
   await step("files", async (w) => { await w.click(o.style.use); await w.see(o.steps.files, 180); }, "files");
   await step("word", async (w) => { await w.click(go, true); await w.see(o.steps.word); }, "word");
   await step("schedule", async (w) => { await w.click(go, true); await w.see(o.steps.schedule); }, "schedule");
-  await step("schedule-wrong", async (w) => { await w.fill(o.schedule.url, "http://example.org/timetable.ics"); await w.click(o.schedule.preview); await w.see(o.schedule.errors.scheme); });
+  await step("schedule-wrong", async (w) => { await w.fill(o.schedule.url, "http://example.org/timetable.ics"); await w.click(o.schedule.connect); await w.see(o.schedule.errors.scheme); });
   await step("microphone", async (w) => { await w.click(o.window.skip); await w.see(o.steps.microphone); }, "microphone");
   await step("microphone-live", async (w) => { await w.click(o.microphone.test); await w.see(o.microphone.left, 60); });
   await step("microphone-saved", (w) => w.see(o.microphone.question, 100));
@@ -214,7 +214,7 @@ async function pages(step: Do): Promise<void> {
     await w.see(t.settings.general.intro);
   });
   const course = args.get("--course");
-  const tabs = ["lessons", "notes", "style", "profile", "files"].map((tab) => `courses/${course}/${tab}`);
+  const tabs = ["lessons", "notes", "general", "style", "profile", "files"].map((tab) => `courses/${course}/${tab}`);
   const settings = ["assistant", "transcription", "recording", "calendars", "general", "profile", "diagnostics"].map((section) => `settings/${section}`);
   for (const page of ["today", "calendar", "calendar?view=month", "library", "courses", ...(course ? tabs : []), "courses/new", "activity", ...settings]) {
     await step(page.replace(/\W+/g, "-"), async (w) => {

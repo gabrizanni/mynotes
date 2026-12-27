@@ -2,6 +2,53 @@
 
 What changed for who studies with MyNotes. How to install or update is in [INSTALL.md](INSTALL.md).
 
+## 0.5.5 · Search your calendar, and let the assistant propose the lessons
+
+- **Search the calendar** (Settings, Calendars, and first setup): type a word of the title, see which events have it,
+  choose the course and record them. The start of a word is enough. It also counts for events that arrive later, and you
+  can remove it. A name you marked as not a lesson stays out.
+- **The assistant reads the names of your calendar events**, never the link, when you ask about them. It proposes what
+  to record with a button; nothing changes until you press it. Those names, personal ones included, then reach the
+  company of the assistant you chose: see [PRIVACY.md](PRIVACY.md).
+- The assistant answers in one language and says to connect the calendar first.
+
+Licenses and notices
+
+- A new Word says in its footer that AI wrote it and can be wrong.
+- With Codex, a faint line under the chat says that it can read your files and delete those of MyNotes without asking.
+- Before turning on automatic recording, MyNotes says that it adds a task that starts when you sign in; INSTALL says
+  how to uninstall.
+- The Windows installer carries FFmpeg with x264 and x265 (GPL), inside PyAV: the license texts are installed with it
+  and the source archive is attached to the release.
+
+## 0.5.4 · Clearer for who starts, and only lessons are recorded
+
+Calendar
+
+- **Only the lessons of your courses are recorded.** Before, a calendar that also had personal appointments made the
+  microphone record them too. A calendar connected before is left as it was: MyNotes asks what to do with the events that
+  have no course. Check it, if you connected a calendar with more than your classes.
+- After you connect a calendar you see which titles are recorded and which are not, with their dates, and you can change
+  each one.
+
+Start
+
+- Installing the assistant: MyNotes shows the line to copy for your computer and says that it is the program for the
+  Terminal, not the app or the website. It looks again by itself when you are done.
+- Windows: Codex installed with its own installer is found, also without closing MyNotes.
+
+Courses
+
+- ⋯ next to the name of a course opens its settings, its Word and its folder.
+- A course that you rename keeps its lessons in the calendar.
+
+Assistant and feedback
+
+- The assistant names screens that exist and offers a button to open them.
+- Claude Code and Antigravity in the panel are told not to open the files with your calendar links.
+- **Feedback**, on every screen, sends a problem or an idea to who makes MyNotes. Nothing leaves until you press Send,
+  and you see all of it first ([Privacy](PRIVACY.md)).
+
 ## 0.5.3 · Ready by itself on every computer
 
 - Windows: Codex and Claude Code installed with npm are found, as on the other systems. Before, MyNotes asked to install

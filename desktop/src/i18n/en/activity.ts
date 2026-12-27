@@ -9,7 +9,7 @@ export const activity = {
   notesJobs: "Notes jobs",
   pauseAll: "Pause all",
   resumeAll: "Resume all",
-  atTheSameTime: "At the same time",
+  atTheSameTime: "Transcriptions at once",
   atTheSameTimeHint: "More at once is faster but uses more of this computer.",
   transcribeAll: (n: number) => plural("en", n, { one: "Transcribe it", other: `Transcribe all (${n})` }),
   showAll: (n: number) => `Show all (${n})`,

@@ -157,3 +157,12 @@ def test_a_linked_word_is_only_a_name_until_it_is_written(tmp_path):
     word.parent.mkdir()
     word.write_bytes(b"docx")
     assert config_view(saved)["courseWordExists"] == {"STATS": True, "NONE": False}
+
+
+def test_the_folder_of_a_course_is_said_to_be_there_only_when_it_is(tmp_path):
+    folder = tmp_path / "Università" / "Statistics"
+    linked = {**course_template(), "code": "STATS", "folders": {**course_template()["folders"], "materials": str(folder)}}
+    saved = {"courses": [linked, {**course_template(), "code": "NONE"}]}
+    assert config_view(saved)["courseFolderExists"] == {"STATS": False, "NONE": False}
+    folder.mkdir(parents=True)
+    assert config_view(saved)["courseFolderExists"] == {"STATS": True, "NONE": False}

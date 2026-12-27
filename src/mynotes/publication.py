@@ -1392,10 +1392,24 @@ def _new_document(course: dict[str, Any], profile: dict[str, Any]) -> Document:
     document = Document(BytesIO(template.read_bytes()))
     _configure_document(document, profile, set_page_layout=True)
     # The template is in English: Word would underline every word of notes in another language.
-    spelling = word_language.SPELLING[word_language.language_of((course.get("languages") or {}).get("notes", "en"))]
+    language = word_language.language_of((course.get("languages") or {}).get("notes", "en"))
     for node in document.styles.element.iter(qn("w:lang")):
-        node.set(qn("w:val"), spelling)
+        node.set(qn("w:val"), word_language.SPELLING[language])
+    _say_it_is_ai(document, language, str(course.get("name") or ""))
     return document
+
+
+def _say_it_is_ai(document: Document, language: str, title: str) -> None:
+    """Say in a new Word that AI wrote it: a small line in the footer, and the same in the file's properties."""
+    notice = word_language.label("ai_notice", language)
+    paragraph = document.sections[0].footer.add_paragraph()
+    paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    run = paragraph.add_run(notice)
+    run.font.size = Pt(8)
+    run.font.color.rgb = _profile_color("767676", "767676")
+    properties = document.core_properties
+    properties.title, properties.last_modified_by = title[:255], "MyNotes"
+    properties.comments, properties.keywords = notice, "AI-generated"
 
 
 def preview_style_document(profile: dict[str, Any], output_path: Path) -> Path:

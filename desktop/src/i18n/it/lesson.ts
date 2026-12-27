@@ -400,7 +400,7 @@ export const lesson: Messages["lesson"] = {
     declinedAgain: (lessons: string) => `Gli appunti di ${lessons} sono pronti ma non sono nel Word. Per averli diversi, scrivi nelle istruzioni che cosa cambiare: è una nuova richiesta al tuo abbonamento.`,
     writtenAll: (lessons: string, count: number) => `${lessons} ${count > 1 ? "hanno" : "ha"} già gli appunti nel Word. Generarli da capo è una nuova richiesta al tuo abbonamento${count > 1 ? " per ogni lezione" : ""}.`,
     startError: "Gli appunti non sono partiti. Riprova.",
-    needsNumber: "Questa lezione non ha ancora un numero. Aggiungilo in Modifica lezione, poi genera gli appunti.",
+    needsNumber: "Questa lezione non ha ancora un numero. Aggiungilo in Modifica lezione, poi crea gli appunti.",
     stagesLabel: "Avanzamento degli appunti",
     stages: {
       CHECKING: "Controllo delle fonti",

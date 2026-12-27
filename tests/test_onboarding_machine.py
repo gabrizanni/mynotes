@@ -47,7 +47,8 @@ def test_agent_missing_has_official_install_action(monkeypatch):
     monkeypatch.setattr(onboarding.shutil, "which", lambda _, **kwargs: None)
     check = onboarding.provider_check("claude")
     assert check["status"] == "missing"
-    assert check["install_url"] == onboarding.INSTALL_URLS["claude"]
+    assert check["install_url"] == "https://code.claude.com/docs/en/setup"
+    assert "claude.ai/install" in check["install_command"]
 
 
 def test_auth_detection_does_not_send_generation(monkeypatch):

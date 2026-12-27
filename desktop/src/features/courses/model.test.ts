@@ -5,19 +5,22 @@ import type { Job, LibraryLesson } from "../../rpc";
 import {
   applyProfile,
   courseCards,
+  courseFolder,
   courseLessons,
   courseRecord,
+  generalDraft,
+  generalEdit,
   historyEntries,
   lessonAttachments,
   linkPreview,
   notesSummary,
   parseStamp,
   profileDraft,
+  rebaseGeneral,
   rebaseProfile,
   rebaseStyle,
   styleAnswers,
   styleEdit,
-  validateProfile,
   withPublicationMode,
   type CoursesInput,
 } from "./model";
@@ -155,33 +158,53 @@ describe("what is in the course Word", () => {
   });
 });
 
-describe("profile and style forms", () => {
+describe("general, profile and style forms", () => {
   it("round-trips the course record and keeps every backend field", async () => {
     const { config } = await inputFor("default");
     const course = courseRecord(config, "STAT");
     expect(course).not.toBeNull();
     if (!course) return;
     const draft = profileDraft(course);
-    expect(draft).toMatchObject({ name: "Statistics", kind: "quantitative", lectureLanguage: "en", difficultTopics: ["Hypothesis testing", "Confidence intervals"] });
-    const saved = applyProfile(course, { ...draft, name: " Statistics I ", examUnknown: true });
-    expect(saved).toMatchObject({ code: "STAT", name: "Statistics I", assessment: "", files: course.files, lesson_sources: course.lesson_sources });
-    expect(validateProfile({ ...draft, name: "  " })).toBe("nameRequired");
+    expect(draft).toMatchObject({ kind: "quantitative", lectureLanguage: "en", difficultTopics: ["Hypothesis testing", "Confidence intervals"] });
+    const saved = applyProfile(course, { ...draft, examUnknown: true });
+    // The name is the General tab's.
+    expect(saved).toMatchObject({ code: "STAT", name: "Statistics", assessment: "", files: course.files, lesson_sources: course.lesson_sources });
     expect(withPublicationMode(course, true).publication).toEqual({ mode: "review" });
   });
 
   it("puts new saved answers under the ones being typed", () => {
-    const base = profileDraft({ name: "Statistics", kind: "mixed", assessment: "Written", context: "" });
-    const typed = { ...base, name: "Stats", context: "Tables " };
-    const other = profileDraft({ name: "Statistics II", kind: "cases", assessment: "", context: "" });
+    const base = profileDraft({ kind: "mixed", assessment: "Written", context: "" });
+    const typed = { ...base, assessment: "Oral", context: "Tables " };
+    const other = profileDraft({ kind: "cases", assessment: "Project", context: "" });
     const form = rebaseProfile({ base, draft: typed, clashes: [] }, other);
-    expect(form.draft).toEqual({ ...other, name: "Stats", context: "Tables " });
-    expect(form.clashes).toEqual(["name"]);
+    expect(form.draft).toEqual({ ...other, assessment: "Oral", context: "Tables " });
+    expect(form.clashes).toEqual(["exam"]);
     // Reading the same answers again changes nothing, and does not forget the clash.
     expect(rebaseProfile(form, { ...other })).toEqual(form);
     // This form's own save coming back (spaces trimmed) is not a change made elsewhere.
-    const own = rebaseProfile({ base, draft: typed, clashes: [] }, profileDraft({ name: "Stats", kind: "mixed", assessment: "Written", context: "Tables" }));
-    expect(own).toMatchObject({ draft: { name: "Stats", context: "Tables" }, clashes: [] });
+    const own = rebaseProfile({ base, draft: typed, clashes: [] }, profileDraft({ kind: "mixed", assessment: "Oral", context: "Tables" }));
+    expect(own).toMatchObject({ draft: { assessment: "Oral", context: "Tables" }, clashes: [] });
     expect(own.draft).toEqual(own.base);
+  });
+
+  it("sends only the name and the words that changed, and takes the old name the engine adds", () => {
+    const base = generalDraft({ name: "Statistics", aliases: ["Stats"] });
+    expect(generalEdit(base, { ...base, name: " Statistics " })).toEqual({});
+    expect(generalEdit(base, { ...base, name: " Probability " })).toEqual({ name: "Probability" });
+    expect(generalEdit(base, { ...base, aliases: [] })).toEqual({ aliases: [] });
+    expect(generalDraft({ name: "Statistics" }).aliases).toEqual([]);
+    const sent = { name: "Probability", aliases: ["Stats"] };
+    const back = rebaseGeneral({ base: sent, draft: sent, clashes: [] }, generalDraft({ name: "Probability", aliases: ["Stats", "Statistics"] }));
+    expect(back).toMatchObject({ draft: { aliases: ["Stats", "Statistics"] }, clashes: [] });
+    const clash = rebaseGeneral({ base, draft: { ...base, name: "Mine" }, clashes: [] }, { ...base, name: "Theirs" });
+    expect(clash).toMatchObject({ draft: { name: "Mine" }, clashes: ["name"] });
+  });
+
+  it("offers the folder of the course only while it is there", () => {
+    const course = { code: "STAT", name: "Statistics", folders: { materials: "/srv/Statistics" } };
+    expect(courseFolder({ courses: [course] } as unknown as Parameters<typeof courseFolder>[0], "STAT")).toBe("/srv/Statistics");
+    expect(courseFolder({ courses: [course], courseFolderExists: { STAT: false } } as unknown as Parameters<typeof courseFolder>[0], "STAT")).toBeNull();
+    expect(courseFolder({ courses: [{ ...course, folders: {} }] } as unknown as Parameters<typeof courseFolder>[0], "STAT")).toBeNull();
   });
 
   it("sends only the style fields that changed", async () => {
