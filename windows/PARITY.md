@@ -75,11 +75,16 @@ installed, paused and removed as before. The app of today does the rest, except 
 installer does not carry it. If it was removed, the app says so when it starts and links to
 Microsoft's download; nothing else is needed after installing it.
 
+**C++ runtime.** Windows 11 does not have the Microsoft Visual C++ runtime until some program brings it.
+`setup/native_libraries.py` puts it beside the programs that need it, and stops the build when a program or a library of
+the installer asks for something that neither the installer nor Windows has.
+
 ## Interactive Windows acceptance
 
 On a clean Windows 11 x64 desktop, without Visual Studio or its redistributable files, install the
 package and leave "Launch MyNotes" on. Then check by hand:
 
+- a lesson is transcribed: the C++ runtime comes with the installer, and a new Windows does not have it;
 - the app opens, has the MyNotes icon, and the Start menu has one MyNotes that opens the same app;
 - with the window closed its icon stays near the clock, "Quit MyNotes" ends it, and a notification
   arrives when notes are ready with the window in the background;

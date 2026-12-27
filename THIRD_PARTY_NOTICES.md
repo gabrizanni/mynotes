@@ -91,6 +91,13 @@ this are both texts in [`licenses/`](licenses/).
   The bundled CLI and CPU libraries retain the upstream MIT license. The optional
   [Whisper large-v3-turbo weights](https://huggingface.co/openai/whisper-large-v3-turbo)
   are distributed under MIT and downloaded separately in GGML format.
+- The Windows installer carries four files of the Microsoft Visual C++ runtime, beside the programs
+  that need them: `msvcp140.dll`, `vcruntime140.dll`, `vcruntime140_1.dll` and `vcomp140.dll`.
+  Copyright Microsoft Corporation. They are not under the MIT license of MyNotes: they are unmodified,
+  signed by Microsoft, and come from the redistributable files of Visual Studio, which
+  [Microsoft lets a program carry](https://learn.microsoft.com/visualstudio/releases/2026/redistribution)
+  under its [license terms](https://visualstudio.microsoft.com/license-terms/). You may use them only
+  with MyNotes, and may not modify, reverse engineer or distribute them on their own.
 - Windows diarization uses [sherpa-onnx 2.0.3](https://github.com/k2-fsa/sherpa-onnx/releases/tag/v2.0.3)
   and its ONNX Runtime dependency. The installed wheel retains their license
   files. The bundled models retain the [Pyannote segmentation MIT license](https://huggingface.co/pyannote/segmentation-3.0)

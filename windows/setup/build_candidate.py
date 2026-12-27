@@ -10,6 +10,7 @@ import re
 import shutil
 import struct
 import subprocess
+import sys
 import tarfile
 import tempfile
 import tomllib
@@ -17,6 +18,8 @@ from pathlib import Path
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(Path(__file__).parent))
+import native_libraries  # noqa: E402
 PYTHON_VERSION = "3.12.14"
 WHISPER_ARCHIVE_SHA256 = "6ba69e3482d7826214f90a6a9c84ca07782aec1e1d0c6a7c30c994fd5d816ccb"
 WHISPER_LICENSE_SHA256 = "94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d"
@@ -127,6 +130,8 @@ def stage_whisper(stage: Path, archive: Path, license_file: Path) -> None:
                 with package.open(member) as source, (destination / name).open("xb") as target:
                     shutil.copyfileobj(source, target)
     shutil.copyfile(license_file, destination / "LICENSE.txt")
+    # The C++ runtime of Microsoft: many computers have it from another program, a new one does not.
+    native_libraries.carry_runtime(destination)
     run(destination / "whisper-cli.exe", "--help")
 
 
@@ -201,6 +206,7 @@ def build_candidate(args: argparse.Namespace) -> Path:
         # GPL-2.0 is only for the source archive of the releases that had x264 and x265 (see third_party_sources.py).
         shutil.copytree(ROOT / "licenses", stage / "licenses", ignore=shutil.ignore_patterns("GPL-2.0.txt"), dirs_exist_ok=True)
         refuse_gpl(stage)
+        native_libraries.refuse_missing(stage)
         run(iscc, "--quiet-progress", f"/DStageDir={stage}", f"/DOutputFolder={output}", f"/DMyNotesVersion={version}",
             ROOT / "windows/setup/MyNotes.iss", timeout=720)
     installer = output / "MyNotes-Setup-x64-internal.exe"

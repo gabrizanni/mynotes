@@ -144,6 +144,47 @@ jobs:
           if ($check.ExitCode -ne 0 -or !(Get-Content $answer -Raw | ConvertFrom-Json).ok) { throw 'The installed app did not reach its engine' }
           if (Get-Process python -ErrorAction SilentlyContinue | Where-Object Path -like "$app\*") { throw 'The engine went on without the app' }
 
+      - name: Start every program as on a Windows without the C++ runtime
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $app = $env:MYNOTES_INSTALLED_APP
+          $env:MYNOTES_WORKSPACE = $env:MYNOTES_TEST_WORKSPACE
+          $env:PATH = 'C:\Windows\System32;C:\Windows'
+          $hidden = @(Get-ChildItem C:\Windows\System32 -File | Where-Object Name -match '^(msvcp140|vcruntime140|vcomp140|concrt140|vccorlib140).*\.dll$')
+          if (!$hidden) { throw 'This Windows already has no C++ runtime: the step proves nothing about hiding it' }
+          function Test-Start([string]$Name, [string]$File, [string[]]$Arguments) {
+              $process = Start-Process $File -ArgumentList $Arguments -Wait -PassThru -NoNewWindow
+              Write-Host ('{0}: 0x{1:X8}' -f $Name, $process.ExitCode)
+              if ($process.ExitCode -ne 0) { $script:failed += $Name }
+          }
+          $failed = @()
+          $copy = Join-Path $env:RUNNER_TEMP 'whisper-alone'
+          New-Item -ItemType Directory $copy | Out-Null
+          Copy-Item "$app\speech\whisper\*" $copy -Exclude 'msvcp140.dll', 'vcruntime140*.dll', 'vcomp140.dll'
+          try {
+              foreach ($file in $hidden) {
+                  takeown.exe /f $file.FullName | Out-Null
+                  icacls.exe $file.FullName /grant '*S-1-5-32-544:F' | Out-Null
+                  Rename-Item $file.FullName "$($file.Name).hidden"
+              }
+              # Without the files of the installer it must fail, or the runtime is not really hidden.
+              $alone = Start-Process "$copy\whisper-cli.exe" -ArgumentList '--help' -Wait -PassThru -NoNewWindow
+              Write-Host ('whisper-cli without its runtime: 0x{0:X8}' -f $alone.ExitCode)
+              if ($alone.ExitCode -eq 0) { $failed += 'the runtime is still there' }
+              Test-Start 'whisper-cli' "$app\speech\whisper\whisper-cli.exe" '--help'
+              Test-Start 'python' "$app\runtime\python.exe" '-I', '-c', '"import av, lxml.etree, PIL._imaging, pypdfium2, pypdfium2_raw, sherpa_onnx, sqlite3, ssl"'
+              Test-Start 'mynotes' "$app\runtime\mynotes.exe" '--help'
+              Test-Start 'mynotes-desktop' "$app\desktop\mynotes-desktop.exe" '--self-check'
+          } finally {
+              foreach ($file in $hidden) {
+                  if (Test-Path "$($file.FullName).hidden") { Rename-Item "$($file.FullName).hidden" $file.Name }
+              }
+          }
+          if ($failed) { throw "These do not start on a new Windows: $($failed -join ', ')" }
+
       - name: Say what the installer is made of
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         shell: pwsh
