@@ -113,6 +113,12 @@ solo: lo conferma la prima risposta. L'assistente si può cambiare nelle **Impos
 
 ## Aggiornare
 
+Dalla versione 0.5.7 MyNotes ti avvisa in alto nella finestra quando esce una versione nuova, e con una notifica
+di sistema. **Aggiorna** la scarica e apre l'installer. Su Linux apre la pagina della versione: scarica lì il `.deb` o
+l'AppImage. **Più tardi** te lo
+ricorda dopo un giorno, poi dopo tre, poi ogni settimana; **Salta questa versione** ferma i promemoria per quella.
+Puoi anche cercare tu: **Impostazioni → Generale → Cerca aggiornamenti**.
+
 La versione nuova si installa sopra quella che hai: non disinstallare niente. Corsi, lezioni,
 registrazioni, Word e assistente scelto restano come sono.
 
@@ -120,7 +126,8 @@ registrazioni, Word e assistente scelto restano come sono.
    premi ⌘Q. Linux: clic destro sulla sua icona vicino all'orologio, poi **Esci da MyNotes**. Windows: ti
    propone di chiuderlo l'installer.
 2. [Scarica il file](#scaricare-il-file-giusto) della versione nuova e installalo come la prima volta.
-   Se il Mac lo chiede, scegli **Sostituisci**: il tuo lavoro non è dentro l'app.
+   Sul Mac trascinala nella cartella dove sta quella vecchia, altrimenti ne avrai due, e scegli
+   **Sostituisci**: il tuo lavoro non è dentro l'app.
 3. Apri MyNotes. Se ti dice quale versione ha trovato e quale le serve, premi **Aggiorna ora** e
    lascia aperta la finestra.
 

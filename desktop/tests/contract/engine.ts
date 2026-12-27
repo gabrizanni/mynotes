@@ -73,6 +73,8 @@ export function buildEnvironment(repo: string): Fixture {
     MYNOTES_WORKSPACE: dirs.workspace,
     // Nobody listens there: no report of a test leaves this computer.
     MYNOTES_FEEDBACK_URL: "http://127.0.0.1:1/api/report",
+    // Nor a search for a newer version: GitHub is never asked from a test.
+    MYNOTES_UPDATE_URL: "http://127.0.0.1:1/releases",
     TMPDIR: tmpdir(),
   };
   execFileSync(python, ["-I", "-X", "utf8", "-m", "mynotes", "init", "--workspace", dirs.workspace], { env, stdio: "ignore" });

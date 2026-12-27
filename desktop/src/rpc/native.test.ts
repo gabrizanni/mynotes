@@ -79,6 +79,12 @@ describe("native commands", () => {
     await native.openSystemSettings("microphone");
     expect(invoke).toHaveBeenLastCalledWith("open_system_settings", { pane: "microphone" });
   });
+
+  it("asks Rust for the notification of a newer version, with its number alone", async () => {
+    invoke.mockResolvedValue(null);
+    await native.notifyUpdate("0.6.0");
+    expect(invoke).toHaveBeenLastCalledWith("notify_update", { version: "0.6.0" });
+  });
 });
 
 it("calls only methods the shell lets through: a missing one is refused in the real window, and nowhere else", () => {

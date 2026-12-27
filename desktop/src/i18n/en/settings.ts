@@ -169,7 +169,7 @@ export const settings = {
     invalidUrl: "Paste a link that starts with https:// or webcal://.",
   },
   general: {
-    intro: "Language, theme and where MyNotes keeps your files.",
+    intro: "Language, theme, updates and where MyNotes keeps your files.",
     languageHint: "For the app only. The language of the notes is in the profile of each course.",
     folders: "Folders",
     recordings: "Recordings",

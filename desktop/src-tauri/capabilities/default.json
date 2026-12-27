@@ -24,6 +24,7 @@
     "allow-record-shortcut",
     "allow-old-apps",
     "allow-reveal-old-apps",
+    "allow-notify-update",
     "log:allow-log"
   ]
 }
