@@ -268,7 +268,11 @@ export function DiagnosticsSection() {
                     </>
                   }
                 />
-                {name === "word" && office.state === "downloading" && <DownloadProgress download={office} />}
+                {name === "word" && office.state === "downloading" && (
+                  <div className={styles.rowProgress}>
+                    <DownloadProgress download={office} />
+                  </div>
+                )}
               </li>
             );
           })}

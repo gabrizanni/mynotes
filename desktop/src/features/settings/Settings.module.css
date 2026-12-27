@@ -150,6 +150,10 @@
   gap: var(--space-3) var(--space-4);
 }
 
+.rowProgress {
+  padding: 0 var(--space-6) var(--space-4);
+}
+
 .actionRow > div {
   flex: 1 1 16rem;
   display: grid;

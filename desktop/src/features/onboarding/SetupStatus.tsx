@@ -55,7 +55,7 @@ export function SetupDetails() {
           </Banner>
         ) : (
           download.state === "downloading" && (
-            <div key={download.id}>
+            <div key={download.id} className={styles.download}>
               <DownloadProgress download={download} />
               <p className={styles.previewCaption}>{download.id === "speech" ? s.speechBody : s.officeBody}</p>
             </div>
