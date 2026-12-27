@@ -37,6 +37,7 @@ export const activity: Messages["activity"] = {
     transcriptionHint: "Un'ora di lezione richiede in genere qualche minuto. Puoi continuare a usare MyNotes.",
     transcriptionHintProcessor: "Un'ora di lezione può richiedere da mezz'ora a due ore, secondo il computer. Puoi continuare a usare MyNotes.",
     checking: "Sto controllando le fonti della lezione",
+    waitingOffice: "Aspetto LibreOffice, che serve a leggere le slide: si sta scaricando",
     writing: (assistant: string) => `${assistant} sta scrivendo gli appunti`,
     word: "Sto preparando il Word",
     elapsed: (time: string) => `da ${time}`,

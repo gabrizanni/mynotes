@@ -83,7 +83,7 @@ function Invoke-Click([int]$X, [int]$Y) {
 }
 function Stop-Everything {
     Get-Process $Program, 'MyNotes.Capture' -ErrorAction SilentlyContinue | Stop-Process -Force
-    Get-Process python, whisper-cli, soffice.bin -ErrorAction SilentlyContinue | Where-Object Path -like "$env:LOCALAPPDATA\Programs\MyNotes\*" | Stop-Process -Force
+    Get-Process python, whisper-cli, soffice.bin -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$env:LOCALAPPDATA\Programs\MyNotes\*" -or $_.Path -like "$env:LOCALAPPDATA\MyNotes\office\*" } | Stop-Process -Force
     for ($at = 0; $at -lt 50 -and (Get-Process $Program, msedgewebview2 -ErrorAction SilentlyContinue); $at++) { Start-Sleep -Milliseconds 200 }
 }
 

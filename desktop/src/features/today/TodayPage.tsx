@@ -9,7 +9,7 @@ import { roleProvider } from "../../rpc/courses";
 import { shallowEqual, useActions, useAppState, type AppState } from "../../state";
 import { usePlacedError } from "../usePlacedError";
 import { useRecoverAudio } from "../useRecoverAudio";
-import { useSpeechModel } from "../useSpeechModel";
+import { useDownload } from "../useDownload";
 import { useStartRecording } from "../useStartRecording";
 import { useStopRecording } from "../useStopRecording";
 import { useWhy } from "../useWhy";
@@ -49,16 +49,18 @@ export function TodayPage() {
   const stopRecording = useStopRecording();
   const now = useNow(1000);
   const input = useAppState(selectInput, shallowEqual);
-  const speech = useSpeechModel();
-  const noSpeechModel = speech.state !== null;
+  const speech = useDownload("speech");
+  const office = useDownload("office");
+  const noSpeech = speech.state !== null;
+  const noOffice = office.state !== null;
 
   const jobs = useMemo(
     () => input.jobOrder.map((id) => input.jobsById[id]).filter((job): job is Job => job !== undefined),
     [input.jobOrder, input.jobsById],
   );
   const model = useMemo(
-    () => deriveToday({ dashboard: input.dashboard, queue: input.queue, library: input.library, config: input.config, jobs, noSpeechModel, now }),
-    [input.dashboard, input.queue, input.library, input.config, jobs, noSpeechModel, now],
+    () => deriveToday({ dashboard: input.dashboard, queue: input.queue, library: input.library, config: input.config, jobs, missing: [...(noSpeech ? ["speech" as const] : []), ...(noOffice ? ["office" as const] : [])], now }),
+    [input.dashboard, input.queue, input.library, input.config, jobs, noSpeech, noOffice, now],
   );
 
   const { recovering, failed: recoverFailed, recover } = useRecoverAudio();
@@ -157,7 +159,7 @@ export function TodayPage() {
           </div>
           {hasAside && (
             <aside aria-label={t.today.finishSetup.title}>
-              <FinishSetup items={model.setup} speech={speech} />
+              <FinishSetup items={model.setup} downloads={{ speech, office }} />
             </aside>
           )}
         </div>

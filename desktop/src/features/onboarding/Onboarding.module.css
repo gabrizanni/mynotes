@@ -410,6 +410,11 @@
   font: var(--text-label);
 }
 
+.download {
+  display: grid;
+  gap: var(--space-2);
+}
+
 .previewCaption {
   font: var(--text-caption);
   color: var(--color-text-muted);

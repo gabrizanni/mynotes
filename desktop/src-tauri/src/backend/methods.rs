@@ -162,6 +162,7 @@ pub const METHODS: &[(&str, Lane)] = &[
     ("watch.snapshot", Lane::Server),
     ("watch.subscribe", Lane::Server),
     ("watch.unsubscribe", Lane::Server),
+    ("word.installRenderer", Lane::Job),
     ("word.verifyRenderer", Lane::Job),
     ("workspace.create", Lane::Slow),
 ];

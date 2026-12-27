@@ -1378,7 +1378,12 @@ The address of the service is `ENDPOINT` in `src/mynotes/feedback.py` and nowher
 | `watch.snapshot` | server | `topic`: string<br>`fresh`?: boolean | Snapshot (cached unless `fresh`) | — | -32602 |
 | `watch.subscribe` | server | `topics`: string[] | `{topics, snapshots: {<topic>: Snapshot}}` | `<topic>.changed` (a Snapshot) | -32602 |
 | `watch.unsubscribe` | server | `topics`: string[] | `{topics}` still subscribed | — | -32602 |
+| `word.installRenderer` | job | — | `{jobId, job}`; then `job.finished.result` = `{exitCode, data}` of `mynotes install-word-renderer` (`data.downloaded`: false when the LibreOffice of the computer works) | `job.started`, `job.progress` (stages below), `job.output`, `job.finished` | -32602; the command's error in `job.finished.error` (-32001) |
 | `word.verifyRenderer` | job | — | `{jobId, job}`; then `job.finished.result` = `{exitCode, data}` of `mynotes verify-word-renderer` | `job.started`, `job.progress`, `job.output`, `job.finished` | -32602; the command's error in `job.finished.error` (-32001) |
 | `workspace.create` | slow | — | `{exitCode, data: null, text}` of `mynotes init`; an existing workspace is not changed | — | -32602, -32001 |
+
+`word.installRenderer` and `speech.installModel` say how far they are in `job.progress`: `DOWNLOADING` with `done` and `total` in bytes, `CHECKING`
+(the SHA-256) and, for LibreOffice, `UNPACKING` with `done` and `total` files and `TRYING` (it makes a page). A job that reads slides while LibreOffice is on
+its way sends `WAITING_FOR_OFFICE`, for 15 minutes at most, then `PREPARING`.
 
 A parameter marked `?` is optional. Types: `json` is any JSON value, written to a request file when the flag takes a file; `string[]` repeats the flag; `object<string>` passes `--flag KEY VALUE` per entry.

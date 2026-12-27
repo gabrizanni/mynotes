@@ -36,6 +36,7 @@ export const activity = {
     transcriptionHint: "An hour of class usually takes a few minutes to transcribe. You can keep using MyNotes.",
     transcriptionHintProcessor: "An hour of class can take from half an hour to two hours to transcribe, depending on the computer. You can keep using MyNotes.",
     checking: "I'm checking the lesson sources",
+    waitingOffice: "I'm waiting for LibreOffice, which reads the slides: it is downloading",
     writing: (assistant: string) => `${assistant} is writing the notes`,
     word: "I'm preparing the Word document",
     elapsed: (time: string) => `for ${time}`,

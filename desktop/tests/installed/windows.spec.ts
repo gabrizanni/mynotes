@@ -90,6 +90,12 @@ test("a new student without an agent: every page, then a recording becomes text"
     await w.go("#/settings/transcription");
     await expect(page.getByText(en.settings.transcription.modelUnchecked)).toBeVisible({ timeout: 600_000 });
   });
+  await w.must("office-by-itself", async (page) => {
+    await w.go("#/settings/diagnostics");
+    await expect(page.getByRole("button", { name: en.settings.diagnostics.verifyWord })).toBeVisible({ timeout: 600_000 });
+    await expect(page.getByText(en.settings.diagnostics.officeMissing)).toHaveCount(0);
+    w.note(`LibreOffice: ${python("from mynotes.office import find_soffice; print(find_soffice())")}`);
+  });
   await w.leave();
   desk("quit");
   python(UNFINISHED);
@@ -178,7 +184,7 @@ test("a new student without an agent: every page, then a recording becomes text"
 });
 
 test("Italian, folders with spaces and accents: a lesson becomes a Word", async () => {
-  desk("fresh", "", "speech-models,checks");
+  desk("fresh", "", "speech-models,office,checks");
   // Does nothing when it is there, and goes on when the walk before stopped halfway.
   python("import sys; from mynotes.cli import main; sys.exit(main(['install-speech-model']))");
   mkdirSync(join(FOLDER, "Registrazioni"), { recursive: true });
@@ -251,7 +257,7 @@ mine = Document(); mine.add_heading("Lezione 1", 1); mine.add_paragraph("NOTA AI
 });
 
 test("the window closes to the icon near the clock, and comes back", async () => {
-  desk("fresh", "", "speech-models,checks");
+  desk("fresh", "", "speech-models,office,checks");
   const w = new Walk("3-near-the-clock", en, italian);
   await w.open();
   await firstLaunch(w, en);
@@ -310,7 +316,7 @@ test("the window closes to the icon near the clock, and comes back", async () =>
 });
 
 test("Documents kept in OneDrive: the notes go where the student looks", async () => {
-  desk("fresh", "", "speech-models,checks");
+  desk("fresh", "", "speech-models,office,checks");
   const cloud = join(HOME, "OneDrive - Università", "Documenti");
   const w = new Walk("4-documents-in-onedrive", en, italian);
   w.note(`Documents is now ${desk("documents", cloud)}`);
@@ -331,7 +337,7 @@ test("Documents kept in OneDrive: the notes go where the student looks", async (
 test.describe("the screens of students", () => {
   // 1920x1080 at 150%, as Windows sets a 14-inch laptop, leaves as much room as 1280x720 does at 100%.
   for (const size of ["1366x768", "1280x720"]) test(`the window fits in ${size}`, async () => {
-    desk("fresh", "", "speech-models,checks");
+    desk("fresh", "", "speech-models,office,checks");
     desk("screen", size);
     const w = new Walk(`5-screen-${size}`, en, italian);
     try {

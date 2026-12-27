@@ -41,7 +41,10 @@ maintainer deletes it. **To have yours deleted**, send another one with the code
 of the service is in [feedback/](../feedback/README.md).
 
 **Other connections:** the components downloaded by setup (Python and its packages, the speech model,
-LibreOffice) and the calendars you connect. A calendar link can contain a private key: do not publish
+LibreOffice) and the calendars you connect. On Windows the speech model comes from huggingface.co, and
+LibreOffice, only if the PC has none that works, from The Document Foundation: `download.documentfoundation.org`,
+which passes you to one of its mirrors, or `downloadarchive.documentfoundation.org`. They see your IP address, as
+any site does, and nothing of yours is sent. A calendar link can contain a private key: do not publish
 it. **Copy report** in the settings leaves out personal folders and calendar links.
 
 **Passwords.** You sign in with the assistant's own program. MyNotes never sees the password and

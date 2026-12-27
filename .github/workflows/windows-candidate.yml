@@ -70,17 +70,11 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $out = Join-Path $env:RUNNER_TEMP 'mynotes-candidate'
-          $office = Join-Path $env:RUNNER_TEMP 'LibreOffice_26.8.3_Win_x86-64.msi'
-          $lessmsi = Join-Path $env:RUNNER_TEMP 'lessmsi-v2.12.9.zip'
           $whisper = Join-Path $env:RUNNER_TEMP 'whisper-bin-x64.zip'
           $whisperLicense = Join-Path $env:RUNNER_TEMP 'whisper-license.txt'
           $segmentation = Join-Path $env:RUNNER_TEMP 'speaker-segmentation.tar.bz2'
           $embedding = Join-Path $env:RUNNER_TEMP 'speaker-embedding.onnx'
           $embeddingLicense = Join-Path $env:RUNNER_TEMP 'speaker-embedding-license.txt'
-          curl.exe --fail --silent --show-error --location --retry 8 --retry-delay 20 'https://download.documentfoundation.org/libreoffice/stable/26.8.3/win/x86_64/LibreOffice_26.8.3_Win_x86-64.msi' --output $office
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          curl.exe --fail --silent --show-error --location --retry 3 'https://github.com/activescott/lessmsi/releases/download/v2.12.9/lessmsi-v2.12.9.zip' --output $lessmsi
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           curl.exe --fail --silent --show-error --location --retry 3 'https://github.com/ggml-org/whisper.cpp/releases/download/b5454/whisper-bin-x64.zip' --output $whisper
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           curl.exe --fail --silent --show-error --location --retry 3 'https://raw.githubusercontent.com/ggml-org/whisper.cpp/d1be6fde11ac6e0407606b4e42fe72d34add8037/LICENSE' --output $whisperLicense
@@ -91,7 +85,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           curl.exe --fail --silent --show-error --location --retry 3 'https://raw.githubusercontent.com/alibaba-damo-academy/3D-Speaker/b6ea24f428a178c02b7ef9d6900569050448c8a1/LICENSE' --output $embeddingLicense
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          uv run --locked python windows/setup/build_candidate.py --iscc "$env:MYNOTES_INNO/ISCC.exe" --libreoffice-msi $office --lessmsi-zip $lessmsi --whisper-zip $whisper --whisper-license $whisperLicense --segmentation-tar $segmentation --embedding-model $embedding --embedding-license $embeddingLicense --output $out
+          uv run --locked python windows/setup/build_candidate.py --iscc "$env:MYNOTES_INNO/ISCC.exe" --whisper-zip $whisper --whisper-license $whisperLicense --segmentation-tar $segmentation --embedding-model $embedding --embedding-license $embeddingLicense --output $out
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "MYNOTES_WINDOWS_ARTIFACT=$out" >> $env:GITHUB_ENV
 
@@ -139,14 +133,25 @@ jobs:
           if ($check.ExitCode -ne 0 -or !(Get-Content $answer -Raw | ConvertFrom-Json).ok) { throw 'The installed app did not reach its engine' }
           if (Get-Process python -ErrorAction SilentlyContinue | Where-Object Path -like "$app\*") { throw 'The engine went on without the app' }
 
-      - name: Verify the installed Word renderer
+      - name: Say what the installer is made of
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         shell: pwsh
         run: |
-          $env:MYNOTES_HOME = Join-Path $env:RUNNER_TEMP 'MyNotes application data'
-          & "$env:MYNOTES_INSTALLED_APP/runtime/mynotes.exe" verify-word-renderer --json
+          uv run --locked python windows/setup/size_report.py $env:MYNOTES_INSTALLED_APP --iscc "$env:MYNOTES_INNO/ISCC.exe" --installer "$env:MYNOTES_WINDOWS_ARTIFACT/MyNotes-Setup-x64-internal.exe" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+
+      - name: Get LibreOffice as the first setup does, and make a Word
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $mynotes = Join-Path $env:MYNOTES_INSTALLED_APP 'runtime/mynotes.exe'
+          $first = & $mynotes install-word-renderer --json | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $env:MYNOTES_TEST_SOFFICE = Join-Path $env:MYNOTES_INSTALLED_APP 'office/program/soffice.com'
-          uv run --locked pytest tests/test_office_windows.py
+          $env:MYNOTES_TEST_SOFFICE = Join-Path $env:LOCALAPPDATA 'MyNotes\office\program\soffice.com'
+          if (!$first.downloaded -or $first.executable -ne $env:MYNOTES_TEST_SOFFICE) { throw "This is not the LibreOffice of the first setup: $first" }
+          if ((& $mynotes install-word-renderer --json | ConvertFrom-Json).downloaded) { throw 'LibreOffice was downloaded again' }
+          & $mynotes verify-word-renderer --json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          uv run --locked pytest tests/test_office_windows.py tests/test_windows_office.py tests/test_downloads.py
 
       - name: Verify installed Whisper, Sherpa and TXT export
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
@@ -310,8 +315,16 @@ jobs:
           $shortcut.TargetPath = $old
           $shortcut.Save()
 
+          # Until 0.5.5 LibreOffice was in the installer: an update keeps it, without the half that MyNotes never uses.
+          $office = Join-Path $env:LOCALAPPDATA 'MyNotes\office'
+          Move-Item $office "$app\office"
+          New-Item -ItemType File -Force "$app\office\share\extensions\dict-xx\words.dic", "$app\office\program\resource\xx\menus.mo" | Out-Null
+
           if ((Invoke-Setup $setup) -ne 0) { Get-Content $log -Tail 70; throw 'The update failed' }
           Assert-Work 'the update'
+          if ((Test-Path "$app\office") -or (Test-Path "$office\share\extensions") -or (Test-Path "$office\program\resource\xx") -or
+              !(Test-Path "$office\program\resource\common\fonts\opens___.ttf") -or !(Test-Path "$office\program\soffice.com")) { throw 'The update did not move LibreOffice' }
+          if ((& "$app\runtime\mynotes.exe" install-word-renderer --json | ConvertFrom-Json).downloaded) { throw 'The LibreOffice of the earlier version was not used' }
           if ((Get-ScheduledTask -TaskName $taskName).State -ne 'Disabled') { throw 'The update changed the Capture task' }
           if ((Test-Path $old) -or (Test-Path $oldVersion)) { throw 'The update left parts of the earlier candidate' }
           $targets = @(Get-ChildItem (Split-Path $link) -Filter '*.lnk' | ForEach-Object { $shell.CreateShortcut($_.FullName).TargetPath })
@@ -320,8 +333,12 @@ jobs:
           if ($check.ExitCode -ne 0) { throw 'The updated app did not reach its engine' }
           Wait-EngineStopped
 
+          $models = Join-Path $env:LOCALAPPDATA 'MyNotes\speech-models\whisper.cpp'
+          foreach ($name in 'ggml-large-v3-turbo.bin', 'download.lock', 'ggml-mine.bin') { New-Item -ItemType File -Force "$models\$name" | Out-Null }
           if ((Invoke-Setup $uninstaller) -ne 0) { Get-Content $log -Tail 70; throw 'Uninstalling failed' }
           Assert-Work 'uninstalling'
+          if ((Test-Path $office) -or (Test-Path (Join-Path $env:LOCALAPPDATA 'MyNotes\downloads')) -or (Test-Path "$models\ggml-large-v3-turbo.bin")) { throw 'Uninstalling left what MyNotes downloaded' }
+          if (@(Get-ChildItem $models).Name -ne 'ggml-mine.bin') { throw 'Uninstalling took a model that MyNotes did not download' }
           if ((Test-Path "$app\runtime") -or (Test-Path "$app\desktop") -or (Test-Path $link) -or
               (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue)) {
               throw 'Uninstalling left the engine, the app, its link or the Capture task'

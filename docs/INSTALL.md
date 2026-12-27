@@ -9,7 +9,8 @@
   - a PC with Windows 11 and an Intel or AMD processor (not ARM);
   - a 64-bit Linux PC, Intel or AMD: Ubuntu 24.04 is the one tried most.
 - About 5 GB of free space the first time, 1 GB for an update. The first download is about 1 GB on a
-  Mac and about 2 GB on Windows and Linux.
+  Mac and about 2 GB on Windows and Linux. On Windows the installer is about 120 MB; the rest comes at
+  [the first start](#the-first-start).
 - An AI assistant with its own subscription: Codex, Antigravity or Claude Code. A free Claude account
   does not include Claude Code. If the program of the assistant is missing, MyNotes helps you
   [install it](#install-the-assistant).
@@ -73,6 +74,12 @@ on. MyNotes prepares by itself all it needs to record, transcribe and make the W
 
 If the network drops or you close the app, press **Retry**: it goes on from where it was.
 
+**On Windows** this is when the speech model (1.6 GB) comes and, if the PC has no LibreOffice that works,
+LibreOffice (0.4 GB). Meanwhile you can finish the setup and record. Without the model, recordings wait to become
+text. Without LibreOffice your notes are written all the same, but nothing checks the layout of the Word file, and
+slides made only of pictures cannot be read. If a download does not finish, the button to go on with it is in
+**Today**, under **Finish setup**.
+
 ## Install the assistant
 
 MyNotes writes the notes with a **separate program** of the assistant, installed with a command: its
@@ -127,7 +134,8 @@ own version back.
 Automatic recording adds a task that starts when you sign in to the computer.
 
 - **Windows:** **Settings → Apps → Installed apps → MyNotes → Uninstall**. First quit MyNotes completely
-  (icon near the clock → **Quit MyNotes**). Uninstalling also removes that task.
+  (icon near the clock → **Quit MyNotes**). Uninstalling also removes that task, and the speech model and
+  LibreOffice if MyNotes downloaded them.
 - **Mac and Linux:** first turn off **Settings → Recording → Record scheduled lessons automatically**, which
   removes the task: deleting the app is not enough. Then quit MyNotes and move it to the Trash (Mac), or run
   `sudo apt remove my-notes` (`.deb` package) or delete the `.AppImage` file.

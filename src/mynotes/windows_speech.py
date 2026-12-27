@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import base64
-import http.client
 import json
 import os
 import shutil
@@ -11,10 +10,8 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-from urllib.error import URLError
-from urllib.request import Request, urlopen
 
-from . import file_lock
+from .downloads import Published, fetch, only_one
 from .utils import atomic_json_write, file_sha256
 
 DEFAULT_MODEL = "large-v3-turbo"
@@ -46,65 +43,13 @@ def model_directory() -> Path:
     return runtime_home() / "speech-models" / "whisper.cpp"
 
 
-def _download_model_part(staging: Path) -> None:
-    offset = staging.stat().st_size if staging.is_file() else 0
-    headers = {"Range": f"bytes={offset}-"} if offset else {}
-    with urlopen(Request(MODEL_URL, headers=headers), timeout=60) as source:
-        if source.status == 206:
-            expected_range = f"bytes {offset}-{MODEL_SIZE - 1}/{MODEL_SIZE}"
-            if not offset or source.headers.get("Content-Range") != expected_range:
-                staging.unlink(missing_ok=True)
-                raise ValueError("Il sito da cui scarico il modello ha risposto male: riprova tra poco.")
-        elif source.status == 200:
-            offset = 0
-        else:
-            raise ValueError("Il sito da cui scarico il modello non risponde: riprova tra poco.")
-        with staging.open("ab" if offset else "wb") as target:
-            size = offset
-            while chunk := source.read(1024 * 1024):
-                size += len(chunk)
-                if size > MODEL_SIZE:
-                    raise ValueError("The speech model download exceeded its expected size.")
-                target.write(chunk)
-
-
 def install_default_model() -> Path:
-    directory = model_directory()
-    directory.mkdir(parents=True, exist_ok=True)
-    model = directory / f"ggml-{DEFAULT_MODEL}.bin"
-    with (directory / "download.lock").open("a+b") as lease:
-        try:
-            file_lock.flock(lease, file_lock.LOCK_EX | file_lock.LOCK_NB)
-        except BlockingIOError as error:
-            raise ValueError("The speech model is already downloading.") from error
-        if model.is_file() and model.stat().st_size == MODEL_SIZE and file_sha256(model) == MODEL_SHA256:
-            return model
-        if model.exists():
+    model = model_directory() / f"ggml-{DEFAULT_MODEL}.bin"
+    item = Published("il modello che trascrive", (MODEL_URL,), MODEL_SIZE, MODEL_SHA256)
+    with only_one(model.with_name("download.lock"), item.name):
+        if model.exists() and (model.stat().st_size != MODEL_SIZE or file_sha256(model) != MODEL_SHA256):
             raise ValueError(f"In «{model.parent}» c’è un modello che non riconosco: spostalo altrove, poi scarica di nuovo.")
-        staging = model.with_suffix(".download")
-        if staging.is_symlink() or (staging.exists() and not staging.is_file()):
-            raise ValueError("Un altro file occupa il posto del modello che trascrive: spostalo, poi riprova.")
-        remaining = MODEL_SIZE - (staging.stat().st_size if staging.exists() else 0)
-        if remaining < 0:
-            staging.unlink()
-            remaining = MODEL_SIZE
-        if shutil.disk_usage(directory).free < remaining:
-            raise ValueError("Per scaricare il modello che trascrive servono 1,7 GB liberi sul disco: libera spazio, poi riprova.")
-        for attempt in range(3):
-            if staging.is_file() and staging.stat().st_size == MODEL_SIZE:
-                break
-            try:
-                _download_model_part(staging)
-            except (URLError, TimeoutError, ConnectionError, http.client.IncompleteRead) as error:
-                if attempt == 2:
-                    raise ValueError("The speech model download was interrupted. Retry to resume it.") from error
-        if not staging.is_file() or staging.stat().st_size != MODEL_SIZE:
-            raise ValueError("Il download si è interrotto: riprova, riparte da dove era arrivato.")
-        if file_sha256(staging) != MODEL_SHA256:
-            staging.unlink()
-            raise ValueError("Il modello scaricato è rovinato: scaricalo di nuovo.")
-        staging.replace(model)
-    return model
+        return model if model.exists() else fetch(item, model)
 
 
 def _identity(executable: str, weights: Path) -> dict:
