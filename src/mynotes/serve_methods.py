@@ -156,6 +156,16 @@ def _feedback(action: str) -> Callable[..., Any]:
     return run
 
 
+def _update(action: str) -> Callable[..., Any]:
+    def run(_workspace: str, _params: dict) -> Any:
+        from . import app_update
+        try:
+            return getattr(app_update, action)()
+        except Refusal as error:
+            raise refused(error) from error
+    return run
+
+
 METHODS: tuple[Method, ...] = (
     # Configuration and courses
     Method("config.get", "fast", ("config", "show"), json_flag=True, summary="Private configuration (`config show --json`)."),
@@ -344,6 +354,11 @@ METHODS: tuple[Method, ...] = (
     Method("feedback.retry", "slow", workspace=False, direct=_feedback("retry"), summary="Send them again, because the student asks."),
     Method("feedback.discard", "slow", params=(P("id", required=True, server=True),), workspace=False, direct=_feedback("discard"),
            summary="Delete one of them."),
+    # A newer MyNotes. The window names no address and no file: the engine finds both.
+    Method("update.check", "slow", workspace=False, direct=_update("check"), summary="Whether a newer MyNotes is published; nothing is downloaded."),
+    Method("update.download", "job", ("update-download",), workspace=False, json_flag=True,
+           summary="Download the newer MyNotes for this computer and check it."),
+    Method("update.open", "slow", workspace=False, direct=_update("launch"), summary="Open the installer that was downloaded and checked."),
     # Local components
     Method("word.verifyRenderer", "job", ("verify-word-renderer",), workspace=False, json_flag=True,
            summary="Render a generated Word file with LibreOffice."),

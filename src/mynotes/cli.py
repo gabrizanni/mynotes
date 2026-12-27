@@ -524,6 +524,8 @@ def build_parser() -> argparse.ArgumentParser:
     verify_speech.add_argument("--audio", type=Path, help="optional short local spoken audio sample")
     verify_speech.add_argument("--language", choices=("en", "it"), default="en", help="language of the spoken sample")
     verify_speech.add_argument("--json", action="store_true", help="emit the speech verification result as JSON")
+    update = subparsers.add_parser("update-download", help="download the newer MyNotes for this computer and check it")
+    update.add_argument("--json", action="store_true", help="emit the download result as JSON")
     migrate = subparsers.add_parser("migrate", help="inventory or copy a legacy installation")
     migrate_subparsers = migrate.add_subparsers(dest="migrate_command", required=True)
     legacy = migrate_subparsers.add_parser("legacy", help="migrate a legacy local installation")
@@ -1391,6 +1393,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             from .windows_office import install_office
             report = install_office()
             print(json.dumps(report, ensure_ascii=False) if arguments.json else f"LibreOffice ready: {report['executable']}")
+            return 0
+        if arguments.command == "update-download":
+            from .app_update import download
+            report = download()
+            print(json.dumps(report, ensure_ascii=False) if arguments.json else f"MyNotes {report['version']} downloaded and checked.")
             return 0
         if arguments.command in {"install-speech-model", "verify-transcription"}:
             from .platform_paths import is_linux

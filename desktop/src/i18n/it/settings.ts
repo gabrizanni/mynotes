@@ -171,7 +171,7 @@ export const settings: Messages["settings"] = {
     invalidUrl: "Incolla un link che inizi con https:// o webcal://.",
   },
   general: {
-    intro: "Lingua, tema e cartelle in cui MyNotes tiene i tuoi file.",
+    intro: "Lingua, tema, aggiornamenti e cartelle in cui MyNotes tiene i tuoi file.",
     languageHint: "Vale per l'app. La lingua degli appunti si sceglie nel profilo di ogni corso.",
     folders: "Cartelle",
     recordings: "Registrazioni",

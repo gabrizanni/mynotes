@@ -231,8 +231,8 @@ Reviewed per method: no fast or slow method installs a signal handler, calls
 an agent to generate, starts transcription, renders with LibreOffice, or
 downloads. `signal.signal` calls in providers, ASR and model discovery
 already skip non-main threads, and those paths are job methods anyway.
-The one exception for the network is `feedback.send` and `feedback.retry`, in the slow lane: one small
-request of at most 15 s for each report. A job needs the workspace and writes its parameters in a
+The exceptions for the network, in the slow lane: `feedback.send` and `feedback.retry`, one small
+request of at most 15 s for each report, and `update.check`, one request of at most 10 s. A job needs the workspace and writes its parameters in a
 record, and a report must leave when the workspace is what does not work.
 `capture.start`, `.stop`, `.test` and `.recover` always pass
 `--wait-seconds 0`: they return `PENDING` with a `requestID` at once, and the
@@ -1232,6 +1232,19 @@ Conversation (from `assistant.get`): `id`, `provider`, `model`, `effort`,
 number from 1 to 999, a lesson id such as `STAT-L03`, and a page label of at
 most 80 characters. `message` is 1 to 20 000 characters.
 
+## New versions
+
+- `update.check` reads the public releases of the project on GitHub and nothing else leaves. `NEWER` has `version`,
+  `notes` (the release page), `url` (the file for this computer; on Linux the release page) and `canInstall`: true on
+  Windows and macOS when GitHub publishes the checksum of the file. `UNKNOWN`: GitHub did not answer.
+- `update.download` brings that file into `MYNOTES_HOME/updates`, goes on where an interrupted download stopped and
+  compares size and SHA-256. Refusals: `UPDATE_UNREACHABLE` (offline, or GitHub's limit for anonymous requests),
+  `UPDATE_NOT_THERE`, and those of every download.
+- `update.open` checks the file again and opens it: the installer on Windows, outside the job of the app, so that
+  closing MyNotes does not end it; the disk image on macOS. It takes no path. Refusals: `UPDATE_NOT_READY`,
+  `UPDATE_NOT_OPENED`.
+- `MYNOTES_UPDATE_URL` names another list of releases, over https or on this computer: it is for the tests.
+
 ## Reports to the maintainer
 
 A student sends a problem or an idea with "Segnala". The app writes the report as one JSON text and
@@ -1374,6 +1387,9 @@ The address of the service is `ENDPOINT` in `src/mynotes/feedback.py` and nowher
 | `system.stats` | server | — | `{pid, uptimeSeconds, cpuSeconds, childCpuSeconds, rssBytes, threads, requests, notifications, runnerSpawns, jobsStarted, jobsRunning, assistantRunning, spawns, topicComputations}` | — | — |
 | `transcription.run` | job | `lectureId`?: string<br>`recordingId`?: string<br>`audio`?: string<br>`again`?: boolean<br>exactly one of `lectureId`, `recordingId` | `{jobId, job}`; then `job.finished.result` = `{exitCode, data}` of `mynotes transcribe` | `job.started`, `job.progress`, `job.output`, `job.finished`; `job.progress` stage `TRANSCRIBING` with `phase`, `elapsedSeconds` | -32602; the command's error in `job.finished.error` (-32001, -32002, -32003) |
 | `transcription.status` | fast | `lectureId`?: string<br>`recordingId`?: string<br>exactly one of `lectureId`, `recordingId` | `{exitCode, data}` of `mynotes transcription-status` | — | -32602, -32001 |
+| `update.check` | slow | — | `{exitCode, data}`: `{status: "NEWER" \| "CURRENT" \| "UNKNOWN", current, version?, notes?, url?, canInstall?}` (see New versions) | — | -32602, -32001 |
+| `update.download` | job | — | `{jobId, job}`; then `job.finished.result` = `{exitCode, data}` of `mynotes update-download` | `job.started`, `job.progress`, `job.output`, `job.finished` | -32602; the command's error in `job.finished.error` (-32001) |
+| `update.open` | slow | — | `{exitCode, data}`: `{status: "OPENED", version}` | — | -32602, -32001 |
 | `usage.get` | fast | `lectureId`?: string<br>`batchId`?: string<br>exactly one of `lectureId`, `batchId` | `{exitCode, data}` of `mynotes usage` | — | -32602, -32001 |
 | `watch.snapshot` | server | `topic`: string<br>`fresh`?: boolean | Snapshot (cached unless `fresh`) | — | -32602 |
 | `watch.subscribe` | server | `topics`: string[] | `{topics, snapshots: {<topic>: Snapshot}}` | `<topic>.changed` (a Snapshot) | -32602 |

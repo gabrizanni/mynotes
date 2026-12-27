@@ -201,6 +201,29 @@ export function createMockTransport(partial: Partial<MockOptions> = {}): Transpo
       return ref;
     },
 
+    // The installer: it arrives, it is checked, and the job ends.
+    "update.download": () => {
+      jobCounter += 1;
+      const ref = jobs.start(`mock-update-${jobCounter}`, "update.download", {}, (run) => run());
+      const job = () => jobs.find(ref.jobId);
+      const step = options.simulate ? options.stageMs : Math.max(options.latencyMs, 1);
+      const at = (ms: number, run: (found: JsonObject) => void) =>
+        soon(ms, () => {
+          const found = job();
+          if (found) run(found);
+        });
+      at(Math.min(step, 200), (found) => jobs.progress(found, "DOWNLOADING", { done: 46_000_000, total: 115_000_000 }));
+      at(step * 2, (found) => jobs.progress(found, "CHECKING"));
+      at(step * 3, (found) => {
+        // A fixture of a test with `error` ends it as a download that stopped.
+        const saved = state.get("update.download.result");
+        if (isObject(saved) && isObject(saved.error)) return jobs.fail(found, 1, saved.error);
+        const answer = jobs.result("update.download", { status: "DOWNLOADED" });
+        jobs.finish(found, "COMPLETED", answer.exitCode, answer.data);
+      });
+      return ref;
+    },
+
     "job.get": (params) => {
       const jobId = (params as { jobId?: string } | undefined)?.jobId ?? "";
       const found = jobs.find(jobId);

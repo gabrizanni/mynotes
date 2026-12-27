@@ -271,10 +271,33 @@ fn subscribe_native_topics<R: Runtime>(app: AppHandle<R>) {
     });
 }
 
+/// A version as releases are tagged, such as `0.5.8`: nothing else of the window reaches a notification.
+pub fn plain_version(version: &str) -> bool {
+    let parts: Vec<&str> = version.split('.').collect();
+    parts.len() == 3
+        && parts.iter().all(|part| (1..=4).contains(&part.len()) && part.bytes().all(|byte| byte.is_ascii_digit()))
+}
+
+fn in_front<R: Runtime>(app: &AppHandle<R>) -> bool {
+    app.get_webview_window("main").and_then(|window| window.is_focused().ok()).unwrap_or(false)
+}
+
+/// Say that a newer MyNotes is out to a student who is not looking: in front of them, the window says it itself.
+pub fn notify_update<R: Runtime>(app: &AppHandle<R>, version: &str) {
+    use tauri_plugin_notification::NotificationExt;
+    if in_front(app) {
+        return;
+    }
+    let words = crate::words::words();
+    let title = format!("{} ({version})", words.update_out);
+    if let Err(error) = app.notification().builder().title(title).body(words.update_out_body).show() {
+        log::warn!("[Events] Update notification failed — {{ error: {error} }}");
+    }
+}
+
 fn notify_notes_ready<R: Runtime>(app: &AppHandle<R>) {
     use tauri_plugin_notification::NotificationExt;
-    let focused = app.get_webview_window("main").and_then(|window| window.is_focused().ok()).unwrap_or(false);
-    if focused {
+    if in_front(app) {
         return;
     }
     let words = crate::words::words();
@@ -287,6 +310,14 @@ fn notify_notes_ready<R: Runtime>(app: &AppHandle<R>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_release_number_can_be_announced() {
+        assert!(plain_version("0.5.8") && plain_version("12.0.104"));
+        for other in ["", "0.5", "0.5.8.1", "v0.5.8", "0.5.8 — click here", "0..8", "00000.1.1"] {
+            assert!(!plain_version(other), "{other}");
+        }
+    }
 
     #[test]
     fn snapshots_and_envelopes_unwrap_to_their_data() {

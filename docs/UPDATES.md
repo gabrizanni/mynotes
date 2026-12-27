@@ -2,6 +2,17 @@
 
 What changed for who studies with MyNotes. How to install or update is in [INSTALL.md](INSTALL.md).
 
+## 0.5.7 · MyNotes tells you when a new version is out
+
+- **A notice at the top of the window** and one system notification when a new version is published, with **Update**.
+  On Windows and Mac MyNotes downloads it, checks it and opens it by itself; on Linux it opens the page of the
+  release, where you pick the package. Your courses, recordings and Word files stay.
+- **Later** brings the reminder back after a day, then three, then every week. **Skip this version** stops it.
+- **Settings → General** shows your version, has **Check for updates** and can turn the notices off.
+- To check for new versions MyNotes asks GitHub; nothing of yours is sent.
+
+Versions before 0.5.7 do not say that a new one is out: this once, download it and install it over the old one.
+
 ## 0.5.6 · A lighter Windows installer that starts on every PC
 
 Windows

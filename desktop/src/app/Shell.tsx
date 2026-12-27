@@ -7,6 +7,7 @@ import { AssistantPanel } from "../features/assistant";
 import { CourseMenu } from "../features/courses/CourseMenu";
 import { useCourseList } from "../features/courses/useCourseList";
 import { FeedbackDialog } from "../features/feedback";
+import { UpdateDialog } from "../features/update/UpdateDialog";
 import { CommandPalette } from "../features/palette"; // ⌘/Ctrl K
 import { useT } from "../i18n";
 import { cx } from "../design/cx";
@@ -15,11 +16,13 @@ import { OldApps } from "./OldApps";
 import { RecorderStatus } from "./RecorderStatus";
 import { AppRoutes } from "./Routes";
 import styles from "./Shell.module.css";
+import { UpdateNotice } from "./UpdateNotice";
 import { shortcutLabel } from "./platform";
 import { useHashRoute } from "./useHashRoute";
 import { usePagePlace } from "./usePagePlace";
 import { useRecordRequest } from "./useRecordRequest";
 import { useShortcuts } from "./useShortcuts";
+import { useUpdateSearch } from "./useUpdateSearch";
 
 /** Under this width the assistant takes the place of the page (Shell.module.css). */
 const SIDE_BY_SIDE = "(min-width: 824px)";
@@ -29,11 +32,12 @@ export function Shell() {
   useHashRoute();
   useShortcuts();
   useRecordRequest();
+  useUpdateSearch();
   const t = useT();
   const mainId = useId();
   const { ui } = useActions();
-  const { route, assistantOpen, toasts } = useAppState(
-    (state) => ({ route: state.ui.route, assistantOpen: state.ui.assistantOpen, toasts: state.ui.toasts }),
+  const { route, assistantOpen, toasts, updating } = useAppState(
+    (state) => ({ route: state.ui.route, assistantOpen: state.ui.assistantOpen, toasts: state.ui.toasts, updating: state.update.dialog }),
     shallowEqual,
   );
   const place = usePagePlace(route);
@@ -100,6 +104,7 @@ export function Shell() {
       </div>
       <main id={mainId} className={styles.main} tabIndex={-1} {...place}>
         <div className={styles.content}>
+          <UpdateNotice />
           <OldApps />
           <AppRoutes route={route} />
         </div>
@@ -115,6 +120,8 @@ export function Shell() {
       {/* command palette, mounted once for the whole window */}
       <CommandPalette />
       {reporting && <FeedbackDialog onClose={() => setReporting(false)} />}
+      {/* outside the page: under the assistant, in a narrow window, the page is hidden */}
+      {updating && <UpdateDialog />}
     </div>
   );
 }

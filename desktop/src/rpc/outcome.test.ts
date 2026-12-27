@@ -80,7 +80,7 @@ describe("the table", () => {
   it("calls reads only the methods that change nothing", () => {
     const reads = Object.entries(outcomes).filter(([, outcome]) => outcome === "reads").map(([method]) => method);
     expect(reads.sort()).toEqual(
-      ["capture.dashboard", "capture.pending", "config.get", "doctor.get", "feedback.pending", "feedback.technical", "library.inspectAudio", "library.list", "library.readNames", "library.transcript", "models.catalog", "notes.batchStatus", "notes.history", "notes.plan", "preferences.get", "provider.status", "queue.status", "style.show"].sort(),
+      ["capture.dashboard", "capture.pending", "config.get", "doctor.get", "feedback.pending", "feedback.technical", "library.inspectAudio", "library.list", "library.readNames", "library.transcript", "models.catalog", "notes.batchStatus", "notes.history", "notes.plan", "preferences.get", "provider.status", "queue.status", "style.show", "update.check"].sort(),
     );
   });
 });

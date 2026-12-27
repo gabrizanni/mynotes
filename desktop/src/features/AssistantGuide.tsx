@@ -7,20 +7,11 @@ import { useEffect, useState } from "react";
 
 import { Button } from "../components";
 import { useT } from "../i18n";
-import { isTauriRuntime } from "../rpc/transports/tauri";
 import styles from "./AssistantGuide.module.css";
 import { copyText } from "./lesson/platform";
+import { openPage } from "./openPage";
 import type { Provider } from "./onboarding/model";
 import { osFamily } from "./onboarding/platform";
-
-/** In the app, Rust opens the page in the browser (https, known hosts); the preview uses a tab. */
-function openPage(url: string) {
-  if (!isTauriRuntime()) {
-    window.open(url, "_blank", "noopener,noreferrer");
-    return;
-  }
-  void import("../rpc/native").then(({ openExternal }) => openExternal(url)).catch(() => undefined);
-}
 
 function CommandLine({ command }: { command: string }) {
   const t = useT();

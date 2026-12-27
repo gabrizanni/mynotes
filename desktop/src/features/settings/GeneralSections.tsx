@@ -18,6 +18,7 @@ import { buildReport, sortedChecks, speechUnchecked } from "./diagnostics";
 import { LastAnswer, lastAnswer } from "./LastAnswer";
 import { canReveal, isWindows, revealPath } from "./platform";
 import styles from "./Settings.module.css";
+import { UpdateCard } from "./UpdateCard";
 
 // ---------------------------------------------------------------------------------------------
 // General
@@ -100,6 +101,7 @@ export function GeneralSection() {
           ))}
         </List>
       </Card>
+      <UpdateCard />
     </div>
   );
 }
