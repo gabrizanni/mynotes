@@ -20,6 +20,7 @@ import { palette } from "./palette";
 import { settings } from "./settings";
 import { status } from "./status";
 import { today } from "./today";
+import { update } from "./update";
 
 export const en = {
   common,
@@ -40,6 +41,7 @@ export const en = {
   gallery,
   palette,
   install,
+  update,
 };
 
 export type Messages = typeof en;

@@ -112,13 +112,20 @@ itself, so you know it works from the first answer. The assistant can be changed
 
 ## Update
 
+From version 0.5.7, MyNotes tells you at the top of the window when a new version is out, and in a system
+notification. **Update** downloads it and opens the installer. On Linux it opens the page of the release: download the
+`.deb` or the AppImage there.
+**Later** reminds you after a day, then after three, then every week; **Skip this version** stops the reminders for
+that one. You can also look yourself: **Settings → General → Check for updates**.
+
 The new version is installed over the one you have: do not uninstall anything. Courses, lessons,
 recordings, Word files and the chosen assistant stay as they are.
 
 1. Finish any recording and close MyNotes completely: closing its window is not enough. Mac: press ⌘Q.
    Linux: right-click its icon near the clock, then **Quit MyNotes**. Windows: the installer offers to close it.
 2. [Download the file](#download-the-right-file) of the new version and install it as you did the first
-   time. If the Mac asks, choose **Replace**: your work is not inside the app.
+   time. On a Mac, drag it into the folder where the old one is, or you end up with two, and choose **Replace**:
+   your work is not inside the app.
 3. Open MyNotes. If it says which version it found and which one it needs, press **Update now** and
    leave the window open.
 

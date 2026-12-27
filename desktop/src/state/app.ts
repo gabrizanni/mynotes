@@ -13,6 +13,7 @@ import { libraryActions, libraryInitial } from "./slices/library";
 import { queueActions, queueInitial } from "./slices/queue";
 import { settingsActions, settingsInitial } from "./slices/settings";
 import { uiActions, uiInitial, type UiState } from "./slices/ui";
+import { updateActions, updateInitial } from "./slices/update";
 import { workspaceActions, workspaceInitial } from "./slices/workspace";
 import { createStore, type Store } from "./store";
 import type { AppState, SliceContext, SliceKey } from "./types";
@@ -28,6 +29,7 @@ export function initialAppState(ui: Partial<UiState> = {}): AppState {
     ui: { ...uiInitial, ...ui },
     settings: settingsInitial,
     workspace: workspaceInitial,
+    update: updateInitial(),
   };
 }
 
@@ -53,6 +55,7 @@ function bindActions(store: Store<AppState>, rpc: RpcClient) {
     assistant: assistantActions(context("assistant")),
     ui: uiActions(context("ui")),
     settings: settingsActions(context("settings")),
+    update: updateActions(context("update")),
   };
   const readAll = () => Promise.all([actions.capture.refresh(), actions.queue.refresh(), actions.library.refresh(), actions.config.refresh(), actions.jobs.refresh()]);
   return { ...actions, workspace: workspaceActions(context("workspace"), readAll) };

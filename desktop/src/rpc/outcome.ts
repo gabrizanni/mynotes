@@ -51,6 +51,7 @@ export const outcomes: Readonly<Record<CommandMethod, Outcome>> = {
   "notes.history": "reads",
   "feedback.technical": "reads",
   "feedback.pending": "reads",
+  "update.check": "reads",
 
   // These print what they saved, without a status.
   "profile.save": { done: [null] },
@@ -129,6 +130,8 @@ export const outcomes: Readonly<Record<CommandMethod, Outcome>> = {
   "feedback.discard": { done: ["DISCARDED"] },
   // `SKIPPED`: exactly these pages are in the course notes already.
   "notes.publish": { done: ["PUBLISHED", "SKIPPED"] },
+  "update.download": { done: ["DOWNLOADED"] },
+  "update.open": { done: ["OPENED"] },
 };
 
 function isBag(value: unknown): value is Bag {

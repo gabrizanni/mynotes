@@ -47,6 +47,11 @@ which passes you to one of its mirrors, or `downloadarchive.documentfoundation.o
 any site does, and nothing of yours is sent. A calendar link can contain a private key: do not publish
 it. **Copy report** in the settings leaves out personal folders and calendar links.
 
+**New versions.** When it opens, and every few hours while it stays open, MyNotes asks GitHub
+(`api.github.com`) which is the latest version. GitHub sees your IP address and that MyNotes is asking; nothing of
+yours is sent, and the person who makes MyNotes is told nothing. You can turn this off in **Settings → General**;
+**Check for updates** there asks only when you press it. A new version is downloaded from GitHub only when you ask.
+
 **Passwords.** You sign in with the assistant's own program. MyNotes never sees the password and
 stores no keys.
 
