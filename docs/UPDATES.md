@@ -8,7 +8,7 @@ Windows
 
 - **Transcription also starts on a new PC.** Some computers miss a part of Windows that other programs usually bring, the
   Microsoft C++ runtime: there MyNotes recorded but transcribed nothing. The installer now carries it.
-- **The installer is about 120 MB, no longer 630.** The rest, about 2 GB, arrives the first time you open MyNotes: the
+- **The installer is about 110 MB, no longer 630.** The rest, about 2 GB, arrives the first time you open MyNotes: the
   speech model and, if the computer has no LibreOffice that works, the one that checks your Word files. You need the
   internet and about 5 GB of free space.
 - **A new installer**, in the look of the app, light or dark, in English or Italian as Windows is. It says what it installs

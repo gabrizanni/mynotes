@@ -9,7 +9,7 @@
   - a PC with Windows 11 and an Intel or AMD processor (not ARM);
   - a 64-bit Linux PC, Intel or AMD: Ubuntu 24.04 is the one tried most.
 - About 5 GB of free space the first time, 1 GB for an update. The first download is about 1 GB on a
-  Mac and about 2 GB on Windows and Linux. On Windows the installer is about 120 MB; the rest comes at
+  Mac and about 2 GB on Windows and Linux. On Windows the installer is about 110 MB; the rest comes at
   [the first start](#the-first-start).
 - An AI assistant with its own subscription: Codex, Antigravity or Claude Code. A free Claude account
   does not include Claude Code. If the program of the assistant is missing, MyNotes helps you
