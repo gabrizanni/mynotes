@@ -139,10 +139,14 @@ def test_the_windows_installer_carries_one_app_and_knows_when_it_is_open(tmp_pat
     script = (root / "windows/setup/MyNotes.iss").read_text(encoding="utf-8")
     code = "\n".join(line for line in script.splitlines() if not line.startswith(";"))
     assert "MyNotes.Desktop.exe" not in code
-    icon, = re.findall(r"^Name: .+$", code.partition("[Icons]")[2].partition("[Run]")[0], re.MULTILINE)
-    assert r'"{group}\MyNotes"; Filename: "{app}\desktop\mynotes-desktop.exe"' in icon
-    # Notifications need the identifier on the link; the update waits for the mutex the app holds.
-    assert f'AppUserModelID: "{config["identifier"]}"' in icon
+    start, desktop = re.findall(r"^Name: .+$", code.partition("[Icons]")[2].partition("[Run]")[0], re.MULTILINE)
+    assert start.startswith(r'Name: "{group}\MyNotes"') and desktop.startswith(r'Name: "{userdesktop}\MyNotes"') and "Check: WantsDesktopIcon" in desktop
+    for icon in (start, desktop):
+        assert r'Filename: "{app}\desktop\mynotes-desktop.exe"' in icon
+        # Notifications need the identifier on the link; the update waits for the mutex the app holds.
+        assert f'AppUserModelID: "{config["identifier"]}"' in icon
+    # The window by which the installer finds the open app is the one of tauri-plugin-single-instance.
+    assert f"FindWindowByClassName('{config['identifier']}-sic')" in code
     mutexes = re.search(r"^AppMutex=(.+)$", code, re.MULTILINE)[1].split(",")
     assert mutexes == ["MyNotes.Windows.Desktop.Running", f'{config["identifier"]}-sim']
 

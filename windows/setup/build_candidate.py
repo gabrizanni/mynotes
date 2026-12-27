@@ -180,6 +180,14 @@ def refuse_gpl(stage: Path) -> None:
         "assert not any(flag in row['configuration'] for row in built.values() for flag in ('--enable-gpl', '--enable-lib')), built")
 
 
+def compile_installer(iscc: Path, stage: Path, pictures: Path, output: Path, version: str) -> None:
+    import wizard  # It draws with Pillow, which only this step needs.
+    wizard.make(pictures)
+    size = sum(path.stat().st_size for path in stage.rglob("*") if path.is_file())
+    run(iscc, "--quiet-progress", f"/DStageDir={stage}", f"/DWizardFolder={pictures}", f"/DInstalledMB={max(1, round(size / 50e6)) * 50}",
+        f"/DOutputFolder={output}", f"/DMyNotesVersion={version}", ROOT / "windows/setup/MyNotes.iss", timeout=720)
+
+
 def build_candidate(args: argparse.Namespace) -> Path:
     output = args.output.resolve()
     iscc = args.iscc.resolve()
@@ -207,8 +215,7 @@ def build_candidate(args: argparse.Namespace) -> Path:
         shutil.copytree(ROOT / "licenses", stage / "licenses", ignore=shutil.ignore_patterns("GPL-2.0.txt"), dirs_exist_ok=True)
         refuse_gpl(stage)
         native_libraries.refuse_missing(stage)
-        run(iscc, "--quiet-progress", f"/DStageDir={stage}", f"/DOutputFolder={output}", f"/DMyNotesVersion={version}",
-            ROOT / "windows/setup/MyNotes.iss", timeout=720)
+        compile_installer(iscc, stage, build / "wizard", output, version)
     installer = output / "MyNotes-Setup-x64-internal.exe"
     with installer.open("rb") as source:
         digest = hashlib.file_digest(source, "sha256").hexdigest()

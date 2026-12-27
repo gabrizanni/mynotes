@@ -32,6 +32,7 @@ mynotes = "mynotes.cli:main"
 
 [dependency-groups]
 dev = ["pytest>=8.4,<9"]
+installer = ["brotli>=1.1,<2", "fonttools>=4.60,<5"]  # windows/setup/wizard.py
 
 [build-system]
 requires = ["hatchling>=1.27"]

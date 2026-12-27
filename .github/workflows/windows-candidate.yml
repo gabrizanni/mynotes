@@ -96,7 +96,7 @@ jobs:
           curl.exe --fail --silent --show-error --location --retry 3 'https://raw.githubusercontent.com/alibaba-damo-academy/3D-Speaker/b6ea24f428a178c02b7ef9d6900569050448c8a1/LICENSE' --output $embeddingLicense
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $pyav = (Get-ChildItem (Join-Path $env:RUNNER_TEMP 'pyav-wheel') -Filter '*.whl').FullName
-          uv run --locked python windows/setup/build_candidate.py --iscc "$env:MYNOTES_INNO/ISCC.exe" --whisper-zip $whisper --whisper-license $whisperLicense --segmentation-tar $segmentation --embedding-model $embedding --embedding-license $embeddingLicense --pyav-wheel $pyav --output $out
+          uv run --locked --group installer python windows/setup/build_candidate.py --iscc "$env:MYNOTES_INNO/ISCC.exe" --whisper-zip $whisper --whisper-license $whisperLicense --segmentation-tar $segmentation --embedding-model $embedding --embedding-license $embeddingLicense --pyav-wheel $pyav --output $out
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "MYNOTES_WINDOWS_ARTIFACT=$out" >> $env:GITHUB_ENV
 
@@ -123,6 +123,7 @@ jobs:
           $setup = Join-Path $env:MYNOTES_WINDOWS_ARTIFACT 'MyNotes-Setup-x64-internal.exe'
           $result = Start-Process $setup -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/LOG=`"$log`"") -Wait -PassThru
           if ($result.ExitCode -ne 0) { Get-Content $log; throw "Installation failed: $($result.ExitCode)" }
+          if (!(Test-Path (Join-Path ([Environment]::GetFolderPath('Desktop')) 'MyNotes.lnk'))) { throw 'The first installation did not put its icon on the desktop' }
           $launcher = Join-Path $app 'runtime/mynotes.exe'
           & $launcher init --workspace $workspace
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -394,6 +395,7 @@ jobs:
           if ((Test-Path $office) -or (Test-Path (Join-Path $env:LOCALAPPDATA 'MyNotes\downloads')) -or (Test-Path "$models\ggml-large-v3-turbo.bin")) { throw 'Uninstalling left what MyNotes downloaded' }
           if (@(Get-ChildItem $models).Name -ne 'ggml-mine.bin') { throw 'Uninstalling took a model that MyNotes did not download' }
           if ((Test-Path "$app\runtime") -or (Test-Path "$app\desktop") -or (Test-Path $link) -or
+              (Test-Path (Join-Path ([Environment]::GetFolderPath('Desktop')) 'MyNotes.lnk')) -or
               (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue)) {
               throw 'Uninstalling left the engine, the app, its link or the Capture task'
           }

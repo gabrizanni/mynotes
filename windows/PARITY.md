@@ -79,18 +79,21 @@ Microsoft's download; nothing else is needed after installing it.
 `setup/native_libraries.py` puts it beside the programs that need it, and stops the build when a program or a library of
 the installer asks for something that neither the installer nor Windows has.
 
+**The wizard.** `setup/wizard.py` draws its pictures from the logo, the fonts and the colors of the app, at build time.
+
 ## Interactive Windows acceptance
 
 On a clean Windows 11 x64 desktop, without Visual Studio or its redistributable files, install the
-package and leave "Launch MyNotes" on. Then check by hand:
+package and leave "Open MyNotes" on. Then check by hand:
 
 - a lesson is transcribed: the C++ runtime comes with the installer, and a new Windows does not have it;
+- the installer is in the language of Windows and follows its light or dark mode, at the scale of the screen;
 - the app opens, has the MyNotes icon, and the Start menu has one MyNotes that opens the same app;
 - with the window closed its icon stays near the clock, "Quit MyNotes" ends it, and a notification
   arrives when notes are ready with the window in the background;
 - with the window closed, a notification in the name of MyNotes says that a recording started and ended, without a
   sound and without taking the focus;
-- with the app near the clock, a second run of the installer asks to quit it, then goes on;
+- with the app near the clock, a second run of the installer offers to close it, then goes on; so does uninstalling;
 - notes started before quitting the app are finished, and an update started meanwhile waits.
 
 Record the Windows build, installed package SHA-256, and app commit in the
