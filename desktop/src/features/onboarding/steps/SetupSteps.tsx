@@ -49,11 +49,12 @@ export function LanguageStep() {
 /** 2 · AI assistant: three cards; Continue starts the background install. */
 export function AssistantStep() {
   const t = useT();
-  const { record, provider, savedProvider, chooseProvider, complete, startSetup, setup, setupKnown, speech } = useOnboarding();
+  const { record, provider, savedProvider, chooseProvider, complete, startSetup, setup, setupKnown, speech, office } = useOnboarding();
   const a = t.onboarding.assistant;
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [explain, setExplain] = useState(false);
+  const missing = [speech, office].filter((download) => download.state !== null).map((download) => download.id);
   const confirmed = useRef(record.marks.assistant === "done" ? record.provider : null);
 
   const onContinue = async () => {
@@ -100,7 +101,7 @@ export function AssistantStep() {
           {a.whichBody}
         </p>
       )}
-      {setup.phase === "complete" && <p className={styles.note}>{speech.state ? a.modelToo : a.installed}</p>}
+      {setup.phase === "complete" && <p className={styles.note}>{missing.length > 0 ? a.missing(missing.map((id) => a.sizes[id]).join(", ")) : a.installed}</p>}
       {setupKnown && (setup.phase === "idle" || setup.phase === "failed") && <p className={styles.note}>{a.startsSetup(osFamily() === "mac" ? 1 : 2)}</p>}
     </StepLayout>
   );

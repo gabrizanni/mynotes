@@ -1,7 +1,7 @@
 {
   "protocol": 1,
   "server": "mynotes",
-  "version": "0.5.5",
+  "version": "0.5.6",
   "python": "3.13.18",
   "platform": "linux",
   "pid": 117274,
@@ -109,6 +109,7 @@
     "watch.snapshot",
     "watch.subscribe",
     "watch.unsubscribe",
+    "word.installRenderer",
     "word.verifyRenderer"
   ],
   "topics": [

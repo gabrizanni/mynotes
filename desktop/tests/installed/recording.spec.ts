@@ -100,7 +100,7 @@ test.afterEach(() => void desk("quit"));
 
 test("a lesson from the microphone to the Word, then one that records by itself", async () => {
   test.setTimeout(45 * 60_000);
-  desk("fresh", "", "speech-models,checks");
+  desk("fresh", "", "speech-models,office,checks");
   desk("screen", "1920x1080");
   if (!existsSync(join(LOCAL, "MyNotes", "speech-models"))) python("import sys; from mynotes.cli import main; sys.exit(main(['install-speech-model']))");
   execFileSync("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(TOOLS, "agent_windows.ps1"), "-Python", PYTHON], { stdio: "inherit" });

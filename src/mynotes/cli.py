@@ -515,6 +515,8 @@ def build_parser() -> argparse.ArgumentParser:
     doctor.add_argument("--provider", choices=("codex", "agy", "claude"), help="inspect another agent without changing the selected default")
     verify_renderer = subparsers.add_parser("verify-word-renderer", help="render a generated Word document and verify the local renderer")
     verify_renderer.add_argument("--json", action="store_true", help="emit the verification result as JSON")
+    install_renderer = subparsers.add_parser("install-word-renderer", help="use the LibreOffice of this Windows computer, or download the verified one (0.38 GB)")
+    install_renderer.add_argument("--json", action="store_true", help="emit the installation result as JSON")
     speech_model = subparsers.add_parser("install-speech-model", help="download the verified default Windows speech model (1.63 GB)")
     speech_model.add_argument("--json", action="store_true", help="emit the model installation result as JSON")
     verify_speech = subparsers.add_parser("verify-transcription", help="run the local Windows speech engine on a spoken sample")
@@ -1382,6 +1384,13 @@ def main(argv: Sequence[str] | None = None) -> int:
                 print(json.dumps({"status": "VERIFIED", **proof}, ensure_ascii=False))
             else:
                 print(f"Word rendering verified ({proof['word_pages']} page(s)).")
+            return 0
+        if arguments.command == "install-word-renderer":
+            if os.name != "nt":
+                raise ValueError("Questo comando serve solo su Windows.")
+            from .windows_office import install_office
+            report = install_office()
+            print(json.dumps(report, ensure_ascii=False) if arguments.json else f"LibreOffice ready: {report['executable']}")
             return 0
         if arguments.command in {"install-speech-model", "verify-transcription"}:
             from .platform_paths import is_linux

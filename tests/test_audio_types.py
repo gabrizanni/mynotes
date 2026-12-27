@@ -1,5 +1,7 @@
 """A phone or a recorder may save any of these: each is encoded here for real, then read by the converter of every system."""
+import os
 import re
+import shutil
 import wave
 from fractions import Fraction
 from math import pi, sin
@@ -26,10 +28,15 @@ MADE = {'.mp3': ('libmp3lame', 'mp3', 44100, 'mono'), '.mp2': ('mp2', 'mp2', 441
         '.avi': ('libmp3lame', 'avi', 44100, 'mono'), '.3ga': ('aac', '3gp', 44100, 'mono'), '.3gp': ('libopencore_amrnb', '3gp', 8000, 'mono'),
         '.mka': ('aac', 'matroska', 44100, 'mono'), '.mkv': ('aac', 'matroska', 44100, 'mono'), '.mov': ('aac', 'mov', 44100, 'mono')}
 VIDEO = {'.avi', '.m4v', '.mkv', '.mov', '.mp4', '.wmv'}
+# The PyAV of the Windows installer reads all of them and cannot write some: there, recordings made before by the other one.
+READY = os.environ.get('MYNOTES_TEST_RECORDINGS')
 
 
 def record(path):
     """Three seconds of a 440 Hz tone, in the format that the name says."""
+    if READY:
+        shutil.copyfile(Path(READY) / f'tone{path.suffix}', path)
+        return path
     codec, container, rate, layout = MADE.get(path.suffix, ('aac', 'mp4', 44100, 'mono'))
     tone = av.AudioFrame(format='s16', layout='mono', samples=rate * SECONDS)
     tone.sample_rate = rate
@@ -152,3 +159,9 @@ def test_a_recording_is_heard_also_where_the_player_does_not_know_its_format(ws,
     with pytest.raises(ValueError, match='non supportato'):
         playable(ws, str(Path(__file__)))
     assert len(list(copy.parent.iterdir())) == 1
+
+
+if __name__ == '__main__':  # Makes the recordings of MYNOTES_TEST_RECORDINGS.
+    folder, READY = Path(READY), None
+    for suffix in AUDIO_TYPES:
+        record(folder / f'tone{suffix}')

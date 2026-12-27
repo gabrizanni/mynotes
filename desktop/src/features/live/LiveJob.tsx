@@ -42,6 +42,7 @@ export function LiveJob({ stage, assistant, startedAt, elapsedSeconds = null, sh
   const message = transcribing ? live.transcribing
     : buildingWord ? live.word
     : stage === "GENERATING" && assistant ? live.writing(assistant)
+    : stage === "WAITING_FOR_OFFICE" ? live.waitingOffice
     : live.checking;
   const step = buildingWord ? "word" : stage === "GENERATING" || stage === "PREPARING" ? "notes" : "transcription";
 

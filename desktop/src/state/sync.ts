@@ -45,8 +45,8 @@ export function startSync({ store, rpc, actions }: AppStore, options: SyncOption
       // The Word may have changed: every screen says what is in it now, without waiting for `library.changed`.
       const job = store.getState().jobs.byId[event.jobId];
       if (wroteToWord(job)) void actions.library.refresh();
-      // Whether the speech model is here now: MyNotes may have been closed and opened again since the download began.
-      if (job?.kind === "setup") void actions.settings.loadDoctor(true);
+      // Whether what was missing is here now: MyNotes may have been closed and opened again since the download began.
+      if (job && ["setup", "speech-model", "office"].includes(job.kind)) void actions.settings.loadDoctor(true);
       // The student comes back from the browser: the settings no longer ask to sign in.
       if (job?.kind === "login" && typeof job.request?.provider === "string") void actions.settings.checkProvider(job.request.provider);
     }),

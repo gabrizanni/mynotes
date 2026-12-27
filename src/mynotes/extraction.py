@@ -123,6 +123,8 @@ def libreoffice_executable() -> str | None:
 
 
 def _render_pptx_as_pdf(path: Path, output_dir: Path) -> Path | None:
+    from .windows_office import wait_if_coming
+    wait_if_coming()
     executable = libreoffice_executable()
     if not executable:
         return None
@@ -130,6 +132,20 @@ def _render_pptx_as_pdf(path: Path, output_dir: Path) -> Path | None:
         return convert_to_pdf(executable, path, output_dir, timeout=300)
     except OfficeError as error:
         raise ExtractionError(said(error)) from error
+
+
+def wait_for_the_renderer(path: Path, *, render_visuals: bool) -> None:
+    """A LibreOffice on its way must be there before the cache says which one reads these slides, or the two disagree."""
+    suffix = path.suffix.casefold()
+    needed = suffix == ".ppt"
+    if suffix == ".pptx" and render_visuals:
+        try:
+            needed = any(float(item["score"]) >= 0.25 for item in _pptx_visual_scores(path).values())
+        except Exception:  # A file that does not open: the extraction says it.
+            return
+    if needed:
+        from .windows_office import wait_if_coming
+        wait_if_coming()
 
 
 class UnreadableSource(ExtractionError):
@@ -146,7 +162,7 @@ def extract_ppt(path: Path, visual_dir: Path | None = None) -> tuple[list[dict[s
         pdf = _render_pptx_as_pdf(path, Path(temporary))
         if pdf is None:
             raise NeedsConverter(f"«{path.name}» è nel vecchio formato di PowerPoint, che MyNotes apre solo con LibreOffice: "
-                                 "installalo dalle Impostazioni, oppure salva il file come PowerPoint nuovo o PDF.")
+                                 "scaricalo dalle Impostazioni, oppure salva il file come PowerPoint nuovo o PDF.")
         chunks, visuals = extract_pdf(pdf, visual_dir)
     for visual in visuals:
         visual["source_file"] = str(path)

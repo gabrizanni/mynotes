@@ -388,7 +388,13 @@
 
 /* Under the words of its row, which are after a 32 px icon. */
 .setupList .setupAction {
+  display: grid;
+  gap: var(--space-3);
   padding: 0 var(--space-6) var(--space-3) calc(var(--space-6) + 32px + var(--space-3));
+}
+
+.setupAction > button {
+  justify-self: start;
 }
 
 /* ---------- Loading ---------- */

@@ -2,6 +2,25 @@
 
 What changed for who studies with MyNotes. How to install or update is in [INSTALL.md](INSTALL.md).
 
+## 0.5.6 · A lighter Windows installer that starts on every PC
+
+Windows
+
+- **Transcription also starts on a new PC.** Some computers miss a part of Windows that other programs usually bring, the
+  Microsoft C++ runtime: there MyNotes recorded but transcribed nothing. The installer now carries it.
+- **The installer is about 110 MB, no longer 630.** The rest, about 2 GB, arrives the first time you open MyNotes: the
+  speech model and, if the computer has no LibreOffice that works, the one that checks your Word files. You need the
+  internet and about 5 GB of free space.
+- **A new installer**, in the look of the app, light or dark, in English or Italian as Windows is. It says what it installs
+  and what is downloaded later, and can put an icon on the desktop.
+- If MyNotes is open, the installer offers to close it. If it is recording, transcribing, writing notes or downloading, it
+  says so and lets you try again.
+- Uninstalling says what goes away and what stays: courses, recordings and Word files stay.
+
+Licenses
+
+- The Windows installer no longer carries x264 and x265: its FFmpeg is built without GPL parts.
+
 ## 0.5.5 · Search your calendar, and let the assistant propose the lessons
 
 - **Search the calendar** (Settings, Calendars, and first setup): type a word of the title, see which events have it,

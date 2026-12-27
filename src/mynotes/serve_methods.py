@@ -347,6 +347,8 @@ METHODS: tuple[Method, ...] = (
     # Local components
     Method("word.verifyRenderer", "job", ("verify-word-renderer",), workspace=False, json_flag=True,
            summary="Render a generated Word file with LibreOffice."),
+    Method("word.installRenderer", "job", ("install-word-renderer",), workspace=False, json_flag=True,
+           summary="Find a LibreOffice that works on this computer, or download the verified one (Windows)."),
     Method("speech.installModel", "job", ("install-speech-model",), workspace=False, json_flag=True,
            summary="Download the verified speech model (Windows)."),
     Method("speech.verify", "job", ("verify-transcription",), (P("audio", "--audio"),

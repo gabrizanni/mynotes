@@ -13,7 +13,8 @@ import { LeftOut } from "../LeftOut";
 import { PlacedError } from "../PlacedError";
 import { usePlacedError } from "../usePlacedError";
 import { recordingWords, useRecoverAudio } from "../useRecoverAudio";
-import { downloadingSpeechModel } from "../useSpeechModel";
+import { DownloadProgress } from "../DownloadProgress";
+import { useDownload } from "../useDownload";
 import { useWhy } from "../useWhy";
 import type { ActionResult } from "../../state/result";
 import { CalendarTitles, type CalendarTitlesProps } from "../calendar/CalendarTitles";
@@ -86,7 +87,8 @@ export function TranscriptionSection() {
   const actions = useActions();
   const queue = useAppState((state) => state.queue.status);
   const doctor = useAppState((state) => state.settings.doctor.value);
-  const downloading = useAppState(downloadingSpeechModel);
+  const speech = useDownload("speech");
+  const downloading = speech.state === "downloading";
   const { busy, run, trouble } = useRun();
 
   useEffect(() => {
@@ -147,6 +149,7 @@ export function TranscriptionSection() {
                     {s.download}
                   </Button>
                 </div>
+                {downloading && speech.stage && <DownloadProgress download={speech} />}
                 {trouble("speech")}
                 <div className={styles.divider} />
               </>

@@ -349,9 +349,9 @@ describe("Today view-model", () => {
     expect(setup(config?.courses ?? []).some((item) => item.id === "course")).toBe(false);
   });
 
-  it("lists the speech model only where it is missing", () => {
-    const setup = (noSpeechModel?: boolean) => deriveToday({ dashboard: null, queue: null, library: null, config: null, jobs: [], noSpeechModel, now: new Date() }).setup.map((item) => item.id);
-    expect(setup(true)).toEqual(["speech", ...setup()]);
+  it("lists what is still to download only where it is missing", () => {
+    const setup = (missing?: ("speech" | "office")[]) => deriveToday({ dashboard: null, queue: null, library: null, config: null, jobs: [], missing, now: new Date() }).setup.map((item) => item.id);
+    expect(setup(["speech", "office"])).toEqual(["speech", "office", ...setup()]);
     expect(setup()).not.toContain("speech");
   });
 });

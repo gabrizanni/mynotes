@@ -124,6 +124,16 @@ def test_failed_conversion_does_not_accept_old_pdf_or_retry(failure, tmp_path, m
     assert len(list(output.iterdir())) == 1
 
 
+@pytest.mark.parametrize("code,died", [(-6, True), (134, True), (0xC0000135, True), (0xC0000005, True), (1, False), (81, False)])
+def test_a_libreoffice_that_cannot_start_says_nothing_of_the_document(code, died, tmp_path, monkeypatch):
+    """The Word comes out all the same, without the check of its layout. 0xC0000135: a library of Windows is missing."""
+    monkeypatch.setattr(office, "macos_launch_restriction", lambda: None)
+    monkeypatch.setattr(office, "run_windows_job" if os.name == "nt" else "run_leashed", lambda command, **_: subprocess.CompletedProcess(command, code, "", ""))
+    with pytest.raises(office.OfficeError) as failed:
+        office.convert_to_pdf("soffice", tmp_path / "source.docx", tmp_path / "output", timeout=1)
+    assert isinstance(failed.value, office.OfficeUnavailable) == died
+
+
 @pytest.mark.skipif(os.name == "nt", reason="Windows looks for LibreOffice in its own places")
 def test_the_slides_find_the_libreoffice_that_the_word_finds(tmp_path, monkeypatch):
     """One of them outside PATH laid out the Word, while the slides lost their pictures and a .ppt was refused."""
