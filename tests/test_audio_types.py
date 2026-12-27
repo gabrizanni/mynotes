@@ -162,6 +162,6 @@ def test_a_recording_is_heard_also_where_the_player_does_not_know_its_format(ws,
 
 
 if __name__ == '__main__':  # Makes the recordings of MYNOTES_TEST_RECORDINGS.
-    import sys
+    folder, READY = Path(READY), None
     for suffix in AUDIO_TYPES:
-        record(Path(sys.argv[1]) / f'tone{suffix}')
+        record(folder / f'tone{suffix}')

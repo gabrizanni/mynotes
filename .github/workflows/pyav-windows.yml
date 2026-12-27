@@ -61,3 +61,22 @@ jobs:
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
+
+      - name: Read every kind of recording and export a lesson with it
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:MYNOTES_TEST_RECORDINGS = New-Item -ItemType Directory "$env:RUNNER_TEMP\recordings"
+          uv sync --locked
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          uv run --no-sync python tests/test_audio_types.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          uv pip install --no-deps --reinstall (Get-ChildItem "$env:RUNNER_TEMP\pyav-wheel" -Filter '*.whl').FullName
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          uv run --no-sync python -c "import av; print(av.ffmpeg_version_info); assert 'libmp3lame' not in av.codecs_available"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # The two left out transcribe with a script that only a Mac or Linux starts.
+          uv run --no-sync pytest tests/test_audio_types.py tests/test_capture_windows.py tests/test_damaged_audio.py tests/test_linked_recordings.py tests/test_audio_left_behind.py `
+            --deselect tests/test_damaged_audio.py::test_a_damaged_file_already_in_the_folder_is_said_once_and_plainly `
+            --deselect tests/test_linked_recordings.py::test_linked_audio_transcribes_on_request_and_stays_outside_managed_folder
+          exit $LASTEXITCODE
