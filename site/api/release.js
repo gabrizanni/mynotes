@@ -98,7 +98,7 @@ module.exports = async function handler(request, response) {
   } catch (error) {
     console.error(error.message);
   }
-  response.setHeader('Cache-Control', release ? 'public, max-age=0, s-maxage=300, stale-while-revalidate=86400' : 'no-store');
+  response.setHeader('Cache-Control', release ? 'public, max-age=0, s-maxage=300, stale-while-revalidate=600' : 'no-store');
   if (system !== null) {
     const privacy = `https://github.com/${REPOSITORY}/blob/${release ? `v${release.version}` : 'main'}/docs/PRIVACY.md`;
     response.statusCode = 302;
