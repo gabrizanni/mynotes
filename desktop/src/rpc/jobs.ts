@@ -18,7 +18,8 @@ const KIND_BY_METHOD: Readonly<Record<string, string>> = {
   "transcription.run": "transcription",
   "provider.login": "login",
   "setup.run": "setup",
-  "speech.installModel": "setup",
+  "speech.installModel": "speech-model",
+  "word.installRenderer": "office",
   // Not a notes run: publishing approves one that already ran.
   "notes.publish": "publish",
 };
@@ -177,6 +178,13 @@ export function chainOf(progress: unknown): Job["chain"] {
   return lectureId && typeof position === "number" && typeof total === "number" && total > 1 ? { lectureId, position, total } : null;
 }
 
+/** How much of a download is here (downloads.py). */
+export function progressOf(event: unknown): Job["progress"] {
+  if (!isBag(event)) return null;
+  const { done, total } = event;
+  return typeof done === "number" && typeof total === "number" && total > 0 ? { done: Math.min(done, total), total } : null;
+}
+
 /** A server job record as the app's Job. */
 export function toJob(record: JobRecord): Job {
   const params: Bag = isBag(record.params) ? record.params : {};
@@ -194,6 +202,7 @@ export function toJob(record: JobRecord): Job {
     stage: progress ? text(progress.stage) : null,
     detail: progress ? text(progress.detail) : null,
     chain: chainOf(progress),
+    progress: progressOf(progress),
     startedAt,
     finishedAt: isoTime(record.finishedAt),
     stageStartedAt: (progress ? isoTime(progress.at) : null) ?? startedAt,

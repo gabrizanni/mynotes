@@ -112,7 +112,7 @@ def student(tmp_path, monkeypatch):
 
 
 # They reach the network or the programs of this computer: their sentences are read from the source above.
-OUTSIDE = {'capture.enable', 'capture.disable', 'capture.connect', 'models.refresh', 'provider.login', 'speech.installModel', 'speech.verify', 'word.verifyRenderer'}
+OUTSIDE = {'capture.enable', 'capture.disable', 'capture.connect', 'models.refresh', 'provider.login', 'speech.installModel', 'speech.verify', 'word.installRenderer', 'word.verifyRenderer'}
 NOWHERE = '/nessuno/Cartella che non c’è'
 WRONG = {'code': 'TOLTO', 'course': 'TOLTO', 'lectureId': 'TOLTO-L09', 'lecture': 'GESTIONEOPER-L09', 'lesson': 9, 'lessons': '9', 'contextLessons': '9', 'language': 'xx',
          'paths': [NOWHERE], 'items': [{'path': NOWHERE}], 'parallel': 9, 'durationMinutes': 0, 'date': '1999-01-01', 'maxBytes': 1, 'quality': 'approfondito', 'budgets': {}, 'imageLimit': -1,

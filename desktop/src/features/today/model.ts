@@ -15,6 +15,7 @@ import { deriveActivity, type NotesRow, type QueueRow } from "../activity/model"
 import { buildItems } from "../library/model";
 import { declinedIn, flowView, lessonsOf, outcomeOf, speaksFor, type Outcome } from "../lesson/generate/model";
 import { canProcess, deriveLesson, lastTranscriptionOf, lessonNotes, notesBlockOf, notesChipOf, type LessonNotes } from "../lesson/model";
+import type { DownloadId } from "../useDownload";
 import type { ChipKind } from "../../components/StatusChip";
 import type { Route } from "../../state/routes";
 
@@ -120,7 +121,7 @@ export interface TodayNotes {
   word: CourseWord;
 }
 
-export type SetupItemId = "course" | "speech" | "profile" | "schedule" | "microphone" | "automatic";
+export type SetupItemId = "course" | DownloadId | "profile" | "schedule" | "microphone" | "automatic";
 
 export interface SetupItem {
   id: SetupItemId;
@@ -145,8 +146,8 @@ export interface TodayInput {
   library: Library | null;
   config: Config | null;
   jobs: readonly Job[];
-  /** The speech model is not on this computer: it is part of the setup until it is. */
-  noSpeechModel?: boolean;
+  /** What is not on this computer yet: it is part of the setup until it is. */
+  missing?: readonly DownloadId[];
   now: Date;
 }
 
@@ -508,7 +509,7 @@ export function deriveToday(input: TodayInput): TodayModel {
   const setup: SetupItem[] = [
     // Everything else belongs to a course: listed only until there is one.
     ...(config?.courses?.length === 0 ? [{ id: "course" as const, done: false, target: { name: "new-course" as const, step: "course" as const } }] : []),
-    ...(input.noSpeechModel ? [{ id: "speech" as const, done: false, target: { name: "settings" as const, section: "transcription" as const } }] : []),
+    ...(input.missing ?? []).map((id) => ({ id, done: false, target: { name: "settings" as const, section: id === "speech" ? ("transcription" as const) : ("diagnostics" as const) } })),
     { id: "profile", done: completed.has("personal"), target: { name: "settings", section: "profile" } },
     { id: "schedule", done: Boolean(dashboard?.configured && dashboard.sources.length > 0), target: { name: "settings", section: "calendars" } },
     { id: "microphone", done: runtime?.microphonePermission === "AUTHORIZED", target: { name: "settings", section: "recording" } },

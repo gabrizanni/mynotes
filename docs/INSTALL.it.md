@@ -9,7 +9,8 @@
   - un PC con Windows 11 e processore Intel o AMD (non ARM);
   - un PC con Linux a 64 bit, Intel o AMD: Ubuntu 24.04 è il più provato.
 - Circa 5 GB liberi la prima volta, 1 GB per un aggiornamento. Il primo download è di circa 1 GB sul
-  Mac e di circa 2 GB su Windows e Linux.
+  Mac e di circa 2 GB su Windows e Linux. Su Windows l'installer è di circa 110 MB; il resto arriva al
+  [primo avvio](#il-primo-avvio).
 - Un assistente AI con il suo abbonamento: Codex, Antigravity o Claude Code. L'account Claude gratuito
   non comprende Claude Code. Se il programma dell'assistente manca, MyNotes ti guida a
   [installarlo](#installare-lassistente).
@@ -73,6 +74,12 @@ MyNotes prepara da solo tutto quello che serve per registrare, trascrivere e cre
 
 Se cade la rete o chiudi l'app, premi **Riprova**: riparte da dove era.
 
+**Su Windows** in questo momento si scaricano il modello che trascrive (1,6 GB) e, se sul PC non c'è un
+LibreOffice che funziona, LibreOffice (0,4 GB). Intanto puoi finire la configurazione e registrare. Senza il
+modello le registrazioni aspettano di essere trascritte. Senza LibreOffice gli appunti si fanno lo stesso, ma
+nessuno controlla l'impaginazione del Word e le slide fatte solo di immagini non si leggono. Se un download
+non finisce, il pulsante per riprenderlo è in **Oggi**, in **Completa la configurazione**.
+
 ## Installare l'assistente
 
 MyNotes scrive gli appunti con un **programma a parte** dell'assistente, che si installa con un comando:
@@ -110,7 +117,8 @@ La versione nuova si installa sopra quella che hai: non disinstallare niente. Co
 registrazioni, Word e assistente scelto restano come sono.
 
 1. Finisci le registrazioni in corso e chiudi del tutto MyNotes: chiudere la finestra non basta. Mac:
-   premi ⌘Q. Windows e Linux: clic destro sulla sua icona vicino all'orologio, poi **Esci da MyNotes**.
+   premi ⌘Q. Linux: clic destro sulla sua icona vicino all'orologio, poi **Esci da MyNotes**. Windows: ti
+   propone di chiuderlo l'installer.
 2. [Scarica il file](#scaricare-il-file-giusto) della versione nuova e installalo come la prima volta.
    Se il Mac lo chiede, scegli **Sostituisci**: il tuo lavoro non è dentro l'app.
 3. Apri MyNotes. Se ti dice quale versione ha trovato e quale le serve, premi **Aggiorna ora** e
@@ -128,8 +136,9 @@ rimettere la sua versione.
 
 La registrazione automatica aggiunge un'attività che parte quando accedi al computer.
 
-- **Windows:** **Impostazioni → App → App installate → MyNotes → Disinstalla**. Prima chiudi MyNotes del tutto
-  (icona vicino all'orologio → **Esci da MyNotes**). Disinstallando si toglie anche quell'attività.
+- **Windows:** **Impostazioni → App → App installate → MyNotes → Disinstalla**. Se MyNotes è aperto, ti
+  propone di chiuderlo. Disinstallando si tolgono anche quell'attività e, se li aveva scaricati MyNotes, il
+  modello che trascrive e LibreOffice.
 - **Mac e Linux:** prima spegni **Impostazioni → Registrazione → Registra in automatico le lezioni in programma**,
   che toglie l'attività: cancellare l'app non basta. Poi chiudi MyNotes e spostalo nel Cestino (Mac), oppure
   `sudo apt remove my-notes` (pacchetto `.deb`) o cancella il file `.AppImage`.

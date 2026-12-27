@@ -485,7 +485,7 @@ function useStages(job: Pick<Job, "kind" | "request"> | null): Stage[] {
   return [...stagesOf(job).map((id) => ({ id, label: labels[id] })), { id: DONE_STAGE, label: labels.DONE }];
 }
 
-function RunningView({ job, chain, current, timings, totalSeconds, now }: { job: Pick<Job, "kind" | "request"> | null; chain: Job["chain"]; current: string; timings: Record<string, { startedAt: string; finishedAt: string | null }>; totalSeconds: number; now: Date }) {
+function RunningView({ job, chain, current, timings, totalSeconds, now }: { job: Pick<Job, "kind" | "request" | "stage"> | null; chain: Job["chain"]; current: string; timings: Record<string, { startedAt: string; finishedAt: string | null }>; totalSeconds: number; now: Date }) {
   const { t, format } = useI18n();
   const g = t.lesson.generate;
   const stages = useStages(job);
@@ -497,7 +497,7 @@ function RunningView({ job, chain, current, timings, totalSeconds, now }: { job:
           {g.elapsed(format.clock(totalSeconds))}
         </p>
         {lesson && <p>{lesson}</p>}
-        <p className={styles.muted}>{g.runningBody}</p>
+        <p className={styles.muted}>{job?.stage === "WAITING_FOR_OFFICE" ? `${t.activity.live.waitingOffice}.` : g.runningBody}</p>
       </div>
       {/* The stage label is announced politely when it changes; the clock is not. */}
       <p className="visually-hidden" aria-live="polite">

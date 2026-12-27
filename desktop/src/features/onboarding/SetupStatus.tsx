@@ -2,6 +2,7 @@ import { CircleAlert, CircleCheck, Download, WifiOff } from "lucide-react";
 
 import { Banner, Icon, Popover, ProgressBar } from "../../components";
 import { useT, type Messages } from "../../i18n";
+import { DownloadProgress, downloadPercent } from "../DownloadProgress";
 import { useOnboarding } from "./controller";
 import { megabytes, type SetupView } from "./model";
 import styles from "./Onboarding.module.css";
@@ -36,7 +37,7 @@ export function triggerLabel(t: Messages, view: SetupView): string {
 /** Setup details: stage, measured MB, data age, and the one fix when it stops. */
 export function SetupDetails() {
   const t = useT();
-  const { setup, speech, provider, startSetup } = useOnboarding();
+  const { setup, speech, office, provider, startSetup } = useOnboarding();
   const s = t.onboarding.setup;
   const hasBytes = setup.bytesTotal !== null && setup.bytesTotal > 0 && setup.bytesDone !== null;
   return (
@@ -47,12 +48,20 @@ export function SetupDetails() {
         </Banner>
       )}
       {setup.phase === "waiting" && <Banner tone="info">{s.waitingBody}</Banner>}
-      {speech.state === "failed" && (
-        <Banner tone="danger" action={{ label: s.retry, onSelect: speech.download }}>
-          {speech.why}
-        </Banner>
+      {[speech, office].map((download) =>
+        download.state === "failed" ? (
+          <Banner key={download.id} tone="danger" action={{ label: s.retry, onSelect: download.start }}>
+            {download.why}
+          </Banner>
+        ) : (
+          download.state === "downloading" && (
+            <div key={download.id} className={styles.download}>
+              <DownloadProgress download={download} />
+              <p className={styles.previewCaption}>{download.id === "speech" ? s.speechBody : s.officeBody}</p>
+            </div>
+          )
+        ),
       )}
-      {speech.state === "downloading" && <p className="type-body">{s.speechBody}</p>}
       {setup.phase !== "complete" && hasBytes && (
         <ProgressBar
           label={stageLabel(t, setup)}
@@ -73,11 +82,13 @@ export function SetupDetails() {
 /** Header status: "Setting up · 62%", expandable for the details (UX-SPEC §2 Install in the background). */
 export function SetupStatus({ defaultOpen = false }: { defaultOpen?: boolean }) {
   const t = useT();
-  const { setup, speech } = useOnboarding();
+  const { setup, speech, office } = useOnboarding();
   if (setup.phase === "idle") return null;
-  // On Windows the speech model comes last, when the rest is there.
-  const model = setup.phase === "complete" && speech.state !== "missing" ? speech.state : null;
-  const phase = model === "failed" ? "failed" : model === "downloading" ? "running" : setup.phase;
+  // On Windows the downloads come last, when the rest is there.
+  const downloads = setup.phase === "complete" ? [speech, office] : [];
+  const running = downloads.find((download) => download.state === "downloading");
+  const phase = running ? "running" : downloads.some((download) => download.state === "failed") ? "failed" : setup.phase;
+  const percent = running ? downloadPercent(running) : null;
   const icon = phase === "failed" ? CircleAlert : phase === "waiting" ? WifiOff : phase === "complete" ? CircleCheck : Download;
   const tone = phase === "failed" ? styles.statusProblem : phase === "complete" ? styles.statusDone : undefined;
   return (
@@ -85,7 +96,7 @@ export function SetupStatus({ defaultOpen = false }: { defaultOpen?: boolean }) 
       label={
         <span className={styles.statusTrigger}>
           <span className="visually-hidden">{t.onboarding.setup.panelTitle}: </span>
-          {model === "downloading" ? t.onboarding.setup.speech : triggerLabel(t, { ...setup, phase })}
+          {running && phase === "running" ? [t.onboarding.setup[running.id], percent === null ? null : `${percent}%`].filter(Boolean).join(" · ") : triggerLabel(t, { ...setup, phase })}
         </span>
       }
       triggerProps={{ variant: "ghost", size: "sm", icon, className: tone }}

@@ -543,6 +543,8 @@ export const jobSchema = z.looseObject({
   stageStartedAt: optStr,
   /** The lesson being written now, of the ones asked for together. */
   chain: z.object({ lectureId: str, position: z.number(), total: z.number() }).nullable().optional(),
+  /** Of a download: bytes, or files while it unpacks them. */
+  progress: z.object({ done: z.number(), total: z.number() }).nullable().optional(),
   courseCode: optStr,
   lectureIds: z.array(str).optional(),
   batchId: optStr,
@@ -1293,6 +1295,7 @@ export const methods = {
 
   // checks
   "word.verifyRenderer": { params: none, result: jobRefSchema },
+  "word.installRenderer": { params: none, result: jobRefSchema },
   "speech.installModel": { params: none, result: jobRefSchema },
   "speech.verify": { params: z.object({ audio: str.optional(), language: z.enum(["en", "it"]).optional() }).optional(), result: jobRefSchema },
 
@@ -1337,7 +1340,7 @@ export const notifications = {
   "provider.authChanged": z.looseObject({ provider: str, jobId: optStr, status: providerStatusSchema }),
   "job.started": z.looseObject({ jobId: str, method: str, params: z.record(str, z.unknown()).nullable().optional(), pid: optNum }),
   /** One stderr JSON line with a `stage` (notes, lesson process), or the ASR status for transcription. */
-  "job.progress": z.looseObject({ jobId: str, stage: str, detail: optStr, phase: optStr, elapsedSeconds: optNum, at: optStr, batch_id: optStr, lecture_id: optStr, position: optNum, total: optNum }),
+  "job.progress": z.looseObject({ jobId: str, stage: str, detail: optStr, phase: optStr, elapsedSeconds: optNum, at: optStr, batch_id: optStr, lecture_id: optStr, position: optNum, done: optNum, total: optNum }),
   "job.output": z.looseObject({ jobId: str, stream: str, text: str }),
   "job.finished": z.looseObject({
     jobId: str,

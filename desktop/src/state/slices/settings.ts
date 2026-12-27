@@ -181,6 +181,7 @@ export function settingsActions(ctx: SliceContext<"settings">) {
     // Jobs no other screen shows: each resolves when it ends, with the setup check read again.
     verifyWord: () => checkJob(() => ctx.rpc.call("word.verifyRenderer")),
     installSpeechModel: () => checkJob(() => ctx.rpc.call("speech.installModel")),
+    installOffice: () => checkJob(() => ctx.rpc.call("word.installRenderer")),
     // Its spoken sample is in English, whatever the language of the app.
     verifySpeech: () => checkJob(() => ctx.rpc.call("speech.verify")),
   };

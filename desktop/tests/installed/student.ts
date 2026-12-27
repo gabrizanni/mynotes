@@ -26,7 +26,7 @@ export interface Answers {
   recording?: string;
   /** This computer has a microphone, and somebody is speaking. */
   microphone?: boolean;
-  /** The speech model is not on this computer. */
+  /** The speech model and LibreOffice are not on this computer. */
   noModel?: boolean;
   /** Stops here: nothing after this page is asked. */
   until?: "word";
@@ -45,7 +45,7 @@ export async function firstLaunch(w: Walk, t: Messages, answers: Answers = {}): 
     await press(page, o.getStarted);
     await expect(heading(page, o.steps.assistant)).toBeVisible();
     await press(page, o.assistant.which);
-    if (answers.noModel) await expect(page.getByText(o.assistant.modelToo)).toBeVisible({ timeout: 40_000 });
+    if (answers.noModel) await expect(page.getByText(o.assistant.missing(`${o.assistant.sizes.speech}, ${o.assistant.sizes.office}`))).toBeVisible({ timeout: 40_000 });
   });
   await w.must("sign-in", async (page) => {
     await radio(page, o.assistant.providers.claude.name);

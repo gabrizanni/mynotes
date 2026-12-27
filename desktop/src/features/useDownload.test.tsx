@@ -1,4 +1,4 @@
-/** Windows installs MyNotes without its speech model: the setup brings it, and Today has the button when it did not arrive. */
+/** Windows installs MyNotes without its speech model and LibreOffice: the setup brings them, and Today has the button when one did not arrive. */
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -16,10 +16,11 @@ import { OnboardingWindow } from "./onboarding/OnboardingWindow";
 import { browserStorage, saveRecord } from "./onboarding/storage";
 import { SettingsPage } from "./settings";
 import { TodayPage } from "./today/TodayPage";
-import { speechModelState } from "./useSpeechModel";
+import { downloadState } from "./useDownload";
 
 const WINDOWS = "Mozilla/5.0 (Windows NT 10.0; Win64; x64)";
 const NO_ROOM = "Per scaricare il modello che trascrive servono 1,7 GB liberi sul disco: libera spazio, poi riprova.";
+const NO_NETWORK = "Il download di LibreOffice si è interrotto: controlla la connessione, poi riprova. Riparte da dove era arrivato.";
 const running = { id: "speech-0", method: "speech.installModel", params: {}, state: "RUNNING", startedAt: 1_795_600_000 };
 
 beforeEach(() => void vi.spyOn(navigator, "userAgent", "get").mockReturnValue(WINDOWS));
@@ -29,9 +30,11 @@ afterEach(() => {
 });
 
 /** The app on a computer whose engine downloads the model when it is asked, until `end` says how that went. */
-function computer(page: "today" | "setup" | "settings", options: { lang?: Lang; jobs?: unknown[] } = {}) {
+function computer(page: "today" | "setup" | "settings" | "diagnostics", options: { lang?: Lang; jobs?: unknown[]; office?: "missing" | "untried" | "ready" } = {}) {
   let here = false;
+  let office = options.office ?? "ready";
   let downloads = 0;
+  let offices = 0;
   let checks = 0;
   const listeners = new Map<string, Set<(event: unknown) => void>>();
   const emit = (name: string, event: unknown) => listeners.get(name)?.forEach((listener) => listener(event));
@@ -44,12 +47,19 @@ function computer(page: "today" | "setup" | "settings", options: { lang?: Lang; 
         checks += 1;
         const doctor = structuredClone(doctorFixture);
         Object.assign(doctor.data.checks.transcription, { status: "missing", executable: "C:\\whisper-cli.exe", model_present: here });
+        Object.assign(doctor.data.checks.word, { status: office === "ready" ? "ready" : "missing", executable: office === "missing" ? null : "C:\\soffice.com" });
         return doctor;
       },
       "speech.installModel": () => {
         downloads += 1;
         const jobId = `speech-${downloads}`;
         emit("job.started", { jobId, method: "speech.installModel", params: {} });
+        return { jobId };
+      },
+      "word.installRenderer": () => {
+        offices += 1;
+        const jobId = `office-${offices}`;
+        emit("job.started", { jobId, method: "word.installRenderer", params: {} });
         return { jobId };
       },
     },
@@ -73,7 +83,7 @@ function computer(page: "today" | "setup" | "settings", options: { lang?: Lang; 
   render(
     <StoreProvider value={app}>
       <I18nProvider lang={options.lang ?? "en"}>
-        {page === "today" ? <TodayPage /> : page === "setup" ? <Setup /> : <SettingsPage route={{ name: "settings", section: "transcription" }} />}
+        {page === "today" ? <TodayPage /> : page === "setup" ? <Setup /> : <SettingsPage route={{ name: "settings", section: page === "diagnostics" ? "diagnostics" : "transcription" }} />}
       </I18nProvider>
     </StoreProvider>,
   );
@@ -86,13 +96,23 @@ function computer(page: "today" | "setup" | "settings", options: { lang?: Lang; 
       });
       await Promise.resolve();
     });
-  return { app, end, downloads: () => downloads, checks: () => checks };
+  const progress = (event: { stage: string; done?: number; total?: number }) => act(() => emit("job.progress", { jobId: `office-${offices}`, ...event }));
+  const endOffice = (error?: { code: string; message: string }) =>
+    act(async () => {
+      if (!error) office = "ready";
+      emit("job.finished", {
+        jobId: `office-${offices}`,
+        ...(error ? { state: "FAILED", exitCode: 2, error: { code: -32001, message: error.message, data: error } } : { state: "COMPLETED", exitCode: 0, result: { exitCode: 0, data: { status: "INSTALLED" } } }),
+      });
+      await Promise.resolve();
+    });
+  return { app, end, endOffice, progress, downloads: () => downloads, offices: () => offices, checks: () => checks };
 }
 
 describe("the first setup", () => {
   it("downloads the model by itself once the assistant is chosen, and the student goes on", async () => {
     const { app, end, downloads } = computer("setup");
-    expect(await screen.findByText(/speech model, 1.6 GB, downloads in the background/)).toBeTruthy();
+    expect(await screen.findByText(/downloads in the background while you go on: the speech model \(1.6 GB\)\./)).toBeTruthy();
     expect(downloads()).toBe(0);
     await userEvent.click(screen.getByRole("button", { name: "Continue" }));
     expect(await screen.findByRole("button", { name: /Downloading the speech model/ })).toBeTruthy();
@@ -165,7 +185,67 @@ it("Settings does not start a second download over the one that is running", asy
   await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Download model" }).disabled).toBe(true));
 });
 
-describe("speechModelState", () => {
+describe("LibreOffice", () => {
+  it("comes with the first setup, with its megabytes, and the student goes on", async () => {
+    const { app, end, endOffice, progress, offices } = computer("setup", { office: "missing" });
+    expect(await screen.findByText(/the speech model \(1.6 GB\), LibreOffice \(0.4 GB\)\./)).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(app.store.getState().ui.route).toEqual({ name: "welcome", step: "sign-in" });
+    await end("arrived");
+    progress({ stage: "DOWNLOADING", done: 188_000_000, total: 376_000_000 });
+    await userEvent.click(await screen.findByRole("button", { name: /Downloading LibreOffice · 50%/ }));
+    expect(screen.getByText("188 / 376 MB")).toBeTruthy();
+    progress({ stage: "UNPACKING", done: 5_000, total: 20_000 });
+    expect(screen.getByText("Getting LibreOffice ready")).toBeTruthy();
+    expect(screen.getByText("25%")).toBeTruthy();
+    progress({ stage: "TRYING" });
+    expect(screen.getByText("Trying LibreOffice")).toBeTruthy();
+
+    // It stops: the reason, and one button that goes on from there.
+    await endOffice({ code: "DOWNLOAD_STOPPED", message: NO_NETWORK });
+    expect(screen.getByText(/The download stopped: check your connection/)).toBeTruthy();
+    expect(offices()).toBe(1);
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await endOffice();
+    expect(offices()).toBe(2);
+    expect(await screen.findByRole("button", { name: /Setup done/ })).toBeTruthy();
+  });
+
+  it("of this computer is tried in the first setup, without announcing a download", async () => {
+    const { endOffice, end, offices } = computer("setup", { office: "untried" });
+    expect((await screen.findByText(/downloads in the background/)).textContent).not.toContain("LibreOffice");
+    await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await waitFor(() => expect(offices()).toBe(1));
+    await end("arrived");
+    await endOffice();
+    expect(await screen.findByRole("button", { name: /Setup done/ })).toBeTruthy();
+  });
+
+  it("has its button in Today when it did not arrive", async () => {
+    const { endOffice } = computer("today", { lang: "it", office: "missing" });
+    const card = within(await screen.findByRole("complementary", { name: /Completa/ }));
+    await userEvent.click(await card.findByRole("button", { name: "Scarica LibreOffice" }));
+    await endOffice({ code: "DOWNLOAD_STOPPED", message: NO_NETWORK });
+    expect(await card.findByText(NO_NETWORK)).toBeTruthy();
+    await userEvent.click(card.getByRole("button", { name: "Riprova" }));
+    await endOffice();
+    await waitFor(() => expect(screen.queryByText("Scarica LibreOffice")).toBeNull());
+  });
+
+  it("is downloaded from the setup check too", async () => {
+    const { endOffice, offices, progress } = computer("diagnostics", { office: "missing" });
+    await userEvent.click(await screen.findByRole("button", { name: "Download LibreOffice" }));
+    progress({ stage: "DOWNLOADING", done: 94_000_000, total: 376_000_000 });
+    expect(screen.getByText("94 / 376 MB")).toBeTruthy();
+    await endOffice();
+    expect(offices()).toBe(1);
+    // Now the button makes a Word: on Windows the same job, that downloads nothing when LibreOffice works.
+    await userEvent.click(await screen.findByRole("button", { name: "Try making a Word" }));
+    expect(offices()).toBe(2);
+  });
+});
+
+describe("downloadState", () => {
   const job = (state: string) => toJob({ ...running, state });
   const missing = { status: "missing", model_present: false };
   it.each([
@@ -179,6 +259,16 @@ describe("speechModelState", () => {
     ["it has just arrived", missing, job("COMPLETED"), true, null],
     ["it arrived once and was deleted", missing, job("COMPLETED"), false, "missing"],
   ] as const)("%s", (_when, check, download, checking, expected) => {
-    expect(speechModelState(check, download, checking)).toBe(expected);
+    expect(downloadState("speech", check, download, checking)).toBe(expected);
+  });
+
+  const office = (state: string) => toJob({ ...running, method: "word.installRenderer", state });
+  it.each([
+    ["it is on this computer, and nobody has tried it", { status: "missing", executable: "C:\\soffice.com" }, null, null],
+    ["it is on this computer and does not start", { status: "missing", executable: "C:\\soffice.com" }, office("FAILED"), "failed"],
+    ["it is not here", { status: "missing", executable: null }, null, "missing"],
+    ["the student put one after a failure", { status: "ready", executable: "C:\\soffice.com" }, office("FAILED"), null],
+  ] as const)("of LibreOffice: %s", (_when, check, download, expected) => {
+    expect(downloadState("office", check, download, false)).toBe(expected);
   });
 });

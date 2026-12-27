@@ -81,6 +81,7 @@ const NOT_CALLED: Partial<Record<MethodName, string>> = {
   "transcription.run": "starts speech recognition",
   "speech.installModel": "downloads the speech model",
   "speech.verify": "starts speech recognition",
+  "word.installRenderer": "downloads LibreOffice",
   "word.verifyRenderer": "starts LibreOffice",
   "queue.enqueue": "starts the transcription runner",
   "queue.job": "needs a queue job",

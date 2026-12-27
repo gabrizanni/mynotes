@@ -20,6 +20,7 @@
       "word": {
         "status": "missing",
         "action": "Open MyNotes setup to install the Word renderer.",
+        "executable": "/usr/bin/soffice",
         "execution_verified": false
       },
       "capture": {
