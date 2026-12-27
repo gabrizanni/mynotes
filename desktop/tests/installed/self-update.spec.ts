@@ -119,7 +119,8 @@ test("9.9.9 is offered, downloaded, checked and opened; the installer goes on af
   expect(sha256(join(LOCAL, "MyNotes", "updates", NAME))).toBe(sha256(INSTALLER));
 
   // Started: by the engine of this app, and it asks to close MyNotes.
-  await installerShows(w, /#32770/, "installer-asks-to-close");
+  // Inno draws its question as a task dialog of its own (TTaskDialogForm), not as one of Windows.
+  await installerShows(w, CLOSE, "installer-asks-to-close");
   w.note(`in front, with the installer just opened: ${windowNow().front}`);
   w.note(`the installer says:\n${desk("controls", SETUP)}`);
   await w.leave();

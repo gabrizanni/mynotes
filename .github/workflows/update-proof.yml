@@ -41,7 +41,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          PACKAGES_OF: ${{ github.sha }}
+          PACKAGES_OF: e395be8f01555f6a2c5a2b376c2bd39448555b2b  # Its installer is built: only the test has changed since.
           PACKAGES_BRANCH: ${{ github.ref_name }}
         # "Windows internal candidate" does not start by itself on a push of this branch: it is started here when
         # nothing else has. It uploads its installer some ten minutes in, long before it ends.
