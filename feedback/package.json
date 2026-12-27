@@ -1,0 +1,8 @@
+{
+  "name": "mynotes-feedback",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": { "test": "node --test" },
+  "dependencies": { "@vercel/blob": "^3.0.1" }
+}

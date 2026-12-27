@@ -38,6 +38,8 @@ export interface AssistantDockProps {
   status?: string;
   /** Something to know before the first message to this agent. */
   note?: AgentNote;
+  /** A faint line that stays under the composer, for an agent that can act without asking. */
+  warning?: string | undefined;
 }
 
 /** The right-hand assistant panel (⌘J): context chip, conversation or suggestions, composer, footer. */
@@ -56,6 +58,7 @@ export function AssistantDock({
   conversation = null,
   status,
   note,
+  warning,
   available = true,
 }: AssistantDockProps) {
   const t = useT();
@@ -181,6 +184,7 @@ export function AssistantDock({
             {note.text}
           </p>
         )}
+        {warning && <p className={`${styles.footer} ${styles.faint}`}>{warning}</p>}
       </div>
     </aside>
   );

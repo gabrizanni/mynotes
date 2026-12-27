@@ -16,10 +16,12 @@ export interface BannerProps {
   /** The problem, in one sentence (UX-SPEC §5: problem plus one fix). */
   children: ReactNode;
   action?: { label: string; onSelect: () => void };
+  /** The other answer, when the banner asks a question. */
+  other?: { label: string; onSelect: () => void };
   onDismiss?: () => void;
 }
 
-export function Banner({ tone, children, action, onDismiss }: BannerProps) {
+export function Banner({ tone, children, action, other, onDismiss }: BannerProps) {
   const t = useT();
   return (
     <div className={cx(styles.banner, styles[tone])} role={tone === "danger" ? "alert" : "status"}>
@@ -30,6 +32,11 @@ export function Banner({ tone, children, action, onDismiss }: BannerProps) {
           {action && (
             <Button variant="outline" size="sm" onClick={action.onSelect}>
               {action.label}
+            </Button>
+          )}
+          {other && (
+            <Button variant="ghost" size="sm" onClick={other.onSelect}>
+              {other.label}
             </Button>
           )}
           {onDismiss && <IconButton label={t.common.dismiss} icon={X} size="sm" onClick={onDismiss} />}

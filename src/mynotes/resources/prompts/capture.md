@@ -20,9 +20,15 @@ local attempt, preserving evidence. An unknown course never blocks ASR.
 Never silently guess disputed numbers or claims when preparing notes.
 Never treat a queue removal as deleting an original.
 Configure Capture once, then import the complete normalized timetable or subscribe
-to an ICS/iCal feed using importMode=all_timed, teaching period and timezone. New complete calendars
-need no course mappings or first lesson number. Existing mapped sources keep their mode unless
-explicitly converted. All timed events in a dedicated lecture feed may record without a course.
+to an ICS/iCal feed using importMode=courses, teaching period and timezone. New calendars
+need no course mappings or first lesson number: MyNotes records the events that have the name of a
+course, and leaves the others (reasonCode NOT_A_LESSON) in sight. Existing sources keep their mode.
+The microphone would record personal events too: use importMode=all_timed, or
+`capture set-import-mode --source ID --mode all_timed --json`, only when the user says that every
+event of that calendar is a lesson. `sources[].titles` of `capture dashboard --json` says, by name, what is
+recorded. For a name that is a lesson, ask which course it is, then assign one of its events with
+`"rule": {"match": "NAME", "exact": true}`. For one that is not:
+`capture exclude-title --source ID --title NAME --json`.
 Use `capture pending --json` and `transcription-queue library --query TEXT --date YYYY-MM-DD
 --course CODE --json` (filters optional) to find recordings and completed transcript paths by
 title, event-local date or course. Before EVERY course task (including repeated work in the same chat), run
@@ -37,7 +43,8 @@ associations with `capture assign --file PATH --json`; the JSON is an assignment
 For TXT entries use transcriptID instead of recordingID in a separate assignment batch.
 The assignment moves the existing edited TXT without ASR. To use a TXT directly,
 run `mynotes prepare COURSE-LNN --transcript PATH` (plain UTF-8 TXT is supported).
-An optional rule object with a match string saves a source-scoped association for future events.
+An optional rule object with a match string saves a source-scoped association for the events still
+to come whose title has those words; with "exact": true, only for that whole name.
 Search all pending recordings, including manual/external audio and Trascrizioni/Dubbi,
 before deciding a transcript is missing. candidateCourses ranks local evidence but is not
 proof. Use title, course aliases, lesson number, calendar and relevant transcript text.

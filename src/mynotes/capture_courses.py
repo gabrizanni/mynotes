@@ -4,18 +4,14 @@ from __future__ import annotations
 import re
 import unicodedata
 
-from .configuration import ConfigurationError, normalize_course
+from .configuration import ConfigurationError, name_key, normalize_course
 from .refusals import no_course
 from .utils import DEVICE
 
 
-def _name_key(name: str) -> str:
-    return " ".join(unicodedata.normalize("NFKC", unicodedata.normalize("NFKC", name).casefold()).split())
-
-
 def named(settings: dict, name: str) -> dict | None:
     """The course with this name, whatever its capitals, spaces and way of writing accents."""
-    return next((course for course in settings["courses"] if _name_key(course["name"]) == _name_key(name)), None)
+    return next((course for course in settings["courses"] if name_key(course["name"]) == name_key(name)), None)
 
 
 def new_code(settings: dict, name: str) -> str:

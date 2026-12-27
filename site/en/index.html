@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#163B66" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#141311" media="(prefers-color-scheme: dark)">
+<title>MyNotes: from the recorded lecture to notes in Word</title>
+<meta name="description" content="Records and transcribes the lecture on your computer, then the AI assistant you already pay for writes Word notes.">
+<link rel="canonical" href="https://mynotes-student.vercel.app/en/">
+<link rel="alternate" hreflang="it" href="https://mynotes-student.vercel.app/">
+<link rel="alternate" hreflang="en" href="https://mynotes-student.vercel.app/en/">
+<link rel="alternate" hreflang="x-default" href="https://mynotes-student.vercel.app/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="MyNotes">
+<meta property="og:title" content="From the lecture to the Word you study on">
+<meta property="og:description" content="Records and transcribes the lecture on your computer, then the AI assistant you already pay for writes Word notes.">
+<meta property="og:url" content="https://mynotes-student.vercel.app/en/">
+<meta property="og:locale" content="en_GB">
+<meta property="og:locale:alternate" content="it_IT">
+<meta property="og:image" content="https://mynotes-student.vercel.app/assets/og-en.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="An open book: on the left “From the lecture”, on the right “to the Word you study on”.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" type="image/png" href="/assets/icon-192.png" sizes="192x192">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="preload" href="/assets/fonts/EBGaramond-Medium.1.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/fonts/Figtree-Variable.1.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/site.css">
+<script src="/assets/head.js"></script>
+<script src="/assets/site.js" defer></script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "MyNotes",
+  "url": "https://mynotes-student.vercel.app/en/",
+  "description": "Records and transcribes the lecture on your computer, then the AI assistant you already pay for writes Word notes.",
+  "image": "https://mynotes-student.vercel.app/assets/og-en.png",
+  "inLanguage": [
+    "it",
+    "en"
+  ],
+  "applicationCategory": "EducationalApplication",
+  "operatingSystem": "macOS 14 or later (Apple Silicon), Windows 11 x64, Linux x86-64",
+  "downloadUrl": "https://github.com/gabrizanni/mynotes/releases",
+  "softwareRequirements": "Subscription to Codex, Antigravity or Claude Code, with its command-line program",
+  "license": "https://github.com/gabrizanni/mynotes/blob/main/LICENSE",
+  "isAccessibleForFree": true,
+  "offers": {
+    "@type": "Offer",
+    "price": "0",
+    "priceCurrency": "EUR"
+  }
+}
+</script>
+</head>
+<body class="home">
+<a class="skip" href="#how-it-works">Skip to content</a>
+
+<header class="open" id="inizio">
+  <div class="leaf" aria-hidden="true"></div>
+  <div class="ribbon" aria-hidden="true"><svg viewBox="0 0 30 660" preserveAspectRatio="none"><path fill="#F47B62" d="M0 0H30V660L15 640L0 660Z"/><path fill="#DE6249" d="M0 0H3V657L0 660Z" opacity=".5"/></svg></div>
+
+  <div class="bar">
+    <a class="brand" href="/en/"><img src="/assets/logo-96.webp" alt="" width="38" height="38">MyNotes</a>
+    <nav aria-label="Main">
+      <a class="far" href="#how-it-works">How it works</a>
+      <a class="far" href="#download">Download</a>
+      <a href="/en/install/">Install</a>
+      <a class="code far" href="https://github.com/gabrizanni/mynotes"><svg class="gh" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0a8 8 0 0 0-2.53 15.59c.4.07.55-.17.55-.38v-1.49c-2.23.48-2.7-.94-2.7-.94-.36-.93-.89-1.17-.89-1.17-.73-.5.05-.49.05-.49.8.06 1.23.83 1.23.83.71 1.22 1.87.87 2.33.66.07-.52.28-.87.5-1.07-1.77-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.19c0 .21.15.46.55.38A8 8 0 0 0 8 0z"/></svg><span>GitHub</span></a>
+      <a class="lang" href="/" hreflang="it" lang="it"><span>Italiano</span></a>
+    </nav>
+  </div>
+
+  <h1 class="h1">
+    <span class="say"><span>From the </span><span>lecture </span></span>
+    <span class="set"><span>to the Word </span><span>you study on.</span></span>
+  </h1>
+
+  <div class="voice">
+    <p class="lead">MyNotes records and transcribes the lecture on your computer. The AI assistant you already pay for writes the notes in Word.</p>
+    <div class="act">
+      <a class="btn off-phone" href="#download"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5"/><path d="M5 20h14"/></svg>Download MyNotes</a>
+      <a class="btn by-phone" href="#how-it-works"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5"/><path d="M5 20h14"/></svg>See how it works</a>
+      <p>Free. For Mac; Windows and Linux are trials.</p>
+    </div>
+    <ol class="talk" aria-label="Sample transcript">
+      <li><time>00:00</time><span>Today we move on to hypothesis testing.</span></li>
+      <li><time>00:21</time><span>Last time: confidence intervals.</span></li>
+      <li><time>00:48</time><span>We start from two statements.</span></li>
+      <li><time>01:14</time><span>The null is the cautious one.</span></li>
+      <li><time>01:43</time><span>The alternative needs strong evidence.</span></li>
+      <li><time>02:17</time><span>We never prove the null.</span></li>
+      <li><time>02:49</time><span>Now, the test statistic.</span></li>
+      <li><time>03:30</time><span>2.5 is above 1.645: we reject the null.</span></li>
+    </ol>
+  </div>
+
+  <div class="text">
+    <div class="open7 w"><b aria-hidden="true">7</b><p class="h4">Hypothesis testing</p></div>
+    <div class="hyp w"><math display="block"><msub><mi>H</mi><mn>0</mn></msub><mo>:</mo><mi>μ</mi><mo>=</mo><mn>20</mn><mspace width="2.2em"/><msub><mi>H</mi><mn>1</mn></msub><mo>:</mo><mi>μ</mi><mo>&gt;</mo><mn>20</mn></math></div>
+    <div class="eq on w"><svg class="grip" viewBox="0 0 8 20" aria-hidden="true"><circle cx="2.4" cy="5" r="1"/><circle cx="5.6" cy="5" r="1"/><circle cx="2.4" cy="10" r="1"/><circle cx="5.6" cy="10" r="1"/><circle cx="2.4" cy="15" r="1"/><circle cx="5.6" cy="15" r="1"/></svg><math display="block"><mi>z</mi><mo>=</mo><mfrac><mrow><mrow><mover accent="true"><mi>x</mi><mo>¯</mo></mover><mo>−</mo><msub><mi>μ</mi><mn>0</mn></msub></mrow></mrow><mrow><mrow><mi>σ</mi><mo>/</mo><msqrt><mi>n</mi></msqrt></mrow></mrow></mfrac><mo>=</mo><mfrac><mrow><mrow><mn>22.5</mn><mo>−</mo><mn>20</mn></mrow></mrow><mrow><mrow><mn>6</mn><mo>/</mo><msqrt><mn>36</mn></msqrt></mrow></mrow></mfrac><mo>=</mo><mn>2.5</mn></math><svg class="chev" viewBox="0 0 12 20" aria-hidden="true"><path d="M3 8.5l3 3 3-3"/></svg></div>
+    <figure class="f"><svg viewBox="0 0 380 176" role="img" aria-label="Normal curve with the rejection region beyond 1.645"><clipPath id="cH"><path d="M271.3 114.4L275.1 118.7L278.8 122.5L282.5 126.1L286.2 129.3L289.9 132.1L293.6 134.7L297.4 137.0L301.1 139.0L304.8 140.7L308.5 142.2L312.2 143.5L316.0 144.6L319.7 145.6L323.4 146.4L327.1 147.1L330.8 147.6L334.5 148.1L338.3 148.5L342.0 148.8L345.7 149.0L349.4 149.2L353.1 149.4L356.8 149.5L360.6 149.6L364.3 149.7L368.0 149.8L368.0 150L271.3 150Z"/></clipPath><g class="hatch" clip-path="url(#cH)"><path d="M95 152l176 -176"/><path d="M100 152l176 -176"/><path d="M105 152l176 -176"/><path d="M110 152l176 -176"/><path d="M115 152l176 -176"/><path d="M120 152l176 -176"/><path d="M125 152l176 -176"/><path d="M130 152l176 -176"/><path d="M135 152l176 -176"/><path d="M140 152l176 -176"/><path d="M145 152l176 -176"/><path d="M150 152l176 -176"/><path d="M155 152l176 -176"/><path d="M160 152l176 -176"/><path d="M165 152l176 -176"/><path d="M170 152l176 -176"/><path d="M175 152l176 -176"/><path d="M180 152l176 -176"/><path d="M185 152l176 -176"/><path d="M190 152l176 -176"/><path d="M195 152l176 -176"/><path d="M200 152l176 -176"/><path d="M205 152l176 -176"/><path d="M210 152l176 -176"/><path d="M215 152l176 -176"/><path d="M220 152l176 -176"/><path d="M225 152l176 -176"/><path d="M230 152l176 -176"/><path d="M235 152l176 -176"/><path d="M240 152l176 -176"/><path d="M245 152l176 -176"/><path d="M250 152l176 -176"/><path d="M255 152l176 -176"/><path d="M260 152l176 -176"/><path d="M265 152l176 -176"/><path d="M270 152l176 -176"/><path d="M275 152l176 -176"/><path d="M280 152l176 -176"/><path d="M285 152l176 -176"/><path d="M290 152l176 -176"/><path d="M295 152l176 -176"/><path d="M300 152l176 -176"/><path d="M305 152l176 -176"/><path d="M310 152l176 -176"/><path d="M315 152l176 -176"/><path d="M320 152l176 -176"/><path d="M325 152l176 -176"/><path d="M330 152l176 -176"/><path d="M335 152l176 -176"/><path d="M340 152l176 -176"/><path d="M345 152l176 -176"/><path d="M350 152l176 -176"/><path d="M355 152l176 -176"/><path d="M360 152l176 -176"/><path d="M365 152l176 -176"/></g><path class="ln draw" pathLength="1" d="M12.0 149.8L17.6 149.7L23.1 149.5L28.7 149.3L34.3 149.0L39.8 148.6L45.4 148.1L50.9 147.4L56.5 146.4L62.1 145.2L67.6 143.6L73.2 141.6L78.8 139.0L84.3 136.0L89.9 132.3L95.4 127.9L101.0 122.8L106.6 116.9L112.1 110.2L117.7 102.8L123.2 94.7L128.8 86.0L134.4 76.9L139.9 67.6L145.5 58.2L151.1 49.1L156.6 40.4L162.2 32.5L167.8 25.6L173.3 20.0L178.9 15.8L184.4 13.2L190.0 12.4L195.6 13.2L201.1 15.8L206.7 20.0L212.2 25.6L217.8 32.5L223.4 40.4L228.9 49.1L234.5 58.2L240.1 67.6L245.6 76.9L251.2 86.0L256.8 94.7L262.3 102.8L267.9 110.2L273.4 116.9L279.0 122.8L284.6 127.9L290.1 132.3L295.7 136.0L301.2 139.0L306.8 141.6L312.4 143.6L317.9 145.2L323.5 146.4L329.1 147.4L334.6 148.1L340.2 148.6L345.8 149.0L351.3 149.3L356.9 149.5L362.4 149.7L368.0 149.8"/><path class="ax" d="M6 150H374"/><path class="tick" d="M271.3 150V114.4"/><path class="tick dot" d="M313.6 150V91.3"/><circle class="pt" cx="313.6" cy="150" r="4"/><text x="190.0" y="169">0</text><text x="271.3" y="169">1.645</text><text x="313.6" y="86.2" class="b">z = 2.5</text></svg>
+      </figure>
+    <aside class="cm w" aria-label="Comment by MyNotes"><b>MyNotes</b>No source is linked to this passage: check it against the recording or the slides.</aside>
+  </div>
+
+  <nav class="marker" aria-label="Download"><a class="tab" href="#download">Download</a></nav>
+</header>
+
+<main>
+  <section class="path" id="how-it-works" aria-labelledby="percorso-t" data-step="1">
+    <div class="pin">
+      <h2 id="percorso-t">How it works</h2>
+      <div class="frame" aria-hidden="true"></div>
+      <div class="mark" aria-hidden="true"></div>
+      <ol class="steps">
+        <li>
+          <div class="say"><h3>Calendar</h3>
+            <div class="more"><div><p>Connect your iCal link: the lectures of your courses record by themselves.</p><p>The computer stays on, lid open.</p></div></div></div>
+          <figure class="shot s1"><div class="view"><picture><source media="(max-width: 40rem) and (prefers-color-scheme: dark)" srcset="/assets/shots/calendario-stretto-en-dark-960.webp 960w, /assets/shots/calendario-stretto-en-dark.webp 1920w" sizes="215vw" width="1920" height="1652"><source media="(max-width: 40rem)" srcset="/assets/shots/calendario-stretto-en-light-960.webp 960w, /assets/shots/calendario-stretto-en-light.webp 1920w" sizes="215vw" width="1920" height="1652"><source media="(prefers-color-scheme: dark)" srcset="/assets/shots/calendario-en-dark-1200.webp 1200w, /assets/shots/calendario-en-dark.webp 2400w" sizes="(max-width: 62rem) 180vw, 106vw"><img src="/assets/shots/calendario-en-light-1200.webp" srcset="/assets/shots/calendario-en-light-1200.webp 1200w, /assets/shots/calendario-en-light.webp 2400w" sizes="(max-width: 62rem) 180vw, 106vw" width="2400" height="1600" loading="lazy" decoding="async" alt="The MyNotes weekly calendar with the lectures of four courses; a line marks 9:57 on Thursday, during Statistics 7."></picture></div></figure>
+        </li>
+        <li>
+          <div class="say"><h3>Recording</h3>
+            <div class="more"><div><p>You follow, MyNotes records. The audio stays on your computer.</p><p>If your university requires it, ask first.</p></div></div></div>
+          <figure class="shot s2"><div class="view"><picture><source media="(max-width: 40rem) and (prefers-color-scheme: dark)" srcset="/assets/shots/oggi-en-dark-1200.webp 1200w, /assets/shots/oggi-en-dark.webp 2400w" sizes="320vw" width="2400" height="1600"><source media="(max-width: 40rem)" srcset="/assets/shots/oggi-en-light-1200.webp 1200w, /assets/shots/oggi-en-light.webp 2400w" sizes="320vw" width="2400" height="1600"><source media="(prefers-color-scheme: dark)" srcset="/assets/shots/oggi-en-dark-1200.webp 1200w, /assets/shots/oggi-en-dark.webp 2400w" sizes="(max-width: 62rem) 125vw, 75vw"><img src="/assets/shots/oggi-en-light-1200.webp" srcset="/assets/shots/oggi-en-light-1200.webp 1200w, /assets/shots/oggi-en-light.webp 2400w" sizes="(max-width: 62rem) 125vw, 75vw" width="2400" height="1600" loading="lazy" decoding="async" alt="The Today screen while MyNotes records Lesson 7 of Statistics: 58 minutes and 20 seconds, the stop button and the day’s lectures."></picture></div></figure>
+        </li>
+        <li>
+          <div class="say"><h3>Transcript</h3>
+            <div class="more"><div><p>It happens on your computer.</p><p>Already have audio or text? Start there.</p></div></div></div>
+          <figure class="shot s3"><div class="view"><picture><source media="(max-width: 40rem) and (prefers-color-scheme: dark)" srcset="/assets/shots/lezione-en-dark-1200.webp 1200w, /assets/shots/lezione-en-dark.webp 2400w" sizes="210vw" width="2400" height="1600"><source media="(max-width: 40rem)" srcset="/assets/shots/lezione-en-light-1200.webp 1200w, /assets/shots/lezione-en-light.webp 2400w" sizes="210vw" width="2400" height="1600"><source media="(prefers-color-scheme: dark)" srcset="/assets/shots/trascrizione-en-dark-960.webp 960w, /assets/shots/trascrizione-en-dark.webp 1920w" sizes="(max-width: 62rem) 130vw, 79vw"><img src="/assets/shots/trascrizione-en-light-960.webp" srcset="/assets/shots/trascrizione-en-light-960.webp 960w, /assets/shots/trascrizione-en-light.webp 1920w" sizes="(max-width: 62rem) 130vw, 79vw" width="1920" height="1652" loading="lazy" decoding="async" alt="The transcript of a lecture, sentence by sentence with times, with a search field and a button that opens the full text."></picture></div></figure>
+        </li>
+        <li>
+          <div class="say"><h3>Notes</h3>
+            <div class="more"><div><p>Written by the assistant you already pay for, from transcript, slides and your notes.</p><p>They can be wrong: check them.</p></div></div></div>
+          <figure class="shot s4"><div class="view"><picture><source media="(prefers-color-scheme: dark)" srcset="/assets/shots/appunti-en-dark-960.webp 960w, /assets/shots/appunti-en-dark.webp 1920w" sizes="(max-width: 40rem) 185vw, (max-width: 62rem) 95vw, 57vw"><img src="/assets/shots/appunti-en-light-960.webp" srcset="/assets/shots/appunti-en-light-960.webp 960w, /assets/shots/appunti-en-light.webp 1920w" sizes="(max-width: 40rem) 185vw, (max-width: 62rem) 95vw, 57vw" width="1920" height="1652" loading="lazy" decoding="async" alt="The notes panel of a lecture: sources checked, notes written, Word formatted and updated. Below, the Open in Word button."></picture></div></figure>
+        </li>
+        <li>
+          <div class="say"><h3>Word</h3>
+            <div class="more"><div><p>One Word per course, growing lecture after lecture.</p><p>Your edits are kept.</p></div></div></div>
+          <figure class="shot s5"><div class="view"><div class="doc">
+            <p class="docbar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h6"/></svg>STAT_COURSE_NOTES.docx</p>
+            <div class="sheet">
+              <p class="d1">Lecture 7: Hypothesis testing</p>
+              <p>A test asks whether the data are compatible with a certain value of the parameter. It always starts from two statements.</p>
+              <p class="d2">Null and alternative hypothesis</p>
+              <ul><li><b>Null.</b> The cautious statement: the average wait is 20 minutes.</li><li><b>Alternative.</b> What we accept if the evidence is strong enough: <mark>the average wait is over 20 minutes.</mark></li></ul>
+              <p class="d2">The test statistic</p>
+              <math display="block"><mi>z</mi><mo>=</mo><mfrac><mrow><mrow><mover accent="true"><mi>x</mi><mo>¯</mo></mover><mo>−</mo><msub><mi>μ</mi><mn>0</mn></msub></mrow></mrow><mrow><mrow><mi>σ</mi><mo>/</mo><msqrt><mi>n</mi></msqrt></mrow></mrow></mfrac></math>
+              <p>We reject the null when z falls in the right tail, beyond 1.645 at the 5% level.</p>
+              <svg class="bell f" viewBox="0 0 380 176" role="img" aria-label="Normal curve with the rejection region"><clipPath id="cD"><path d="M271.3 114.4L275.1 118.7L278.8 122.5L282.5 126.1L286.2 129.3L289.9 132.1L293.6 134.7L297.4 137.0L301.1 139.0L304.8 140.7L308.5 142.2L312.2 143.5L316.0 144.6L319.7 145.6L323.4 146.4L327.1 147.1L330.8 147.6L334.5 148.1L338.3 148.5L342.0 148.8L345.7 149.0L349.4 149.2L353.1 149.4L356.8 149.5L360.6 149.6L364.3 149.7L368.0 149.8L368.0 150L271.3 150Z"/></clipPath><g class="hatch" clip-path="url(#cD)"><path d="M95 152l176 -176"/><path d="M100 152l176 -176"/><path d="M105 152l176 -176"/><path d="M110 152l176 -176"/><path d="M115 152l176 -176"/><path d="M120 152l176 -176"/><path d="M125 152l176 -176"/><path d="M130 152l176 -176"/><path d="M135 152l176 -176"/><path d="M140 152l176 -176"/><path d="M145 152l176 -176"/><path d="M150 152l176 -176"/><path d="M155 152l176 -176"/><path d="M160 152l176 -176"/><path d="M165 152l176 -176"/><path d="M170 152l176 -176"/><path d="M175 152l176 -176"/><path d="M180 152l176 -176"/><path d="M185 152l176 -176"/><path d="M190 152l176 -176"/><path d="M195 152l176 -176"/><path d="M200 152l176 -176"/><path d="M205 152l176 -176"/><path d="M210 152l176 -176"/><path d="M215 152l176 -176"/><path d="M220 152l176 -176"/><path d="M225 152l176 -176"/><path d="M230 152l176 -176"/><path d="M235 152l176 -176"/><path d="M240 152l176 -176"/><path d="M245 152l176 -176"/><path d="M250 152l176 -176"/><path d="M255 152l176 -176"/><path d="M260 152l176 -176"/><path d="M265 152l176 -176"/><path d="M270 152l176 -176"/><path d="M275 152l176 -176"/><path d="M280 152l176 -176"/><path d="M285 152l176 -176"/><path d="M290 152l176 -176"/><path d="M295 152l176 -176"/><path d="M300 152l176 -176"/><path d="M305 152l176 -176"/><path d="M310 152l176 -176"/><path d="M315 152l176 -176"/><path d="M320 152l176 -176"/><path d="M325 152l176 -176"/><path d="M330 152l176 -176"/><path d="M335 152l176 -176"/><path d="M340 152l176 -176"/><path d="M345 152l176 -176"/><path d="M350 152l176 -176"/><path d="M355 152l176 -176"/><path d="M360 152l176 -176"/><path d="M365 152l176 -176"/></g><path class="ln draw" pathLength="1" d="M12.0 149.8L17.6 149.7L23.1 149.5L28.7 149.3L34.3 149.0L39.8 148.6L45.4 148.1L50.9 147.4L56.5 146.4L62.1 145.2L67.6 143.6L73.2 141.6L78.8 139.0L84.3 136.0L89.9 132.3L95.4 127.9L101.0 122.8L106.6 116.9L112.1 110.2L117.7 102.8L123.2 94.7L128.8 86.0L134.4 76.9L139.9 67.6L145.5 58.2L151.1 49.1L156.6 40.4L162.2 32.5L167.8 25.6L173.3 20.0L178.9 15.8L184.4 13.2L190.0 12.4L195.6 13.2L201.1 15.8L206.7 20.0L212.2 25.6L217.8 32.5L223.4 40.4L228.9 49.1L234.5 58.2L240.1 67.6L245.6 76.9L251.2 86.0L256.8 94.7L262.3 102.8L267.9 110.2L273.4 116.9L279.0 122.8L284.6 127.9L290.1 132.3L295.7 136.0L301.2 139.0L306.8 141.6L312.4 143.6L317.9 145.2L323.5 146.4L329.1 147.4L334.6 148.1L340.2 148.6L345.8 149.0L351.3 149.3L356.9 149.5L362.4 149.7L368.0 149.8"/><path class="ax" d="M6 150H374"/><path class="tick" d="M271.3 150V114.4"/><path class="tick dot" d="M313.6 150V91.3"/><circle class="pt" cx="313.6" cy="150" r="4"/><text x="190.0" y="169">0</text><text x="271.3" y="169">1.645</text><text x="313.6" y="86.2" class="b">z = 2.5</text></svg>
+              <p class="cap">Figure — The rejection region (Lecture 7 - Hypothesis testing.pdf, page 12)</p>
+            </div>
+          </div></div></figure>
+        </li>
+      </ol>
+      <p class="true">The interface is the app’s own. Courses, lectures and times are made up.</p>
+    </div>
+  </section>
+
+  <section class="band paper" aria-labelledby="funzioni-t">
+    <h2 id="funzioni-t">What you get in Word</h2>
+    <ul class="feat">
+      <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5H7l6 7-6 7h10"/></svg><h3>Real formulas</h3><p>Word equations you can edit.</p></li>
+      <li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 16 5-5 4 4 3-3 6 6"/></svg><h3>Figures from the slides</h3><p>With the slide number next to them.</p></li>
+      <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H10l-5 4v-4H4z"/><path d="M12 8v3m0 2.5v.01"/></svg><h3>Doubts flagged</h3><p>A comment where a source is missing.</p></li>
+      <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 20 4-1L19 8l-3-3L5 16z"/><path d="m14 7 3 3"/></svg><h3>Your edits are kept</h3><p>It never overwrites what you wrote.</p></li>
+      <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10m4 0h2M4 17h2m4 0h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg><h3>Your way</h3><p>Per course: detail, images, questions.</p></li>
+      <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg><h3>Chat in the app</h3><p>Ask the assistant about your lectures.</p></li>
+    </ul>
+  </section>
+
+  <section class="promise">
+    <p>The audio stays on your computer. The text goes to the assistant you choose.</p>
+    <a href="/en/privacy/">What leaves, and when</a>
+  </section>
+
+  <section class="band paper get" id="download" aria-labelledby="scarica-t">
+    <h2 id="scarica-t">Download MyNotes</h2>
+    <p class="need">Free and open source. You also need an AI assistant: Codex, Antigravity or Claude Code. <a href="/en/install/">How to install it</a></p>
+    <div class="phone">
+      <p>MyNotes installs on a computer, not on a phone.</p>
+      <button class="btn" type="button" data-share="Link copied" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4m-5 5 5-5 5 5"/><path d="M5 13v7h14v-7"/></svg><span>Send me the link</span></button>
+    </div>
+    <ul class="cards">
+      <li class="card" data-os="mac"><div class="name"><h3>Mac</h3></div><p>Apple Silicon, macOS 14 or later</p><a class="btn" href="/download/mac/"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5"/><path d="M5 20h14"/></svg>Download for Mac</a><p class="small"><span data-size="mac"></span></p></li>
+      <li class="card" data-os="windows"><div class="name"><h3>Windows</h3><span class="tag">Trial</span></div><p>Windows 11, 64 bit</p><a class="btn" href="/download/windows/"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5"/><path d="M5 20h14"/></svg>Download for Windows</a><p class="small"><span data-size="windows"></span></p></li>
+      <li class="card" data-os="linux"><div class="name"><h3>Linux</h3><span class="tag">Trial</span></div><p>Ubuntu, Debian and other distributions</p><a class="btn" href="/download/deb/"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5"/><path d="M5 20h14"/></svg>Download the .deb</a><p class="small"><span data-size="deb"></span> <a href="/download/appimage/">Or the AppImage</a></p></li>
+    </ul>
+    <p class="ver"><span data-version="Version">Always the latest published version</span>, pre-release. <a href="https://github.com/gabrizanni/mynotes/releases">Notes and all files on GitHub</a></p>
+  </section>
+</main>
+
+<footer>
+  <a class="brand" href="/en/"><img src="/assets/logo-96.webp" alt="" width="38" height="38">MyNotes</a>
+  <ul>
+    <li><a href="/en/install/">Install</a></li>
+    <li><a href="/en/privacy/">Privacy</a></li>
+    <li><a href="https://github.com/gabrizanni/mynotes">GitHub</a></li>
+    <li><a href="https://github.com/gabrizanni/mynotes/issues">Report a problem</a></li>
+    <li><a href="https://github.com/gabrizanni/mynotes/blob/main/LICENSE">MIT licence</a></li>
+    <li><a href="/" hreflang="it" lang="it">Italiano</a></li>
+  </ul>
+  <p>MyNotes is not affiliated with or endorsed by OpenAI, Google, Anthropic, Apple or Microsoft; product names are trademarks of their owners. It is a free, open-source pre-release and can be wrong. Who uses it is responsible for having the right to record and for the copyright of lectures and materials. This site has no tracking.</p>
+</footer>
+</body>
+</html>

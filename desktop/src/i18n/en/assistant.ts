@@ -1,3 +1,5 @@
+import { plural } from "../plural";
+
 const lessonWord = (lessons: string) => (/[,–-]/.test(lessons) ? `lessons ${lessons}` : `lesson ${lessons}`);
 
 export const assistant = {
@@ -18,7 +20,7 @@ export const assistant = {
     },
     other: {
       study: ["What is left for me to do?", "Go over the last lessons with me"],
-      act: ["Prepare the notes of the last lesson", "Set up recordings from my calendar"],
+      act: ["Prepare the notes of the last lesson", "How do I connect my calendar?"],
     },
   },
   composerLabel: "Message",
@@ -33,6 +35,23 @@ export const assistant = {
   restoring: "Opening your last conversation…",
   codeLabel: "Code",
   linkFailed: "The page didn't open in the browser.",
+  /** A button under a reply that goes to a screen of the app. */
+  openScreen: (name: string) => `Open ${name}`,
+  /** A change to what a calendar records, that a reply proposes: the button says all of what it does. */
+  proposal: {
+    record: (n: number, text: string, course: string) => plural("en", n, { one: `Record 1 event with “${text}” in ${course}`, other: `Record ${n} events with “${text}” in ${course}` }),
+    skip: (n: number, title: string) => plural("en", n, { one: `Don't record “${title}” (1 event)`, other: `Don't record “${title}” (${n} events)` }),
+    /** `course`: the one they are in now. */
+    name: (title: string, n: number, course: string | null) => `${title} (${n}${course ? `, now in ${course}` : ""})`,
+    names: (names: readonly string[], more: number) => `${names.join(", ")}${more > 0 ? ` ${plural("en", more, { one: "and 1 more name", other: `and ${more} more names` })}` : ""}. The next ones too.`,
+    skipMeans: "All those with this name, the next ones too.",
+    calendar: (label: string) => `Calendar: ${label}.`,
+    noneWith: (text: string) => `No upcoming event has “${text}” in its title.`,
+    noneCalled: (title: string) => `No upcoming event is called “${title}”.`,
+    kept: "They have a course of their own, or you said they aren't lessons: they stay as they are.",
+    settled: "It's so already: there is nothing to do.",
+    changeMind: "To change it: Settings, Calendars.",
+  },
   tool: {
     show: "Show command",
     hide: "Hide command",
@@ -68,6 +87,7 @@ export const assistant = {
   answersOnly: (name: string) => `Here ${name} can only read and answer: it runs no commands and changes nothing.`,
   /** The agent's CLI does not keep it to MyNotes commands (`restrictedToMyNotes: false`). */
   unrestricted: (name: string) => `${name} works in your MyNotes folder. It can also run other commands there, such as changing or deleting files, without asking you first.`,
+  faintWarning: (name: string) => `${name} can read your files and delete those of MyNotes without asking.`,
   gotIt: "Got it",
   /** Opens the same words again, once they have been read. */
   whatItCanDo: "What it can do",

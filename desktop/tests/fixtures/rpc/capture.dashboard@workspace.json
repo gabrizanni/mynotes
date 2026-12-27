@@ -394,6 +394,7 @@
         "suggestedAction": null,
         "mappings": [],
         "importMode": "all_timed",
+        "modeChosen": true,
         "summary": {
           "imported": 3,
           "recognizedCourses": 0,

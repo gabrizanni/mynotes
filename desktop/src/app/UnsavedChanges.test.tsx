@@ -59,7 +59,7 @@ describe("leaving with changes not saved", () => {
     await waitFor(() => expect(page.route()).toMatchObject({ tab: "files" }));
     expect(page.sent("course.edit")).toEqual([{ code: "STAT", course: { style: { writing_style: "concise" } }, expectedRevision: expect.any(String) as string }]);
     // Nothing holds the next page.
-    follow("Lessons");
+    follow("Back to the course");
     expect(page.route()).toMatchObject({ tab: "lessons" });
   });
 

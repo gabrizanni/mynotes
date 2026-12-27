@@ -48,6 +48,11 @@ describe("a lesson of the calendar without a course", () => {
     expect(gone.hero.mode).toBe("none");
     expect(gone.lessons[0]).toMatchObject({ phase: "later", chip: { status: "CANCELLED" } });
   });
+
+  it("is not there when it is no lesson: neither next, nor among those of today", async () => {
+    const dinner = await today({ title: "Dinner", eligibility: "CANCELLED", reasonCode: "NOT_A_LESSON" });
+    expect([asks(dinner), dinner.lessons, dinner.hero.mode]).toEqual([[], [], "none"]);
+  });
 });
 
 describe("files that have no course yet", () => {

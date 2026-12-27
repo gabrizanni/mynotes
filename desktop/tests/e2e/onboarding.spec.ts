@@ -190,25 +190,38 @@ test("the student's own notes and the Word to go on with are chosen by keyboard,
   await expect(heading(page, "Add your class schedule")).toBeVisible();
 });
 
-test("a public Google calendar link gets one fix: the private iCal address", async ({ page }) => {
+test("a public Google calendar link gets one fix: the secret address", async ({ page }) => {
   await seed(page, through("schedule", "en"));
   await page.goto("/?lang=en&scenario=schedule-error&simulate=0#/welcome/schedule");
   await page.getByLabel("Calendar link").fill("https://calendar.google.com/calendar/embed?src=classes");
-  await page.getByRole("button", { name: "Preview", exact: true }).click();
+  await page.getByRole("button", { name: "Connect calendar", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("Google won't share this calendar publicly.");
-  await page.getByRole("button", { name: "Paste your private iCal address" }).click();
+  await page.getByRole("button", { name: "Paste the secret address" }).click();
   await expect(page.getByRole("radio", { name: "Google Calendar" })).toHaveAttribute("aria-checked", "true");
-  await expect(page.getByText("Find your private iCal address")).toBeVisible();
+  await expect(page.getByText("Where to find the link in Google Calendar")).toBeVisible();
 });
 
-test("connecting a calendar waits for its job, then previews the lessons", async ({ page }) => {
+test("connecting a calendar waits for its job, then shows what is recorded and what is not", async ({ page }) => {
   await seed(page, through("schedule", "en"));
   await page.goto("/?lang=en#/welcome/schedule");
   await page.getByLabel("Calendar link").fill("https://timetable.example.edu/statistics.ics");
-  await page.getByRole("button", { name: "Preview", exact: true }).click();
+  await page.getByRole("button", { name: "Connect calendar", exact: true }).click();
   // `capture.connect` is a job: the summary appears once `job.finished` carries CONNECTED.
   await expect(page.getByText("Found in your calendar")).toBeVisible();
+  const recorded = page.getByRole("list", { name: "Recorded", exact: true });
+  const others = page.getByRole("list", { name: "Not recorded" });
+  await expect(recorded).toContainText("29 lessons, the next on");
+  await expect(others).toContainText("Office hours");
+  await others.getByRole("button", { name: "It's a lesson Office hours" }).click();
+  await others.getByRole("combobox", { name: "Course" }).selectOption({ index: 1 });
+  await others.getByRole("button", { name: "Record the lessons" }).click();
+  await expect(recorded).toContainText("Office hours");
+  await expect(others).toBeHidden();
   await expect(page.getByRole("button", { name: "Looks right" })).toBeVisible();
+  // Taking it out is asked first.
+  await page.getByRole("button", { name: "Remove calendar" }).click();
+  await page.getByRole("alertdialog", { name: "Remove this calendar?" }).getByRole("button", { name: "Cancel" }).click();
+  await expect(recorded).toBeVisible();
 });
 
 test("a TXT transcript makes the first notes without a recording", async ({ page }) => {

@@ -1,0 +1,21 @@
+{
+  "data": {
+    "default": {
+      "provider": "agy",
+      "model": "",
+      "effort": ""
+    },
+    "effective": {
+      "chat": {
+        "provider": "agy",
+        "model": "",
+        "effort": ""
+      },
+      "notes": {
+        "provider": "agy",
+        "model": "",
+        "effort": ""
+      }
+    }
+  }
+}

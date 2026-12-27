@@ -87,3 +87,12 @@ def test_offline_refresh_retains_native_schedule_and_local_exclusion(store, monk
     monkeypatch.setattr(capture, 'download', offline)
     assert capture.sync(store)['status'] == 'SYNC_FAILED'
     assert native_schedule(store.schedule())['scheduled'] == []
+
+
+def test_what_is_not_a_lesson_never_reaches_the_native_recorder(store, monkeypatch, native_schedule):
+    capable(store, monkeypatch)
+    dinner = component(uid='dinner', title='Dinner', start='20261013T100000Z', end='20261013T110000Z')
+    monkeypatch.setattr(capture, 'download', lambda *_: (feed(component(title='MATH 1'), dinner), {}))
+    capture.connect(store, source(importMode='courses'))
+    assert native_schedule(store.schedule()) == {'current': ['teaching:one:single'], 'scheduled': ['teaching:one:single'], 'issues': []}
+    assert native_schedule(store.schedule(), '2026-10-13T10:30:00Z')['current'] == []

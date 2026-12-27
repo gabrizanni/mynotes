@@ -1,22 +1,24 @@
-import { FileAudio, FilePen, FolderOpen } from "lucide-react";
+import { ArrowLeft, FileAudio, FilePen, FolderOpen } from "lucide-react";
 import { useMemo, useState } from "react";
 
-import { Banner, Button, EmptyState, PageHeader, StatusChip, TabNav, Table, type TableColumn } from "../../components";
+import { Banner, Button, EmptyState, Icon, PageHeader, StatusChip, TabNav, Table, type TableColumn } from "../../components";
 import { useI18n } from "../../i18n";
 import { courseRevision } from "../../rpc/courses";
-import { COURSE_TABS, routeToHash, useActions, type Route } from "../../state";
+import { COURSE_PAGE_TABS, COURSE_SETTINGS_TABS, routeToHash, useActions, type Route } from "../../state";
 import { GenerateSheet } from "../lesson";
 import type { Chip } from "../lesson/model";
 import { requestImport } from "../library/importRequest";
 import { courseLessons, courseList, courseRecord, nextLessonOf, type LessonRow } from "./model";
+import { CourseMenu } from "./CourseMenu";
 import { FilesTab } from "./FilesTab";
+import { GeneralTab } from "./GeneralTab";
 import { NotesTab } from "./NotesTab";
 import { ProfileTab } from "./ProfileTab";
 import { StyleTab } from "./StyleTab";
 import { useCoursesInput } from "./useCourses";
 import styles from "./Courses.module.css";
 
-/** Course workspace (UX-SPEC §3 Courses): Lessons · Notes · Style · Profile · Files. */
+/** Course workspace (UX-SPEC §3 Courses): Lessons · Notes. Its settings are apart: General · Style · Profile · Files. */
 export function CoursePage({ route }: { route: Extract<Route, { name: "course" }> }) {
   const { t, format } = useI18n();
   const actions = useActions();
@@ -53,18 +55,30 @@ export function CoursePage({ route }: { route: Extract<Route, { name: "course" }
 
   const next = nextLessonOf(route.code, input.dashboard, input.now);
   const subtitle = [t.courses.list.lessons(rows.length), next ? t.courses.nextLesson(`${format.dayShort(next.start)} · ${format.time(next.start)}`) : null].filter(Boolean).join(" · ");
+  const settings = COURSE_SETTINGS_TABS.some((tab) => tab === route.tab);
 
   return (
     <>
-      <PageHeader title={known.name} subtitle={subtitle} />
+      {settings ? (
+        <>
+          <a className={styles.back} href={routeToHash({ name: "course", code: route.code, tab: "lessons" })}>
+            <Icon icon={ArrowLeft} size={16} />
+            {t.courses.workspace.backToCourse}
+          </a>
+          <PageHeader title={t.courses.workspace.settings} subtitle={known.name} />
+        </>
+      ) : (
+        <PageHeader title={known.name} titleAction={<CourseMenu code={route.code} name={known.name} />} subtitle={subtitle} />
+      )}
       <TabNav
-        label={t.courses.workspace.sections(known.name)}
+        label={settings ? t.courses.workspace.settingsSections(known.name) : t.courses.workspace.sections(known.name)}
         current={route.tab}
-        items={COURSE_TABS.map((tab) => ({ id: tab, label: t.courses.tabs[tab], href: routeToHash({ name: "course", code: route.code, tab }) }))}
+        items={(settings ? COURSE_SETTINGS_TABS : COURSE_PAGE_TABS).map((tab) => ({ id: tab, label: t.courses.tabs[tab], href: routeToHash({ name: "course", code: route.code, tab }) }))}
       />
       <div className={styles.tabBody}>
         {route.tab === "lessons" && <LessonsTab code={route.code} name={known.name} rows={rows} />}
         {route.tab === "notes" && <NotesTab code={route.code} name={known.name} record={record} courses={courses} />}
+        {route.tab === "general" && <GeneralTab key={route.code} code={route.code} record={record} revision={courseRevision(input.config, route.code)} />}
         {route.tab === "style" && <StyleTab key={route.code} code={route.code} record={record} revision={courseRevision(input.config, route.code)} />}
         {route.tab === "profile" && <ProfileTab code={route.code} record={record} revision={courseRevision(input.config, route.code)} />}
         {route.tab === "files" && <FilesTab key={route.code} code={route.code} name={known.name} record={record} input={input} />}

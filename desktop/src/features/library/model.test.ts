@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { loadAll, mockApp, writtenFromText } from "../../../tests/unit/helpers";
-import type { AudioInspection, Library, LibraryLesson } from "../../rpc";
+import type { AudioInspection, CaptureDashboard, Library, LibraryLesson } from "../../rpc";
 import { audioPaths, audioRefusal, deriveLibrary, followItem, importItems, normalize, parseTarget, planImport, targetValue, type LibraryFilters, type LibrarySchedule } from "./model";
 
 const none: LibraryFilters = { q: "", course: null, unassigned: false, hidden: false };
@@ -25,6 +25,17 @@ describe("Library view-model", () => {
     expect(model.items.map((item) => item.lectureId)).toEqual(["STAT-L07", "CORPFIN-L03", "MICRO-L04", "DIRCOM-L02", "STAT-L06"]);
     expect(model.items[0]).toMatchObject({ courseName: "Statistics", lessonNumber: 7, transcription: "RUNNING", duration: 5521.6 });
     expect(model.items.find((item) => item.lectureId === "STAT-L06")).toMatchObject({ transcription: "COMPLETED", imported: false });
+  });
+
+  it("does not list what a calendar has besides the lessons, unless there is something of it", async () => {
+    const { library, courses } = await libraryFor("default");
+    const [row] = library?.lessons ?? [];
+    if (!library || !row) throw new Error("fixture changed");
+    const dentist: LibraryLesson = { ...row, id: "lesson-dentist", aliases: [], course: null, number: null, title: "Dentist", event_ids: ["mine:dentist"], recording_ids: [], transcript_ids: [], in_course_word: false };
+    const listed = (lesson: LibraryLesson, reasonCode: string) =>
+      deriveLibrary({ ...library, lessons: [lesson] }, courses, none, { ...schedule, dashboard: { events: [{ id: "mine:dentist", reasonCode }] } as unknown as CaptureDashboard }).items.some((item) => item.title === "Dentist");
+    expect([listed(dentist, "NOT_A_LESSON"), listed(dentist, "LOCAL_EXCLUSION")]).toEqual([false, true]);
+    expect(listed({ ...dentist, recording_ids: library.recordings.slice(0, 1).map((recording) => recording.id) }, "NOT_A_LESSON")).toBe(true);
   });
 
   it("follows an item through a new id, and lets go of one that is gone", async () => {

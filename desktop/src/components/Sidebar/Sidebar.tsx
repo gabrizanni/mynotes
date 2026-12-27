@@ -13,7 +13,7 @@ export interface SidebarItem {
   /** Visible shortcut hint, e.g. "Ctrl+1" (shown on hover and focus). */
   shortcut?: string;
   badge?: { value: number; label: string };
-  children?: ReadonlyArray<{ id: string; label: string; href: string; current: boolean }>;
+  children?: ReadonlyArray<{ id: string; label: string; href: string; current: boolean; menu?: ReactNode }>;
 }
 
 export interface SidebarAction {
@@ -64,10 +64,11 @@ export function Sidebar({ logoSrc, items, activeId, status, actions }: SidebarPr
               {item.children && item.children.length > 0 && (
                 <ul className={styles.courses} role="list">
                   {item.children.map((child) => (
-                    <li key={child.id}>
+                    <li key={child.id} className={styles.courseRow}>
                       <a className={styles.course} href={child.href} aria-current={child.current ? "page" : undefined}>
                         {child.label}
                       </a>
+                      {child.menu}
                     </li>
                   ))}
                 </ul>

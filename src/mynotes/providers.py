@@ -510,11 +510,73 @@ def _agy_schema(schema: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
-PROVIDER_INSTALL_URLS = {
-    "codex": "https://developers.openai.com/codex/cli/",
-    "agy": "https://antigravity.google/download",
-    "claude": "https://code.claude.com/docs/en/setup",
+# Where each agent's command-line program comes from, as its official page says: the one table, which the app shows as it
+# is. The desktop app or the website of the same name is not that program. `unix` is macOS and Linux. `update` is there when
+# the program updates itself (its own `--help`): the installer of agy stops when agy is there. For Codex the page gives one line for both.
+PROVIDER_INSTALL = {
+    "codex": {
+        "url": "https://learn.chatgpt.com/docs/codex/cli",
+        "unix": "curl -fsSL https://chatgpt.com/codex/install.sh | sh",
+        "windows": 'powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex"',
+    },
+    "agy": {
+        "url": "https://antigravity.google/docs/cli/",
+        "unix": "curl -fsSL https://antigravity.google/cli/install.sh | bash",
+        "windows": "irm https://antigravity.google/cli/install.ps1 | iex",
+        "update": "agy update",
+    },
+    "claude": {
+        "url": "https://code.claude.com/docs/en/setup",
+        "unix": "curl -fsSL https://claude.ai/install.sh | bash",
+        "windows": "irm https://claude.ai/install.ps1 | iex",
+        "update": "claude update",
+    },
 }
+
+
+def provider_install(provider: str) -> dict[str, str]:
+    """The official page and the line that installs the agent on this system; nothing for a name we do not know."""
+    entry = PROVIDER_INSTALL.get(provider)
+    if not entry:
+        return {}
+    return {"install_url": entry["url"], "install_command": entry["windows" if os.name == "nt" else "unix"]}
+
+
+def provider_update(provider: str, executable: str) -> dict[str, str]:
+    """The line that updates the program that was found here."""
+    line = PROVIDER_INSTALL.get(provider, {}).get("update")
+    if not line:
+        return {"update_command": command} if (command := provider_install(provider).get("install_command")) else {}
+    if Path(executable).parent == Path.home() / ".local/bin":
+        # A terminal may not look there: the installer of Claude Code says so, and leaves the PATH as it is.
+        line = f'& "$HOME\\.local\\bin\\{provider}.exe" update' if os.name == "nt" else f"~/.local/bin/{line}"
+    return {"update_command": line}
+
+
+def windows_search_path(inherited: str, stored: list[str], known: list[str], environment: dict[str, str]) -> str:
+    """The PATH this process was given, then what Windows holds now, then the known folders; each entry once.
+
+    A program started before an installer ran keeps the old PATH. `stored` are the values of the registry,
+    which may name variables as `%USERPROFILE%`.
+    """
+    values = {name.upper(): value for name, value in environment.items()}
+    entries = inherited.split(";")
+    for text in stored:
+        entries += re.sub(r"%([^%;]+)%", lambda found: values.get(found[1].upper(), found[0]), text).split(";")
+    return ";".join(dict.fromkeys(filter(None, [*entries, *known])))
+
+
+def _stored_windows_paths() -> list[str]:
+    """The PATH of the computer and of the user, read from the registry at this moment."""
+    import winreg
+    stored = []
+    for root, key in ((winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"),
+                      (winreg.HKEY_CURRENT_USER, "Environment")):
+        with suppress(OSError), winreg.OpenKey(root, key) as handle:
+            value = winreg.QueryValueEx(handle, "Path")[0]
+            if isinstance(value, str):
+                stored.append(value)
+    return stored
 
 
 def provider_environment() -> dict[str, str]:
@@ -523,13 +585,16 @@ def provider_environment() -> dict[str, str]:
     if os.name == "nt":
         home = Path.home()
         directories = [home / ".local/bin", Path(sys.executable).parent]
+        if environment.get("CODEX_INSTALL_DIR"):
+            directories.append(Path(environment["CODEX_INSTALL_DIR"]))
         if environment.get("LOCALAPPDATA"):
             local = Path(environment["LOCALAPPDATA"])
-            directories.extend((local / "agy/bin", local / "Microsoft/WinGet/Links", local / "Microsoft/WindowsApps"))
+            directories.extend((local / "agy/bin", local / "Programs/OpenAI/Codex/bin", local / "Microsoft/WinGet/Links",
+                                local / "Microsoft/WindowsApps"))
         if environment.get("APPDATA"):
             directories.append(Path(environment["APPDATA"]) / "npm")
-        existing = environment.get("PATH", "").split(os.pathsep)
-        environment["PATH"] = os.pathsep.join(dict.fromkeys(existing + list(map(str, directories))))
+        environment["PATH"] = windows_search_path(environment.get("PATH", ""), _stored_windows_paths(),
+                                                  list(map(str, directories)), environment)
         return environment
     # LaunchServices may omit HOME. Restore the OS user's home for CLIs that
     # require it; do not redirect authentication or clone credentials.
@@ -1252,7 +1317,7 @@ class ClaudeAdapter:
     def generate(self, request: ProviderRequest) -> ProviderResponse:
         executable = provider_executable(self.executable)
         if not executable:
-            message = "Claude Code is not installed. Install it from " + PROVIDER_INSTALL_URLS["claude"]
+            message = "Claude Code is not installed. Install it from " + PROVIDER_INSTALL["claude"]["url"]
             attempt = _save_attempt(request, command=[self.executable], completed=None,
                                     started=AttemptStart(), error=message, invocation_started=False)
             raise ProviderUnavailableError(f"{message} (attempt: {attempt})")

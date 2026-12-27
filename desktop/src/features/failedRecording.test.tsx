@@ -89,7 +89,7 @@ describe("the lesson whose recording failed", () => {
     const { container } = render(
       <StoreProvider value={app}>
         <I18nProvider lang="en">
-          <LessonPopover lesson={lesson} rivals={[]} same={[lesson]} makesRule={false} courses={[]} fmt={calendarFormat("en", "Europe/Rome")} zone="Europe/Rome" locale="en" busy={false} now={new Date(NOW)} onClose={nothing} onRestore={unchanged} onEdit={nothing} onToggleRecording={unchanged} onPrefer={unchanged} />
+          <LessonPopover lesson={lesson} rivals={[]} same={[lesson]} rule={null} courses={[]} fmt={calendarFormat("en", "Europe/Rome")} zone="Europe/Rome" locale="en" busy={false} now={new Date(NOW)} onClose={nothing} onRestore={unchanged} onEdit={nothing} onToggleRecording={unchanged} onPrefer={unchanged} />
         </I18nProvider>
       </StoreProvider>,
     );

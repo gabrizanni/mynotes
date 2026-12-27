@@ -8,7 +8,7 @@ import { useActions, useRpc } from "../../state";
 import { PlacedError } from "../PlacedError";
 import { usePlacedError } from "../usePlacedError";
 import { useWhy } from "../useWhy";
-import { applyProfile, COURSE_KINDS, NOTE_LANGUAGES, profileDraft, rebaseProfile, takeFields, validateProfile, type ProfileDraft, type ProfileField, type ProfileForm } from "./model";
+import { applyProfile, COURSE_KINDS, NOTE_LANGUAGES, profileDraft, rebaseProfile, takeFields, type ProfileDraft, type ProfileField, type ProfileForm } from "./model";
 import styles from "./Courses.module.css";
 
 interface ProfileTabProps {
@@ -34,19 +34,16 @@ function CourseProfileForm({ code, record, revision }: ProfileTabProps & { recor
   const saved = useMemo(() => profileDraft(record), [record]);
   const [form, setForm] = useState<ProfileForm>({ base: saved, draft: saved, clashes: [] });
   const [refused, setRefused] = useState(false);
-  const [showError, setShowError] = useState(false);
   const [busy, setBusy] = useState(false);
   // The course can change while it is edited here: another window, the CLI, the assistant.
   useEffect(() => setForm((current) => (current.base === saved ? current : rebaseProfile(current, saved))), [saved]);
 
   const { base, draft, clashes } = form;
   const [failed, place] = usePlacedError();
-  const error = validateProfile(draft);
   const dirty = JSON.stringify(draft) !== JSON.stringify(base);
   const set = <K extends keyof ProfileDraft>(key: K, value: ProfileDraft[K]) => setForm((current) => ({ ...current, draft: { ...current.draft, [key]: value } }));
   const languages = NOTE_LANGUAGES.map((value) => ({ value, label: p.languages[value] }));
   const labels: Record<ProfileField, string> = {
-    name: p.name,
     lectureLanguage: p.lectureLanguage,
     notesLanguage: p.notesLanguage,
     kind: p.kind,
@@ -56,10 +53,6 @@ function CourseProfileForm({ code, record, revision }: ProfileTabProps & { recor
   };
 
   const save = async (): Promise<boolean> => {
-    if (error) {
-      setShowError(true);
-      return false;
-    }
     setBusy(true);
     place(null);
     try {
@@ -91,7 +84,6 @@ function CourseProfileForm({ code, record, revision }: ProfileTabProps & { recor
     <form className={styles.form} onSubmit={submit} noValidate aria-label={`${t.courses.tabs.profile} · ${code}`}>
       <UnsavedChanges dirty={dirty} onSave={save} />
       <p className={styles.bodyText}>{p.intro}</p>
-      <TextField label={p.name} required value={draft.name} error={showError && error === "nameRequired" ? p.nameError : undefined} onChange={(event) => set("name", event.target.value)} />
       <div className={styles.formRow}>
         <Select label={p.lectureLanguage} value={draft.lectureLanguage} options={languages} onChange={(event) => set("lectureLanguage", event.target.value)} />
         <Select label={p.notesLanguage} value={draft.notesLanguage} options={languages} onChange={(event) => set("notesLanguage", event.target.value)} />

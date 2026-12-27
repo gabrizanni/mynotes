@@ -42,7 +42,7 @@ describe("AssistantPanel", () => {
     const { app, rpc } = renderPanel({ simulate: false });
     const offered = () => screen.getAllByRole("listitem").map((item) => item.textContent);
     await screen.findByRole("button", { name: "What is left for me to do?" });
-    expect(offered()).toContain("Set up recordings from my calendar");
+    expect(offered()).toContain("How do I connect my calendar?");
     act(() => app.actions.ui.navigate({ name: "lesson", id: "STAT-L06" }));
     expect(offered()).toEqual(["Quiz me on this lesson", "Explain this lesson in five lines", "What do I need from the earlier lessons to follow it?", "Make the notes of this lesson more concise", "Undo the last update"]);
     const { data } = await rpc.call("config.get");
@@ -116,6 +116,16 @@ describe("AssistantPanel", () => {
       for (const key of Object.keys(localStorage)) localStorage.setItem(key, `${localStorage.getItem(key)} (words of before)`);
       await configured({ default: "codex" }, "en");
       expect(screen.getByRole("button", { name: "Got it" })).toBeTruthy();
+    });
+
+    it("keeps a faint line under the composer for Codex, also after \"Got it\"", async () => {
+      const user = userEvent.setup();
+      await configured({ default: "codex" }, "it");
+      await user.click(screen.getByRole("button", { name: "Ho capito" }));
+      expect(screen.getByText("Codex può leggere i tuoi file ed eliminare quelli di MyNotes senza chiedere.")).toBeTruthy();
+      cleanup();
+      await configured({ default: "claude" });
+      expect(screen.queryByText(/without asking\.$/)).toBeNull();
     });
 
     it("says nothing about Claude Code, which only runs MyNotes commands", async () => {

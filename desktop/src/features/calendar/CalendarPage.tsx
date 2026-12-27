@@ -24,11 +24,11 @@ import {
   displayZoneLabel,
   firstVisibleHour,
   monthCells,
-  nameMakesRule,
   originalTimeLabel,
   parseDayKey,
   recorderTrouble,
   rivals,
+  ruleOf,
   sameNumber,
   sameName,
   shiftAnchor,
@@ -36,7 +36,9 @@ import {
   weekDays,
   type CalendarLesson,
 } from "./model";
+import { CalendarQuestions } from "./CalendarQuestions";
 import { MonthView } from "./MonthView";
+import { calendarQuestions } from "./titles";
 import { WeekView } from "./WeekView";
 import styles from "./Calendar.module.css";
 
@@ -208,6 +210,7 @@ export function CalendarPage({ route, zone: zoneProp }: CalendarPageProps) {
 
   const recorder = recorderTrouble(lessons);
   const trouble = dashboard && calendarTrouble(dashboard);
+  const questions = calendarQuestions(dashboard, now).length > 0;
   const ahead = lessons.filter((lesson) => lesson.plan !== null);
   // The flags of the lessons that are the exception, as they are written on them.
   const except = [...(ahead.some((lesson) => lesson.clash) ? [t.calendar.flags.clash] : []), ...(ahead.some((lesson) => lesson.excluded) ? [t.calendar.flags.excluded] : [])];
@@ -286,7 +289,7 @@ export function CalendarPage({ route, zone: zoneProp }: CalendarPageProps) {
         </div>
       )}
 
-      {(recorder ?? trouble) && (
+      {(recorder ?? trouble ?? (questions || null)) && (
         <div className={styles.banners}>
           {recorder && (
             <Banner
@@ -306,6 +309,7 @@ export function CalendarPage({ route, zone: zoneProp }: CalendarPageProps) {
               {t.calendar.stale.message(trouble.labels, trouble.since && fmt.dayLong(trouble.since))}
             </Banner>
           )}
+          {questions && <CalendarQuestions now={now} />}
         </div>
       )}
 
@@ -343,7 +347,7 @@ export function CalendarPage({ route, zone: zoneProp }: CalendarPageProps) {
             rivals={rivals(open.lesson, lessons)}
             numbered={sameNumber(open.lesson, lessons)}
             same={sameName(open.lesson, lessons)}
-            makesRule={nameMakesRule(open.lesson, lessons)}
+            rule={ruleOf(open.lesson, lessons)}
             courses={courses}
             waiting={open.waiting}
             fmt={fmt}

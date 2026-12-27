@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
+  <url>
+    <loc>https://mynotes-student.vercel.app/</loc>
+    <xhtml:link rel="alternate" hreflang="it" href="https://mynotes-student.vercel.app/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://mynotes-student.vercel.app/en/"/>
+  </url>
+  <url>
+    <loc>https://mynotes-student.vercel.app/en/</loc>
+    <xhtml:link rel="alternate" hreflang="it" href="https://mynotes-student.vercel.app/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://mynotes-student.vercel.app/en/"/>
+  </url>
+  <url>
+    <loc>https://mynotes-student.vercel.app/installa/</loc>
+    <xhtml:link rel="alternate" hreflang="it" href="https://mynotes-student.vercel.app/installa/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://mynotes-student.vercel.app/en/install/"/>
+  </url>
+  <url>
+    <loc>https://mynotes-student.vercel.app/en/install/</loc>
+    <xhtml:link rel="alternate" hreflang="it" href="https://mynotes-student.vercel.app/installa/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://mynotes-student.vercel.app/en/install/"/>
+  </url>
+  <url>
+    <loc>https://mynotes-student.vercel.app/privacy/</loc>
+    <xhtml:link rel="alternate" hreflang="it" href="https://mynotes-student.vercel.app/privacy/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://mynotes-student.vercel.app/en/privacy/"/>
+  </url>
+  <url>
+    <loc>https://mynotes-student.vercel.app/en/privacy/</loc>
+    <xhtml:link rel="alternate" hreflang="it" href="https://mynotes-student.vercel.app/privacy/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://mynotes-student.vercel.app/en/privacy/"/>
+  </url>
+</urlset>

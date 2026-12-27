@@ -41,6 +41,28 @@ test("calendar: a lesson without a course gets a new one, with all those of its 
   await expect(page.getByRole("button", { name: /^Research methods seminar, .*Records by itself$/ })).not.toHaveAccessibleName(/Needs a course/);
 });
 
+test("settings: a word finds the lessons in a calendar, and the assistant proposes the same with a button", async ({ page }) => {
+  await page.clock.setFixedTime(NOW);
+  await page.goto("/?lang=en&scenario=calendar-mixed&simulate=0#/settings/calendars");
+  const main = page.getByRole("main");
+  await main.getByRole("searchbox", { name: "Find the lessons by a word in their title" }).fill("erasm");
+  await expect(main.getByRole("list", { name: "1 event with “erasm”" })).toContainText("Erasmus meeting");
+  await main.getByRole("combobox", { name: "Course" }).selectOption("Corporate Finance");
+  await main.getByRole("button", { name: "Record 1 event in Corporate Finance" }).click();
+  await expect(page.getByRole("status").getByText("1 event with “erasm” is recorded in Corporate Finance.")).toBeVisible();
+  await expect(main.getByRole("list", { name: "Recorded", exact: true })).toContainText("Erasmus meeting");
+  await main.getByRole("button", { name: "Remove “erasm” in Corporate Finance" }).click();
+  await expect(main.getByRole("list", { name: "Recorded", exact: true })).not.toContainText("Erasmus meeting");
+
+  await page.keyboard.press("ControlOrMeta+j");
+  const panel = page.getByRole("complementary", { name: "AI assistant" });
+  await expect(panel.getByText("Diritto commerciale")).toHaveCount(2); // What the student wrote, and the button.
+  await panel.getByRole("button", { name: "Don't record “Diritto commerciale” (2 events)" }).click();
+  await expect(panel.getByText("“Diritto commerciale” isn't recorded. To change it: Settings, Calendars.")).toBeVisible();
+  await expect(panel.getByRole("button", { name: /^Don't record/ })).toBeDisabled();
+  await expect(main.getByRole("list", { name: "Not recorded", exact: true })).toContainText("Diritto commerciale");
+});
+
 test("library: import dropped audio with a destination per file", async ({ page }) => {
   await page.clock.setFixedTime(NOW);
   await page.goto("/?lang=en&scenario=workspace&simulate=0#/library");
@@ -75,7 +97,7 @@ test("settings: sections, a fix button, and a copied report without home folders
   await page.goto("/?lang=en&scenario=workspace&simulate=0#/settings/assistant");
   await expect(page.getByRole("heading", { level: 2, name: "AI assistant" })).toBeVisible();
   await page.getByRole("link", { name: "Check setup" }).click();
-  await expect(page.getByText("Word rendering isn't verified.")).toBeVisible();
+  await expect(page.getByText("MyNotes hasn't tried to make a Word file on this computer yet.")).toBeVisible();
   await page.getByRole("button", { name: "Copy report" }).click();
   await expect(page.getByRole("status").getByText("Report copied. Paste it where you ask for help.")).toBeVisible();
   const report = await page.evaluate(() => navigator.clipboard.readText());

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+from datetime import UTC, datetime
 from pathlib import Path
 
 from . import capture
@@ -79,6 +80,8 @@ def pending(store):
     known = set()
     for event in project_events(store, store.schedule()["events"]):
         identifier = event.get("recordingID")
+        if event.get("reasonCode") == "NOT_A_LESSON":
+            continue  # Nothing is waiting for its course.
         if event.get("sourceID") not in {"manual", "special", "static"} and (not event.get("courseCode") or event.get("lessonNumber") is None):
             recording = by_id.get(identifier, {})
             items.append({**event, "recording": recording or None})
@@ -132,6 +135,7 @@ def held(lessons, key, event_id):
 def assign_recordings(ws, rows):
     from . import lesson_registry, transcription_queue as queue
     from .audio_sources import bind
+    from .capture_calendar import recognize_again, with_rule
     store = capture.CaptureStore(ws)
     with store.lock():
         # Holding the queue transaction prevents a queued worker from starting mid-assignment.
@@ -228,12 +232,13 @@ def assign_recordings(ws, rows):
                 touched += [lesson, *([free] if free else [])]
                 if row.get('rule'):
                     rule=row['rule']
-                    if not isinstance(rule,dict) or set(rule)!={'match'} or not isinstance(rule['match'],str) or not rule['match'].strip():
+                    if (not isinstance(rule,dict) or set(rule)-{'exact'}!={'match'} or not isinstance(rule['match'],str) or not rule['match'].strip()
+                            or type(rule.get('exact',False)) is not bool):
                         raise capture.CaptureError('A saved rule needs a nonempty title match')
                     source=next((s for s in config['sources'] if s['sourceID']==event.get('sourceID')),None)
-                    if not source or source.get('importMode','mapped')!='all_timed':
+                    if not source or source.get('importMode','mapped') not in capture.COMPLETE_MODES:
                         raise capture.CaptureError('Rules require a complete calendar source')
-                    rules.append((source,{'match':rule['match'].strip(),'courseCode':code}))
+                    rules.append((source,{'match':rule['match'].strip(),'courseCode':code,**({'exact':True} if rule.get('exact') else {})}))
             # A queued transcription takes the new association before it starts.
             lesson_registry._idle(ws, touched, allow_queued=True)
             capture.validate_windows([apply(e,links['recordings']) for e in events],config)
@@ -245,13 +250,11 @@ def assign_recordings(ws, rows):
                 if change['own']:
                     lesson_registry.rebind_event(ws, change['own'], code, number)
             for source,rule in rules:
-                source['mappings']=[m for m in source.get('mappings',[]) if m['match']!=rule['match']]+[rule]
-            if rules:
-                path = store.directory / 'sync.json'
-                metadata = capture.read_json(path, {'sources': {}})
-                for source, _ in rules:
-                    metadata['sources'].pop(source['sourceID'], None)
-                atomic_json_write(path, metadata)
+                source['mappings']=with_rule(source.get('mappings',[]),rule)
+            # The other lessons with that name have their course now. What is known of the calendar stays, and with
+            # another rule the next refresh reads it whole again (`capture.projection_key`).
+            for source in {source['sourceID']:source for source,_ in rules}.values():
+                recognize_again(events, source, ws.configuration_store().load()['courses'], capture.iso(datetime.now(UTC)))
             store.save_schedule(events,config)
             store.save_config(config)
     # File export runs outside both control/queue transactions. Association never reruns ASR.
@@ -266,6 +269,90 @@ def assign_recordings(ws, rows):
         if item.get('transcription_status') == 'COMPLETED' and item.get('transcript_json'):
             finish(ws, item, item['transcript_json'])
     return {'status': 'CONFLICT' if notices else 'ASSIGNED', 'recordingIDs': list(changes), **({'message': ' '.join(dict.fromkeys(notices))} if notices else {})}
+
+
+def exclude_title(store, source_id, title):
+    """The student says that what has this name in a calendar is not a lesson: from now on it is not recorded, whatever its words."""
+    from .capture_calendar import name_key, recognize_again, with_rule
+    if not isinstance(title, str) or not title.strip():
+        raise capture.CaptureError('Supply the title of the events')
+    with store.lock():
+        config = store.config()
+        source = next((s for s in config['sources'] if s['sourceID'] == source_id), None)
+        if source is None:
+            raise capture.CaptureError('Questo calendario non è più collegato: aggiorna la pagina.')
+        if source.get('importMode', 'mapped') not in capture.COMPLETE_MODES:
+            raise capture.CaptureError('Rules require a complete calendar source')
+        source['mappings'] = with_rule(source.get('mappings', []), {'match': title.strip(), 'courseCode': None, 'exact': True})
+        events, links = store.source_events(), registry(store)
+        name, now, recorded = name_key(title), capture.iso(datetime.now(UTC)), store.recorded()
+        for event in events:
+            # A course that was given to them before is taken back too; what is recorded keeps its own.
+            if event['sourceID'] == source_id and event['startsAt'] > now and event['id'] not in recorded and name_key(event['title']) == name:
+                links['recordings'].pop(event.get('recordingID') or event['id'], None)
+        recognize_again(events, source, store.workspace.configuration_store().load()['courses'], now)
+        atomic_json_write(store.directory / 'associations.json', links)
+        store.save_schedule(events, config)
+        store.save_config(config)
+    return {'status': 'EXCLUDED', 'sourceID': source_id, 'title': title.strip()}
+
+
+def add_search(store, source_id, course, text):
+    """The student looks for a word in the names of a calendar: what has it, now and at every refresh, is a lesson of the course."""
+    from .capture_calendar import starts_words, title_key
+    text = _searched(text)
+    courses = store.workspace.configuration_store().load()['courses']
+    if course not in {c['code'] for c in courses}:
+        raise capture.CaptureError('Questo corso non c’è più: aggiorna la pagina e scegline un altro.')
+    with store.lock():
+        config, source = _with_rules(store, source_id)
+        kept = [m for m in source.get('mappings', []) if not (m.get('search') and title_key(m['match']) == title_key(text))]
+        source['mappings'] = [*kept, {'match': text, 'courseCode': course, 'search': True}]
+        now = _read_again(store, config, source, courses)
+        records = sum(event['sourceID'] == source_id and event['startsAt'] > now and event['eligibility'] == 'SCHEDULED'
+                      and event['courseCode'] == course and starts_words(event['title'], text) for event in store.schedule()['events'])
+    return {'status': 'SAVED', 'sourceID': source_id, 'courseCode': course, 'text': text, 'records': records}
+
+
+def remove_search(store, source_id, text):
+    """What was recorded only for this word is not recorded any more."""
+    from .capture_calendar import title_key
+    text = _searched(text)
+    courses = store.workspace.configuration_store().load()['courses']
+    with store.lock():
+        config, source = _with_rules(store, source_id)
+        source['mappings'] = [m for m in source.get('mappings', []) if not (m.get('search') and title_key(m['match']) == title_key(text))]
+        _read_again(store, config, source, courses)
+    return {'status': 'REMOVED', 'sourceID': source_id, 'text': text}
+
+
+def _searched(text):
+    from .capture_calendar import title_key
+    text = text.strip() if isinstance(text, str) else ''
+    if not 3 <= len(title_key(text).replace(' ', '')) or len(text) > 80:
+        raise capture.CaptureError('Scrivi da 3 a 80 lettere o numeri presenti nel titolo degli eventi.')
+    return text
+
+
+def _with_rules(store, source_id):
+    """The configuration and the calendar in it that takes a rule on its names."""
+    config = store.config()
+    source = next((s for s in config['sources'] if s['sourceID'] == source_id), None)
+    if source is None:
+        raise capture.CaptureError('Questo calendario non è più collegato: aggiorna la pagina.')
+    if source.get('importMode', 'mapped') not in capture.COMPLETE_MODES:
+        raise capture.CaptureError('Questo calendario usa ancora le vecchie regole: collegalo di nuovo per cercare nei titoli.')
+    return config, source
+
+
+def _read_again(store, config, source, courses):
+    """The lessons to come take the new rules at once, without a network; returns the moment from which they count."""
+    from .capture_calendar import recognize_again
+    events, now = store.source_events(), capture.iso(datetime.now(UTC))
+    recognize_again(events, source, courses, now)
+    store.save_schedule(events, config)
+    store.save_config(config)
+    return now
 
 
 def linked_recording(workspace, lecture_id):

@@ -8,7 +8,7 @@ import { dashboardWith, libraryWith, loadAll, mockApp, writtenFromText, type Moc
 import { I18nProvider } from "../../i18n";
 import { en } from "../../i18n/en";
 import { RpcCode, RpcError } from "../../rpc/errors";
-import { COURSE_TABS, StoreProvider, type CourseTab } from "../../state";
+import { COURSE_PAGE_TABS, COURSE_TABS, StoreProvider, type CourseTab } from "../../state";
 import { LessonPage } from "../lesson";
 import { consumeImportRequest } from "../library/importRequest";
 import { CoursePage } from "./CoursePage";
@@ -59,8 +59,9 @@ describe("course screens", () => {
 
   it.each(COURSE_TABS)("renders the %s tab with one h1, at most one primary, no React errors", async (tab: CourseTab) => {
     await renderWith(<CoursePage route={{ name: "course", code: "STAT", tab }} />);
-    expect(await screen.findByRole("heading", { level: 1, name: "Statistics" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: { lessons: "Lessons", notes: "Notes", style: "Style", profile: "Profile", files: "Files" }[tab] }).getAttribute("aria-current")).toBe("page");
+    const onPage = COURSE_PAGE_TABS.some((page) => page === tab);
+    expect(await screen.findByRole("heading", { level: 1, name: onPage ? "Statistics" : "Course settings" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: { lessons: "Lessons", notes: "Notes", general: "General", style: "Style", profile: "Profile", files: "Files" }[tab] }).getAttribute("aria-current")).toBe("page");
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(primaries()).toBeLessThanOrEqual(1);
     expect(errors).toEqual([]);
@@ -158,7 +159,7 @@ describe("course screens", () => {
 describe("Profile tab", () => {
   it("asks first how the course is, and for the exam last", async () => {
     await renderWith(<CoursePage route={{ name: "course", code: "STAT", tab: "profile" }} />, "course", "it");
-    const fields = [/^Nome del corso/, /^Lingua delle lezioni/, /^Tipo di corso/, /^Com'è il corso\?/, /^Argomenti difficili/, /^Tipo di esame/].map((label) => screen.getByLabelText(label));
+    const fields = [/^Lingua delle lezioni/, /^Tipo di corso/, /^Com'è il corso\?/, /^Argomenti difficili/, /^Tipo di esame/].map((label) => screen.getByLabelText(label));
     fields.slice(1).forEach((field, index) => expect((fields[index] as HTMLElement).compareDocumentPosition(field) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy());
   });
 });
@@ -185,7 +186,8 @@ describe("a course with nothing to show yet", () => {
     expect(screen.queryByText("This course isn't set up yet.")).toBeNull();
     broken = false;
     await user.click(within(screen.getByRole("alert")).getByRole("button", { name: "Try again" }));
-    expect(await screen.findByRole("heading", { level: 1, name: "Statistics" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { level: 1, name: "Course settings" })).toBeTruthy();
+    expect(screen.getByRole("navigation", { name: "Statistics settings" })).toBeTruthy();
   });
 
   it("offers to import when there are no lessons", async () => {
@@ -589,12 +591,12 @@ describe("a save that failed", () => {
     const { user, toasts } = await renderWith(<CoursePage route={{ name: "course", code: "STAT", tab: "profile" }} />, "course", "en", {
       answers: { "course.edit": () => (works ? undefined : down()) },
     });
-    const name = await screen.findByRole("textbox", { name: /Course name/ });
-    await user.clear(name);
-    await user.type(name, "Statistics II");
+    const context = await screen.findByRole("textbox", { name: /What is the course like/ });
+    await user.clear(context);
+    await user.type(context, "Tables.");
     await user.click(screen.getByRole("button", { name: en.courses.profile.save }));
     expect((await screen.findByRole("alert")).textContent).toBe(en.courses.profile.saveError);
-    expect((name as HTMLInputElement).value).toBe("Statistics II");
+    expect((context as HTMLTextAreaElement).value).toBe("Tables.");
     expect(toasts()).toEqual([]);
     works = true;
     await user.click(screen.getByRole("button", { name: en.courses.profile.save }));
@@ -611,5 +613,76 @@ describe("a save that failed", () => {
     expect((await screen.findByRole("alert")).textContent).toBe(en.courses.files.connectError);
     expect(screen.getByRole("button", { name: "Use this file" })).toBeTruthy();
     expect(toasts()).toEqual([]);
+  });
+});
+
+describe("the settings of a course", () => {
+  const page = (tab: CourseTab) => <CoursePage route={{ name: "course", code: "STAT", tab }} />;
+  const more = () => screen.findByRole("button", { name: "More for Statistics" });
+  const offered = () => within(screen.getByRole("menu")).getAllByRole("menuitem").map((item) => item.textContent);
+  const stored = async (app: Awaited<ReturnType<typeof renderWith>>["app"]) => {
+    await act(() => app.actions.config.refresh());
+    return app.store.getState().config.config?.courses?.find((course) => course.code === "STAT");
+  };
+
+  it("are behind the ⋯ next to the title: the page itself has Lessons and Notes", async () => {
+    const { app, user, toasts } = await renderWith(page("lessons"));
+    const tabs = within(await screen.findByRole("navigation", { name: "Statistics sections" }));
+    expect(tabs.getAllByRole("link").map((link) => link.textContent)).toEqual(["Lessons", "Notes"]);
+
+    await user.click(await more());
+    expect(offered()).toEqual(["Course settings", "Open the Word", "Open the folder"]);
+    await user.click(screen.getByRole("menuitem", { name: "Open the folder" }));
+    await waitFor(() => expect(toasts()).toEqual([expect.stringContaining("Slides")]));
+
+    await user.click(await more());
+    await user.click(screen.getByRole("menuitem", { name: "Course settings" }));
+    expect(app.store.getState().ui.route).toEqual({ name: "course", code: "STAT", tab: "general" });
+  });
+
+  it("does not offer a Word or a folder that are not there", async () => {
+    const gone = { ...config.data, courseWordExists: { STAT: false }, courseFolderExists: { STAT: false } };
+    const fixtures = libraryWith("course", ({ lessons }) => {
+      for (const lesson of lessons) if (lesson.course === "STAT") Object.assign(lesson, { in_course_word: false, course_word: null });
+    });
+    const { user } = await renderWith(page("lessons"), "course", "en", { fixtures, answers: { "config.get": () => ({ exitCode: 0, data: gone }) } });
+    await user.click(await more());
+    expect(offered()).toEqual(["Course settings"]);
+  });
+
+  it("are a section of their own, with a way back to the course", async () => {
+    await renderWith(page("general"));
+    expect((await screen.findByRole("link", { name: "Back to the course" })).getAttribute("href")).toBe("#/courses/STAT/lessons");
+    const tabs = within(screen.getByRole("navigation", { name: "Statistics settings" }));
+    expect(tabs.getAllByRole("link").map((link) => link.textContent)).toEqual(["General", "Style", "Profile", "Files"]);
+    expect(screen.queryByRole("button", { name: "More for Statistics" })).toBeNull();
+  });
+
+  it("saves only what changed, keeps the old name as a word of the calendar, and reads the calendar again", async () => {
+    const { app, user, sent, toasts } = await renderWith(page("general"));
+    const name = await screen.findByRole<HTMLInputElement>("textbox", { name: /^Course name/ });
+    expect(screen.getByText(/the code \(STAT\), the folders and the Word stay the same/)).toBeTruthy();
+    const words = screen.getByRole("textbox", { name: /^Words that recognize it/ });
+    await user.type(words, "stat{Enter}"); // The code counts already: it is not added.
+    await user.type(words, "Stats 1{Enter}");
+    await user.clear(name);
+    await user.type(name, "Probability");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(toasts()).toContain("Course saved."));
+    expect(sent("course.edit")).toEqual([{ code: "STAT", course: { name: "Probability", aliases: ["Stats 1"] }, expectedRevision: expect.stringMatching(/./) as string }]);
+    await waitFor(() => expect(sent("capture.sync")).toHaveLength(1));
+    // What the engine added with the new name shows at once.
+    expect(await screen.findByRole("button", { name: en.common.removeTag("Statistics") })).toBeTruthy();
+    expect(await stored(app)).toMatchObject({ name: "Probability", aliases: ["Stats 1", "Statistics"] });
+    expect(screen.getByRole("button", { name: "Save" })).toHaveProperty("disabled", true);
+    expect(errors).toEqual([]);
+  });
+
+  it("does not save a course without a name", async () => {
+    const { user, sent } = await renderWith(page("general"));
+    await user.clear(await screen.findByRole("textbox", { name: /^Course name/ }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(en.courses.general.nameError);
+    expect(sent("course.edit")).toEqual([]);
   });
 });
