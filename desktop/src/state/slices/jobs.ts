@@ -5,7 +5,7 @@
  */
 import type { Job, MethodParams, NotificationParams, WordRestore } from "../../rpc";
 import { RpcCode, RpcError } from "../../rpc/errors";
-import { chainOf, finishedFields, isoTime, runJob, settleApprovals, startedJob, toJob } from "../../rpc/jobs";
+import { chainOf, finishedFields, isoTime, progressOf, runJob, settleApprovals, startedJob, toJob } from "../../rpc/jobs";
 import { refusalOf } from "../../rpc/outcome";
 import { failed, idle, loading, ready, type Load } from "../load";
 import { attempt, succeed, type ActionResult } from "../result";
@@ -74,7 +74,7 @@ export function jobsActions(ctx: SliceContext<"jobs">) {
         const last = history[history.length - 1];
         const timings = last?.stage === event.stage ? history : [...closeLast(history, at), { stage: event.stage, startedAt: at, finishedAt: null }];
         return {
-          byId: { ...state.byId, [job.jobId]: { ...job, stage: event.stage, detail: event.detail ?? null, stageStartedAt: at, chain, ...(event.batch_id ? { batchId: event.batch_id } : {}) } },
+          byId: { ...state.byId, [job.jobId]: { ...job, stage: event.stage, detail: event.detail ?? null, stageStartedAt: at, chain, progress: progressOf(event), ...(event.batch_id ? { batchId: event.batch_id } : {}) } },
           stages: { ...state.stages, [job.jobId]: timings },
         };
       });

@@ -64,7 +64,7 @@ describe("the assistant step", () => {
   it("says on Windows that the speech model is still to download", async () => {
     vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
     const { unmount } = await open("assistant", { speech: "missing" });
-    expect(await screen.findByText(/speech model, 1.6 GB/)).toBeTruthy();
+    expect(await screen.findByText(/the speech model \(1.6 GB\)/)).toBeTruthy();
     expect(screen.queryByText(/nothing to download/)).toBeNull();
     unmount();
     await open("assistant", { speech: "ready" });

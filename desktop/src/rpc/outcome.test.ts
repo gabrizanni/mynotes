@@ -90,7 +90,7 @@ describe("jobs", () => {
 
   // These answer that the work began; how it ended is read from the job (Activity, the sheet).
   it("are awaited for their answer, or only announced as started", () => {
-    const announced = ["lesson.process", "notes.run", "provider.login", "speech.installModel", "speech.verify", "transcription.run", "word.verifyRenderer"];
+    const announced = ["lesson.process", "notes.run", "provider.login", "speech.installModel", "speech.verify", "transcription.run", "word.installRenderer", "word.verifyRenderer"];
     expect(started.sort()).toEqual([...announced, ...Object.keys(jobResults)].sort());
   });
 

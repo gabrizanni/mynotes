@@ -11,7 +11,7 @@ import { refusalReason } from "../../rpc/setup";
 import { courseNamed, courseRevision, saveCourse } from "../../rpc/courses";
 import { shallowEqual, useActions, useAppState, useRpc, type AppActions } from "../../state";
 import { chosenModel, proposedModel } from "../../state/slices/settings";
-import { useSpeechModel, type SpeechModel } from "../useSpeechModel";
+import { useDownload, type Download } from "../useDownload";
 import {
   applySaved,
   COURSE_NAME_MAX,
@@ -69,7 +69,8 @@ export interface OnboardingController {
   /** The installer answered at least once: until then nothing is known about what is missing. */
   setupKnown: boolean;
   /** On Windows, what `setup` does not bring. */
-  speech: SpeechModel;
+  speech: Download;
+  office: Download;
   backend: BackendProgress;
   /** A course exists in the backend (saved by this flow or an earlier install). */
   courseCode: string | null;
@@ -204,6 +205,16 @@ function navigateTo(actions: AppActions, step: StepId, flow: Flow) {
 /** Whoever adds another course has MyNotes already. */
 const INSTALLED: SetupDetail = { state: "complete", stage: null, title: null, bytesDone: null, bytesTotal: null, lastDataAt: null, reason: null, overallDone: null, overallTotal: null, components: [] };
 
+/** Once for each time this window opens: a download that stops is never tried again and again. */
+function useOnce(wanted: boolean, action: () => void) {
+  const did = useRef(false);
+  useEffect(() => {
+    if (!wanted || did.current) return;
+    did.current = true;
+    action();
+  }, [wanted, action]);
+}
+
 export function OnboardingProvider({ step, flow = "setup", children }: { step: StepId; flow?: Flow; children: ReactNode }) {
   const t = useT();
   const rpc = useRpc();
@@ -327,16 +338,11 @@ export function OnboardingProvider({ step, flow = "setup", children }: { step: S
     );
   }, [unsigned, rpc, update]);
 
-  // On Windows MyNotes is there without its speech model: it comes while the student goes on, once for each time this window opens.
-  const speech = useSpeechModel();
-  const { download } = speech;
-  const speechAsked = useRef(false);
-  const speechWanted = !later && record.marks.assistant === "done" && (speech.state === "missing" || speech.state === "failed");
-  useEffect(() => {
-    if (!speechWanted || speechAsked.current) return;
-    speechAsked.current = true;
-    download();
-  }, [speechWanted, download]);
+  // On Windows MyNotes is there without its speech model and LibreOffice: they come while the student goes on.
+  const speech = useDownload("speech");
+  const office = useDownload("office");
+  useOnce(!later && record.marks.assistant === "done" && speech.due, speech.start);
+  useOnce(!later && record.marks.assistant === "done" && office.due, office.start);
 
   const backend = useMemo(() => backendProgress(config), [config]);
   const configCourses = config?.courses ?? [];
@@ -420,6 +426,7 @@ export function OnboardingProvider({ step, flow = "setup", children }: { step: S
     setup,
     setupKnown,
     speech,
+    office,
     backend,
     courseCode,
     courseName,

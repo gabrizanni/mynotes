@@ -8,13 +8,15 @@ import type { ThemePreference } from "../../design/theme";
 import { useI18n } from "../../i18n";
 import type { Lang } from "../../i18n/lang";
 import { useActions, useAppState } from "../../state";
+import { DownloadProgress } from "../DownloadProgress";
 import { PlacedError } from "../PlacedError";
+import { useDownload } from "../useDownload";
 import { usePlacedError } from "../usePlacedError";
 import { useWhy } from "../useWhy";
 import type { Route } from "../../state/routes";
 import { buildReport, sortedChecks, speechUnchecked } from "./diagnostics";
 import { LastAnswer, lastAnswer } from "./LastAnswer";
-import { canReveal, revealPath } from "./platform";
+import { canReveal, isWindows, revealPath } from "./platform";
 import styles from "./Settings.module.css";
 
 // ---------------------------------------------------------------------------------------------
@@ -177,14 +179,17 @@ export function DiagnosticsSection() {
   const dashboard = useAppState((state) => state.capture.dashboard);
   const [busy, setBusy] = useState<"word" | "copy" | null>(null);
   const [report, setReport] = useState<string | null>(null);
+  const office = useDownload("office");
+  const tryingWord = busy === "word" || office.state === "downloading";
 
   useEffect(() => {
     void actions.settings.loadDoctor();
   }, [actions]);
 
+  // On Windows the test looks for a LibreOffice that works, and downloads it when there is none.
   const verifyWord = async () => {
     setBusy("word");
-    const result = await actions.settings.verifyWord();
+    const result = await (isWindows() ? actions.settings.installOffice() : actions.settings.verifyWord());
     setBusy(null);
     actions.ui.toast(result.ok ? { message: d.verifyDone, tone: "success" } : { message: why(result, d.verifyFailed), tone: "danger" });
   };
@@ -246,13 +251,13 @@ export function DiagnosticsSection() {
               <li key={name}>
                 <ListRow
                   title={d.names[name] ?? d.unknownCheck}
-                  description={answered ? <LastAnswer at={answered} /> : ready ? undefined : name === "agent" && check.status === "unverified" ? d.agentUnverified : name === "transcription" && speechUnchecked(check) ? d.speechUnchecked : (d.problems[name] ?? d.statuses[check.status])}
+                  description={answered ? <LastAnswer at={answered} /> : ready ? undefined : name === "agent" && check.status === "unverified" ? d.agentUnverified : name === "transcription" && speechUnchecked(check) ? d.speechUnchecked : name === "word" && office.state ? (office.state === "failed" ? office.why : d.officeMissing) : (d.problems[name] ?? d.statuses[check.status])}
                   meta={
                     <>
                       <StatusChip kind="check" status={ready ? "ready" : check.status} />
                       {!ready && fix && name === "word" && (
-                        <Button size="sm" variant="outline" loading={busy === "word"} onClick={() => void verifyWord()}>
-                          {fix}
+                        <Button size="sm" variant="outline" loading={tryingWord} onClick={() => void verifyWord()}>
+                          {office.state ? d.officeDownload : fix}
                         </Button>
                       )}
                       {!ready && fix && target && (
@@ -263,6 +268,7 @@ export function DiagnosticsSection() {
                     </>
                   }
                 />
+                {name === "word" && office.state === "downloading" && <DownloadProgress download={office} />}
               </li>
             );
           })}
@@ -272,7 +278,7 @@ export function DiagnosticsSection() {
         <p className={styles.muted}>{d.copyBody}</p>
         <div className={styles.buttonRow}>
           {doctor.value?.checks.word?.status === "ready" && (
-            <Button variant="outline" icon={FileCheck} loading={busy === "word"} onClick={() => void verifyWord()}>
+            <Button variant="outline" icon={FileCheck} loading={tryingWord} onClick={() => void verifyWord()}>
               {d.verifyWord}
             </Button>
           )}
