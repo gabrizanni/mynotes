@@ -17,13 +17,21 @@ from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[2]
 PYTHON_VERSION = "3.12.14"
-LIBREOFFICE_SHA256 = "0e6918c273eabbdbbd800ee0dacbbf130a14c13c2e4cec861b06dd59e015bf94"
-LESSMSI_SHA256 = "5b4e187e74b184ad3a63ccf06c3d17dae2b8c4b6c298a996dbd51a9f6db29d21"
 WHISPER_ARCHIVE_SHA256 = "6ba69e3482d7826214f90a6a9c84ca07782aec1e1d0c6a7c30c994fd5d816ccb"
 WHISPER_LICENSE_SHA256 = "94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d"
 SEGMENTATION_ARCHIVE_SHA256 = "24615ee884c897d9d2ba09bb4d30da6bb1b15e685065962db5b02e76e4996488"
 EMBEDDING_SHA256 = "f1ee61be04000b50392a63442e5dd9feaea7e81dddd494d3647cf1c3d88a1498"
 EMBEDDING_LICENSE_SHA256 = "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+# What nothing in MyNotes loads. The licenses in *.dist-info stay.
+NOT_NEEDED = (
+    "tcl", "DLLs/tcl86t.dll", "DLLs/tk86t.dll", "DLLs/_tkinter.pyd", "Lib/tkinter", "Lib/idlelib", "Lib/turtledemo",  # Windows of Python itself.
+    "include", "libs", "Lib/ensurepip", "Lib/lib2to3", "DLLs/_test*.pyd", "DLLs/_ctypes_test.pyd",  # To build and test Python programs.
+    "Lib/site-packages/pip", "Lib/site-packages/pip-*.dist-info", "Lib/site-packages/bin",
+    "Lib/site-packages/Scripts",  # The libraries of sherpa_onnx a second time, byte for byte.
+    "Lib/site-packages/sherpa_onnx/include", "Lib/site-packages/sherpa_onnx/lib/*.lib", "Lib/site-packages/sherpa_onnx/lib/sherpa-onnx-c*-api.dll",
+    "Lib/site-packages/icalendar/tests", "Lib/site-packages/recurring_ical_events/test",
+    "Lib/site-packages/PIL/_avif*.pyd",  # Pillow does without: MyNotes reads no picture of this format.
+)
 
 
 def run(*args: str | Path, env: dict[str, str] | None = None, timeout: int = 360, cwd: Path = ROOT) -> None:
@@ -55,6 +63,15 @@ def stage_app(stage: Path) -> None:
         shutil.copyfile(shell / original, app / name)
 
 
+def prune(runtime: Path) -> None:
+    for pattern in NOT_NEEDED:
+        found = list(runtime.glob(pattern))
+        if not found:
+            raise FileNotFoundError(f"Nothing to leave out at {pattern}: look at what replaced it")
+        for path in found:
+            shutil.rmtree(path) if path.is_dir() else path.unlink()
+
+
 def stage_runtime(build: Path, stage: Path, version: str) -> None:
     distributions = build / "python"
     env = dict(os.environ, UV_PYTHON_INSTALL_DIR=str(distributions))
@@ -79,10 +96,11 @@ def stage_runtime(build: Path, stage: Path, version: str) -> None:
     run("uv", "pip", "install", "--python", python, "--target", lib,
         "--require-hashes", "--no-deps", "-r", requirements)
     run("uv", "pip", "install", "--python", python, "--target", lib, "--no-deps", wheel)
-    publish(ROOT / "windows/launcher/MyNotes.Cli.csproj", build / "launcher",
-            "-p:PublishSingleFile=true", "-p:EnableCompressionInSingleFile=true", f"-p:Version={version}")
+    prune(runtime)
+    publish(ROOT / "windows/launcher/MyNotes.Cli.csproj", build / "launcher", f"-p:Version={version}")
     shutil.copyfile(build / "launcher/mynotes.exe", runtime / "mynotes.exe")
     # Smoke test using the copied runtime, not the development venv.
+    run(python, "-I", "-c", "import av, docx, icalendar, lxml.etree, openpyxl, PIL.Image, pptx, pypdfium2, recurring_ical_events, sherpa_onnx, sqlite3, ssl")
     run(runtime / "mynotes.exe", "--version")
     run(runtime / "mynotes.exe", "init", "--workspace", build / "workspace")
 
@@ -91,28 +109,6 @@ def verify_input(path: Path, digest: str) -> None:
     with path.open("rb") as source:
         if hashlib.file_digest(source, "sha256").hexdigest() != digest:
             raise ValueError(f"{path.name} checksum mismatch")
-
-
-def stage_office(build: Path, stage: Path, msi: Path, extractor: Path) -> None:
-    verify_input(msi, LIBREOFFICE_SHA256)
-    verify_input(extractor, LESSMSI_SHA256)
-    tool_dir = build / "lessmsi"
-    with ZipFile(extractor) as package:
-        package.extractall(tool_dir)
-    tool, = tool_dir.rglob("lessmsi.exe")
-    extracted = build / "LibreOffice image"
-    # lessmsi uses a trailing separator to distinguish the output directory
-    # from an extracted filename. It leaves Windows Installer state untouched.
-    run(tool, "x", msi, str(extracted) + os.sep, timeout=180)
-    renderer, = extracted.rglob("soffice.com")
-    shutil.move(renderer.parent.parent, stage / "office")
-    python = stage / "runtime" / "python.exe"
-    env = dict(os.environ, MYNOTES_HOME=str(build / "renderer proof"))
-    env.pop("MYNOTES_SOFFICE", None)
-    run(python, "-I", "-c",
-        "from mynotes.onboarding import verify_word_renderer; "
-        "print(verify_word_renderer()['word_pages'])",
-        env=env)
 
 
 def stage_whisper(stage: Path, archive: Path, license_file: Path) -> None:
@@ -166,8 +162,7 @@ def build_candidate(args: argparse.Namespace) -> Path:
         publish(ROOT / "windows/capture/MyNotes.Capture.csproj", stage / "capture", f"-p:Version={version}")
         print("Staging standalone Python and locked dependencies.", flush=True)
         stage_runtime(build, stage, version)
-        print("Checking the bundled office and speech applications.", flush=True)
-        stage_office(build, stage, args.libreoffice_msi, args.lessmsi_zip)
+        print("Checking the bundled speech applications.", flush=True)
         stage_whisper(stage, args.whisper_zip, args.whisper_license)
         stage_diarization(stage, args.segmentation_tar, args.embedding_model, args.embedding_license)
         for name in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
@@ -187,8 +182,6 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--iscc", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--libreoffice-msi", type=Path, required=True)
-    parser.add_argument("--lessmsi-zip", type=Path, required=True)
     parser.add_argument("--whisper-zip", type=Path, required=True)
     parser.add_argument("--whisper-license", type=Path, required=True)
     parser.add_argument("--segmentation-tar", type=Path, required=True)

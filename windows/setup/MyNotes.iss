@@ -25,7 +25,7 @@ ArchitecturesInstallIn64BitMode=x64os
 MinVersion=10.0.22000
 OutputDir={#OutputFolder}
 OutputBaseFilename=MyNotes-Setup-x64-internal
-Compression=lzma2/fast
+Compression=lzma2/ultra64
 SolidCompression=yes
 CloseApplications=no
 RestartApplications=no
@@ -61,11 +61,10 @@ en.CaptureNotRemoved=The recorder of MyNotes could not be removed. Restart Windo
 it.CaptureNotRemoved=Il registratore di MyNotes non si è potuto togliere. Riavvia Windows e riprova.
 
 [InstallDelete]
-; An update writes over the installed version: without this, what a new version no longer has stays importable,
-; the version of the old one stays beside the new, and so does the interface of the earlier candidates.
+; An update writes over the installed version: without this, what a new version no longer has stays importable and
+; keeps its room, the version of the old one stays beside the new, and so does the interface of the earlier candidates.
 Type: filesandordirs; Name: "{app}\desktop"
-Type: filesandordirs; Name: "{app}\runtime\Lib\site-packages\mynotes"
-Type: filesandordirs; Name: "{app}\runtime\Lib\site-packages\*.dist-info"
+Type: filesandordirs; Name: "{app}\runtime"
 
 [Files]
 Source: "{#StageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -78,8 +77,19 @@ Name: "{group}\MyNotes"; Filename: "{app}\desktop\mynotes-desktop.exe"; WorkingD
 Filename: "{app}\desktop\mynotes-desktop.exe"; Description: "{cm:LaunchProgram,MyNotes}"; WorkingDir: "{app}\desktop"; Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
-; What Python writes beside its own files. The student's work is in {localappdata}\MyNotes.
+; What Python writes beside its own files.
 Type: filesandordirs; Name: "{app}\runtime"
+; What MyNotes downloaded. All the rest of {localappdata}\MyNotes is the student's work, and stays.
+Type: filesandordirs; Name: "{localappdata}\MyNotes\office"
+Type: filesandordirs; Name: "{localappdata}\MyNotes\downloads"
+Type: files; Name: "{localappdata}\MyNotes\speech-models\whisper.cpp\ggml-large-v3-turbo.bin"
+Type: files; Name: "{localappdata}\MyNotes\speech-models\whisper.cpp\ggml-large-v3-turbo.download"
+Type: files; Name: "{localappdata}\MyNotes\speech-models\whisper.cpp\download.lock"
+Type: dirifempty; Name: "{localappdata}\MyNotes\speech-models\whisper.cpp"
+Type: dirifempty; Name: "{localappdata}\MyNotes\speech-models"
+Type: files; Name: "{localappdata}\MyNotes\checks\word-renderer.json"
+Type: files; Name: "{localappdata}\MyNotes\checks\whispercpp.json"
+Type: dirifempty; Name: "{localappdata}\MyNotes\checks"
 
 [Code]
 const
@@ -204,9 +214,48 @@ begin
     RaiseException(CustomMessage('CaptureNotRestarted'));
 end;
 
-{ As soon as the files are in place: the last page can stay open for hours, and the app starts from it. }
+{ Until 0.5.5 LibreOffice was one of the installed files. Now it is with what MyNotes downloads (windows_office.py):
+  moved there, it is not downloaded again. If Windows does not let it move, MyNotes still finds it where it is. }
+procedure MoveOffice;
+var
+  Old, Office, Menus: String;
+  Found: TFindRec;
+begin
+  Old := ExpandConstant('{app}\office');
+  Office := ExpandConstant('{localappdata}\MyNotes\office');
+  if not DirExists(Old) then
+    Exit;
+  if FileExists(Office + '\program\soffice.com') then
+  begin
+    DelTree(Old, True, True, True);
+    Exit;
+  end;
+  DelTree(Office, True, True, True);
+  if ForceDirectories(ExtractFileDir(Office)) and RenameFile(Old, Office) then
+  begin
+    { Half of its size, which MyNotes never uses: the same that it leaves out of a download. }
+    DelTree(Office + '\share\extensions', True, True, True);
+    DelTree(Office + '\help', True, True, True);
+    DelTree(Office + '\readmes', True, True, True);
+    { The menus in every language. In "common" there is the font of its bullets and formulas. }
+    Menus := Office + '\program\resource\';
+    if FindFirst(Menus + '*', Found) then
+    try
+      repeat
+        if (Found.Name <> '.') and (Found.Name <> '..') and (Found.Name <> 'common') then
+          DelTree(Menus + Found.Name, True, True, True);
+      until not FindNext(Found);
+    finally
+      FindClose(Found);
+    end;
+  end;
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
+  if CurStep = ssInstall then
+    MoveOffice;
+  { As soon as the files are in place: the last page can stay open for hours, and the app starts from it. }
   if CurStep = ssPostInstall then
     EndCaptureUpdate;
 end;
