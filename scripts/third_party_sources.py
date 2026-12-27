@@ -2,7 +2,7 @@
 """Build the source archive that goes with the Windows installer.
 
 The installer carries PyAV, and with it FFmpeg (LGPL), compiled by `windows/setup/build_pyav.py` from the sources that
-`windows/setup/pyav.json` pins. Who distributes them gives their source in the same place: this file is attached to
+`windows/setup/pyav.json` pins, and lxml, whose wheel has libiconv (LGPL) inside. Who distributes them gives their source in the same place: this file is attached to
 every release that has the installer. Up to 0.5.5 the installer had PyAV's wheel from PyPI, with x264 and x265 (GPL):
 `--up-to-0.5.5` makes the archive of those releases again, byte for byte.
 """
@@ -26,10 +26,34 @@ The installer carries FFmpeg {ffmpeg} (LGPL-2.1-or-later) inside PyAV {pyav} (BS
 runtime/Lib/site-packages/av.libs. MyNotes does not change them. FFmpeg is configured without its GPL and
 non-free parts and without any other library; build/ has the recipe that compiles both, with every option.
 You can put your own build of FFmpeg {ffmpeg} in that folder, under the same file names.
+
+It also carries lxml {lxml} (BSD-3-Clause) as published on PyPI, whose etree and objectify modules have GNU libiconv 1.17
+(LGPL-2.1-or-later) linked inside. libxml2-win-binaries is the recipe that compiles it with libxml2, libxslt and zlib,
+from the four winlibs archives here; lxml's own source has the rest.
+
 The source of MyNotes itself (MIT) is in the same release, as GitHub's source archives.
 
 The license texts are in licenses/.
 """
+
+# lxml's wheel for Windows takes the latest release of libxml2-win-binaries: the one of 17 May 2026 when 6.1.3 was built,
+# on 2 September. The commits are those of its submodules. For a new lxml, look at both again.
+LXML = "6.1.3"
+WINLIBS = (
+    ("libiconv", "880a1fa8b5581e37e136a7b051947d3ea39097b6", "89dd45d7f074ddae04dcd25cc4ceace3432c04b72dc36a6508854aac713f3eb6"),
+    ("libxml2", "bb84678855e3407fc88180295c992f9c984e28e0", "5182396205f97b183d34ab8dadd7693523c7d4e2137394aec02514a5a9a9dcf0"),
+    ("libxslt", "c0076eaa6e0d1f99e01107e8db225a308eb1e543", "d687aaf48527e042d942dccbc74fbcd150588522305e63d3e91785d9b6590677"),
+    ("zlib", "0089522e62e6b5d4950e62bd20f0cb06a9288413", "e2af9f28fcdf723e464b40af73fdeed07ce3e581a9ea110702c1ba733983f8a0"),
+)
+LXML_SOURCES = (
+    (f"lxml-{LXML}.tar.gz", "https://files.pythonhosted.org/packages/23/ad/"
+     f"28ecd7cb894d172f3c9c80a075eeeb2017ac62e3632cee05a5f9493547eb/lxml-{LXML}.tar.gz",
+     "45222d94ddd511536f3b2f7d9deae3b2339b4ce0f075f1ca25703b07cad9dd21"),
+    ("libxml2-win-binaries-2026.05.17.tar.gz", "https://github.com/lxml/libxml2-win-binaries/archive/refs/tags/2026.05.17.tar.gz",
+     "ed1e59196361c8753e2c2d5ce4d2ad5f2c721a1876479f08e918e93c00750813"),
+    *((f"winlibs-{name}-{commit}.tar.gz", f"https://github.com/winlibs/{name}/archive/{commit}.tar.gz", digest)
+      for name, commit, digest in WINLIBS),
+)
 
 # What the installers up to 0.5.5 carried.
 PYAV = "16.1.0"
@@ -66,9 +90,9 @@ The license texts are in licenses/.
 """
 
 
-def locked_pyav() -> str:
+def locked(name: str) -> str:
     lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
-    return next(row["version"] for row in lock["package"] if row["name"] == "av")
+    return next(row["version"] for row in lock["package"] if row["name"] == name)
 
 
 def fetch(address: str, digest: str, target: Path) -> bytes:
@@ -89,14 +113,16 @@ def contents() -> tuple[str, list[tuple[str, bytes]], list[tuple[str, str, str]]
     """Name of the archive, files of this repository and files to download, for the installer of this checkout."""
     pins = json.loads((ROOT / "windows/setup/pyav.json").read_text(encoding="utf-8"))
     ffmpeg, pyav = pins["ffmpeg"], pins["pyav"]
-    if locked_pyav() != pyav["version"]:
-        raise SystemExit(f"uv.lock has PyAV {locked_pyav()}, windows/setup/pyav.json has {pyav['version']}: update it first.")
-    readme = README.format(ffmpeg=ffmpeg["version"], pyav=pyav["version"])
+    if locked("av") != pyav["version"]:
+        raise SystemExit(f"uv.lock has PyAV {locked('av')}, windows/setup/pyav.json has {pyav['version']}: update it first.")
+    if locked("lxml") != LXML:
+        raise SystemExit(f"uv.lock has lxml {locked('lxml')}, this script has the sources of {LXML}: update them first.")
+    readme = README.format(ffmpeg=ffmpeg["version"], pyav=pyav["version"], lxml=LXML)
     files = [("README.txt", readme.encode("utf-8"))]
     files.append(("licenses/LGPL-2.1.txt", (ROOT / "licenses/LGPL-2.1.txt").read_bytes()))
     files += [(f"build/{Path(name).name}", (ROOT / name).read_bytes()) for name in RECIPE]
     return (f"MyNotes-third-party-sources-ffmpeg-{ffmpeg['version']}.tar", files,
-            [(f"{pin['folder']}.tar{Path(pin['url']).suffix}", pin["url"], pin["sha256"]) for pin in (ffmpeg, pyav)])
+            [(f"{pin['folder']}.tar{Path(pin['url']).suffix}", pin["url"], pin["sha256"]) for pin in (ffmpeg, pyav)] + list(LXML_SOURCES))
 
 
 def old_contents() -> tuple[str, list[tuple[str, bytes]], list[tuple[str, str, str]]]:

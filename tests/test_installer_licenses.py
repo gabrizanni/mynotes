@@ -57,3 +57,5 @@ def test_the_source_archive_is_the_one_that_the_notices_promise(tmp_path, monkey
     assert any("x264" in name for name in names) is old and ("licenses/GPL-2.0.txt" in names) is old
     if not old:
         assert {"build/build_pyav.py", "build/pyav.json", "licenses/LGPL-2.1.txt", "ffmpeg-8.0.4.tar.xz"} <= names
+        assert f"lxml {sources.LXML} as published on PyPI" in NOTICES and f"lxml-{sources.LXML}.tar.gz" in names
+        assert any(name.startswith("winlibs-libiconv-") for name in names)

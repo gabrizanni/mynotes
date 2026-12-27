@@ -40,6 +40,15 @@ MyNotes incorporates or interacts with the following open-source software librar
 - **Description:** Python library for creating and updating PowerPoint (.pptx) presentations.
 - **Project URL:** https://github.com/scanny/python-pptx
 
+## 6. lxml
+- **License:** BSD 3-Clause, with libxml2, libxslt and zlib (MIT and zlib licenses) and GNU libiconv 1.17
+  (LGPL-2.1-or-later) linked inside its wheel for Windows.
+- **Description:** Reads and writes the XML inside Word and PowerPoint files, for python-docx and python-pptx.
+- **Project URL:** https://github.com/lxml/lxml
+- **In the Windows installer:** lxml 6.1.3 as published on PyPI. The text of libiconv's license is in
+  [`licenses/LGPL-2.1.txt`](licenses/LGPL-2.1.txt). The source of libiconv and of what is linked with it, to compile the
+  module again with another libiconv, is in `MyNotes-third-party-sources-ffmpeg-8.0.4.tar` too.
+
 ## Calendar runtime
 
 - icalendar 7.3.0: BSD-2-Clause; https://github.com/collective/icalendar
