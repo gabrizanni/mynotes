@@ -135,6 +135,7 @@ def extract_cached(source: Path, cache_dir: Path, *, visual_dir: Path | None = N
     source = Path(source)
     started = time.monotonic(); wall = time.time()
     options = {"lesson_number": lesson_number, "render_visuals": visual_dir is not None}
+    extraction.wait_for_the_renderer(source, render_visuals=visual_dir is not None)
     identity = extractor_identity(source.suffix.casefold(), render_visuals=visual_dir is not None)
     source_hash = file_sha256(source)
     key = _json_hash({"source_sha256": source_hash, "suffix": source.suffix.casefold(), "identity": identity, "options": options})

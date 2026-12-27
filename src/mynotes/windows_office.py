@@ -121,11 +121,24 @@ def _move(source: Path, target: Path) -> None:
 
 
 def unpack(package: Path, office: Path, say: Tell = tell) -> None:
+    """`office` changes only when all the new one is ready; what it takes to make it goes away whatever happens."""
+    if office.is_dir() and any(office.iterdir()) and not (office / "program").is_dir():
+        raise Refusal("DOWNLOAD_PLACE_TAKEN", f"Un altro file occupa il posto di {PACKAGE.name}: sposta «{office}», poi riprova.")
+    work = package.with_name("unpacking")  # In the folder of the downloads, which uninstalling takes away.
+    shutil.rmtree(work, ignore_errors=True)
+    try:
+        _unpack(package, work, say)
+        if office.exists():
+            _move(office, work / "old")  # One that is converting keeps its folder: then nothing changes.
+        office.parent.mkdir(parents=True, exist_ok=True)
+        _move(work / "office", office)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def _unpack(package: Path, work: Path, say: Tell) -> None:
     from .provider_process import run_windows_job
-    work = package.with_name("unpacking")
-    for old in (work, office):
-        shutil.rmtree(old, ignore_errors=True)
-    flat, archive = work / "files", work / "libreoffice.cab"
+    flat, archive, office = work / "files", work / "libreoffice.cab", work / "office"
     flat.mkdir(parents=True)
     files = _query(package, "SELECT `File`, `Component_`, `FileName` FROM `File`", 3)
     components = {key: folder for key, folder in _query(package, "SELECT `Component`, `Directory_` FROM `Component`", 2)}
@@ -153,14 +166,31 @@ def unpack(package: Path, office: Path, say: Tell = tell) -> None:
         _move(flat / key, office / where[key])
 
 
+def _causes(error: BaseException | None):
+    for _ in range(10):
+        if error is None:
+            return
+        yield error
+        error = error.__cause__ or error.__context__
+
+
 def _works() -> bool:
+    """False: none, or one that does not do its job. A full disk and a slow moment say nothing about LibreOffice."""
     from .office import OfficeError
     from .onboarding import verify_word_renderer
     from .publication import PublicationError
-    try:
-        return bool(verify_word_renderer(again=True))
-    except (OfficeError, PublicationError, OSError, ValueError):
-        return False
+    from .refusals import disk_full
+    for last in (False, True):
+        try:
+            return bool(verify_word_renderer(again=True))
+        except (OfficeError, PublicationError, OSError, ValueError) as error:
+            causes = list(_causes(error))
+            if full := next((cause for cause in causes if disk_full(cause)), None):
+                raise full
+            # One busy moment is tried again before anything is downloaded.
+            if last or not any(isinstance(cause, subprocess.TimeoutExpired) for cause in causes):
+                return False
+    return False
 
 
 def install_office(say: Tell = tell) -> dict:
@@ -179,6 +209,9 @@ def install_office(say: Tell = tell) -> dict:
         if _works():
             return ready(False)
         fetch(PACKAGE, package, room=UNPACKED, say=say)
+        # A package that was already here was not asked for its room.
+        if shutil.disk_usage(package.parent).free < UNPACKED:
+            raise Refusal("DOWNLOAD_NO_ROOM", f"Per scaricare {PACKAGE.name} servono {UNPACKED / 1e9:.1f} GB liberi sul disco: libera spazio, poi riprova.".replace(".0 GB", ",0 GB"))
         try:
             unpack(package, office_directory(), say)
         except (OSError, subprocess.SubprocessError) as error:

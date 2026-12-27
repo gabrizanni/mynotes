@@ -87,7 +87,7 @@ export function SetupStatus({ defaultOpen = false }: { defaultOpen?: boolean }) 
   // On Windows the downloads come last, when the rest is there.
   const downloads = setup.phase === "complete" ? [speech, office] : [];
   const running = downloads.find((download) => download.state === "downloading");
-  const phase = downloads.some((download) => download.state === "failed") ? "failed" : running ? "running" : setup.phase;
+  const phase = running ? "running" : downloads.some((download) => download.state === "failed") ? "failed" : setup.phase;
   const percent = running ? downloadPercent(running) : null;
   const icon = phase === "failed" ? CircleAlert : phase === "waiting" ? WifiOff : phase === "complete" ? CircleCheck : Download;
   const tone = phase === "failed" ? styles.statusProblem : phase === "complete" ? styles.statusDone : undefined;

@@ -20,7 +20,7 @@ from .utils import atomic_json_write, file_sha256
 from .workspace import Workspace
 
 def runtime_home() -> Path:
-    return Path(os.environ.get("MYNOTES_HOME", str(default_runtime_home()))).expanduser()
+    return Path(os.environ.get("MYNOTES_HOME") or default_runtime_home()).expanduser()  # Empty is not the current folder.
 
 
 def _managed_registry() -> tuple[dict[str, Any], str | None]:

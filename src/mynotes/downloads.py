@@ -62,7 +62,7 @@ def _receive(url: str, item: Published, part: Path, say: Tell) -> None:
         if source.status == 206 and done and source.headers.get("Content-Range") == f"bytes {done}-{item.size - 1}/{item.size}":
             mode = "ab"
         # The page where a hotel or a university asks to sign in answers 200 too: it must not take the place of what came before.
-        elif source.status == 200 and source.headers.get("Content-Length", str(item.size)) == str(item.size):
+        elif source.status == 200 and source.headers.get("Content-Length", "" if done else str(item.size)) == str(item.size):
             done, mode = 0, "wb"
         else:
             raise _Lost(f"unexpected answer {source.status}")
