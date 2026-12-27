@@ -65,6 +65,7 @@ it.CaptureNotRemoved=Il registratore di MyNotes non si è potuto togliere. Riavv
 ; keeps its room, the version of the old one stays beside the new, and so does the interface of the earlier candidates.
 Type: filesandordirs; Name: "{app}\desktop"
 Type: filesandordirs; Name: "{app}\runtime"
+Type: filesandordirs; Name: "{app}\licenses"
 
 [Files]
 Source: "{#StageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs

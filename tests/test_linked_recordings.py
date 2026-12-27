@@ -16,6 +16,7 @@ from mynotes.ingestion import discover_recordings
 from mynotes.serve_watch import Watcher
 from mynotes.utils import atomic_json_write
 from mynotes.workspace import Workspace
+from test_audio_types import READY
 from test_path_links import _create_alias
 
 
@@ -38,6 +39,10 @@ def folders(tmp_path):
 def make_audio(path, *, seconds=0.2):
     path.parent.mkdir(parents=True, exist_ok=True)
     codec = {'.mp3': 'libmp3lame', '.m4a': 'aac'}.get(path.suffix, 'pcm_s16le')
+    if READY and codec == 'libmp3lame':
+        shutil.copyfile(Path(READY) / 'tone.mp3', path)
+        os.utime(path, (1_700_000_000, 1_700_000_000))
+        return path
     with av.open(str(path), 'w') as container:
         stream = container.add_stream(codec, rate=16000)
         frame = av.AudioFrame(format='s16', layout='mono', samples=int(16000 * seconds))

@@ -8,16 +8,22 @@ MyNotes incorporates or interacts with the following open-source software librar
 - **Project URL:** https://github.com/pypdfium2-team/pypdfium2
 
 ## 2. PyAV (FFmpeg)
-- **License:** BSD 3-Clause (PyAV wrapper). The binary wheels published on PyPI include FFmpeg
-  (LGPL-3.0-or-later as configured) built with **x264 and x265, which are GPL-2.0-or-later**, together with
-  LAME (LGPL-2.0-or-later), libiconv (LGPL-2.1-or-later) and other libraries under permissive licenses.
+- **License:** BSD 3-Clause (PyAV wrapper), with FFmpeg's shared libraries inside: LGPL-2.1-or-later in the Windows
+  installer, as below. The wheels on PyPI also have x264 and x265, which are GPL-2.0-or-later.
 - **Description:** Pythonic bindings for the FFmpeg multimedia framework, used to read and convert audio.
 - **Project URL:** https://github.com/PyAV-Org/PyAV, https://github.com/PyAV-Org/pyav-ffmpeg and https://ffmpeg.org
-- **Who distributes what:** the **Windows installer** carries these libraries, unmodified. Because of x264 and
-  x265, that installer as a whole is distributed under GPL-3.0-or-later; MyNotes' own code stays MIT. The
-  license texts are in [`licenses/`](licenses/), and the corresponding source of every release with the
-  installer is in the same release, as `MyNotes-third-party-sources-av-16.1.0.tar`. The Mac and Linux packages
-  do not carry PyAV: setup downloads it from PyPI onto your computer.
+- **In the Windows installer:** PyAV 16.1.0 and FFmpeg 8.0.4, both unmodified, compiled by
+  [`windows/setup/build_pyav.py`](https://github.com/gabrizanni/mynotes/blob/main/windows/setup/build_pyav.py) without
+  FFmpeg's GPL and non-free parts and without any other library: no x264, x265, LAME or libiconv. FFmpeg's seven
+  libraries (`avcodec`, `avdevice`, `avfilter`, `avformat`, `avutil`, `swresample`, `swscale`) are separate DLLs in
+  `runtime/Lib/site-packages/av.libs`: you can replace them with your own build of the same version. The text of the
+  license is in [`licenses/LGPL-2.1.txt`](licenses/LGPL-2.1.txt). The corresponding source, with the recipe that
+  compiles it, is in the same release as the installer, as `MyNotes-third-party-sources-ffmpeg-8.0.4.tar`.
+  FFmpeg is based in part on the work of the Independent JPEG Group: its `jfdctfst.c`, `jfdctint_template.c` and
+  `jrevdct.c` come from libjpeg, changed by FFmpeg as that source shows.
+- **Installers up to 0.5.5** carried the wheel from PyPI, and with x264 and x265 they were distributed as a whole under
+  GPL-3.0-or-later. Their source is `MyNotes-third-party-sources-av-16.1.0.tar`, in the same release.
+- **Mac and Linux packages** do not carry PyAV: setup downloads it from PyPI onto your computer.
 
 ## 3. Pillow
 - **License:** HPND License (Historical Permission Notice and Disclaimer) / PIL Software License
@@ -34,6 +40,15 @@ MyNotes incorporates or interacts with the following open-source software librar
 - **Description:** Python library for creating and updating PowerPoint (.pptx) presentations.
 - **Project URL:** https://github.com/scanny/python-pptx
 
+## 6. lxml
+- **License:** BSD 3-Clause, with libxml2, libxslt and zlib (MIT and zlib licenses) and GNU libiconv 1.17
+  (LGPL-2.1-or-later) linked inside its wheel for Windows.
+- **Description:** Reads and writes the XML inside Word and PowerPoint files, for python-docx and python-pptx.
+- **Project URL:** https://github.com/lxml/lxml
+- **In the Windows installer:** lxml 6.1.3 as published on PyPI. The text of libiconv's license is in
+  [`licenses/LGPL-2.1.txt`](licenses/LGPL-2.1.txt). The source of libiconv and of what is linked with it, to compile the
+  module again with another libiconv, is in `MyNotes-third-party-sources-ffmpeg-8.0.4.tar` too.
+
 ## Calendar runtime
 
 - icalendar 7.3.0: BSD-2-Clause; https://github.com/collective/icalendar
@@ -45,7 +60,8 @@ MyNotes incorporates or interacts with the following open-source software librar
 
 Dependency distributions retain their license files in the installed environment.
 The user can replace or modify these Python libraries; they are not compiled into
-the native recorder. MyNotes does not alter their license terms.
+the native recorder. MyNotes does not alter their license terms. LGPL-3.0 is written as additions to GPL-3.0: only for
+this are both texts in [`licenses/`](licenses/).
 
 ## Setup and local transcription runtime
 

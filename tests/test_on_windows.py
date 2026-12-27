@@ -112,7 +112,7 @@ def test_a_windows_update_leaves_nothing_of_the_version_before():
     """The app reads the version from `mynotes-<version>.dist-info`: with the old one still there it would ask for an update for ever."""
     script = (Path(__file__).parents[1] / "windows/setup/MyNotes.iss").read_text(encoding="utf-8")
     removed = re.findall(r'^Type: filesandordirs; Name: "\{app\}\\(.+)"$', script.partition("[InstallDelete]")[2].partition("[Files]")[0], re.MULTILINE)
-    assert removed == ["desktop", "runtime"]
+    assert removed == ["desktop", "runtime", "licenses"]
     prepare = script.partition("function PrepareToInstall")[2].partition("\nend;")[0]
     assert prepare.index("MaintainCapture('quiesce'") < prepare.index("EngineIsRunning")
 

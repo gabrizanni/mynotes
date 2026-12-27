@@ -3,14 +3,18 @@ name: Windows internal candidate
 on:
   pull_request:
     branches: [develop, main]
-    paths: ['windows/**', 'src/**', 'desktop/src-tauri/**', 'desktop/package-lock.json', 'uv.lock', 'pyproject.toml', '.github/workflows/windows-candidate.yml']
+    paths: ['windows/**', 'src/**', 'desktop/src-tauri/**', 'desktop/package-lock.json', 'uv.lock', 'pyproject.toml', '.github/workflows/windows-candidate.yml', '.github/workflows/pyav-windows.yml']
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
+  pyav:
+    uses: ./.github/workflows/pyav-windows.yml
+
   windows-x64-package:
+    needs: pyav
     runs-on: windows-2025
     timeout-minutes: 110
     env:
@@ -65,6 +69,12 @@ jobs:
           if ($result.ExitCode -ne 0) { throw "Inno Setup exited $($result.ExitCode)" }
           "MYNOTES_INNO=$install" >> $env:GITHUB_ENV
 
+      - name: Get PyAV without GPL parts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: pyav-windows-wheel
+          path: ${{ runner.temp }}/pyav-wheel
+
       - name: Build and verify unsigned candidate
         shell: pwsh
         run: |
@@ -85,7 +95,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           curl.exe --fail --silent --show-error --location --retry 3 'https://raw.githubusercontent.com/alibaba-damo-academy/3D-Speaker/b6ea24f428a178c02b7ef9d6900569050448c8a1/LICENSE' --output $embeddingLicense
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          uv run --locked python windows/setup/build_candidate.py --iscc "$env:MYNOTES_INNO/ISCC.exe" --whisper-zip $whisper --whisper-license $whisperLicense --segmentation-tar $segmentation --embedding-model $embedding --embedding-license $embeddingLicense --output $out
+          $pyav = (Get-ChildItem (Join-Path $env:RUNNER_TEMP 'pyav-wheel') -Filter '*.whl').FullName
+          uv run --locked python windows/setup/build_candidate.py --iscc "$env:MYNOTES_INNO/ISCC.exe" --whisper-zip $whisper --whisper-license $whisperLicense --segmentation-tar $segmentation --embedding-model $embedding --embedding-license $embeddingLicense --pyav-wheel $pyav --output $out
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "MYNOTES_WINDOWS_ARTIFACT=$out" >> $env:GITHUB_ENV
 
@@ -305,12 +316,14 @@ jobs:
           Register-ScheduledTask -TaskName $taskName -Action $action -Principal $principal -Force | Out-Null
           Disable-ScheduledTask -TaskName $taskName | Out-Null
 
-          # What an earlier candidate leaves: its interface, the Start menu link to it and the version of its engine.
+          # What an earlier candidate leaves: its interface, the Start menu link to it, the version of its engine and x264.
           if ($shell.CreateShortcut($link).TargetPath -ne $program) { throw 'The Start menu does not open the app' }
           $old = "$app\desktop\MyNotes.Desktop.exe"
           $oldVersion = "$app\runtime\Lib\site-packages\mynotes-0.4.0.dist-info"
+          $oldLibrary = "$app\runtime\Lib\site-packages\av.libs\libx264-165-11f58e196647ac55063ea2b47126f2a6.dll"
           Move-Item $program $old
           New-Item -ItemType Directory $oldVersion | Out-Null
+          New-Item -ItemType File $oldLibrary | Out-Null
           $shortcut = $shell.CreateShortcut($link)
           $shortcut.TargetPath = $old
           $shortcut.Save()
@@ -326,7 +339,7 @@ jobs:
               !(Test-Path "$office\program\resource\common\fonts\opens___.ttf") -or !(Test-Path "$office\program\soffice.com")) { throw 'The update did not move LibreOffice' }
           if ((& "$app\runtime\mynotes.exe" install-word-renderer --json | ConvertFrom-Json).downloaded) { throw 'The LibreOffice of the earlier version was not used' }
           if ((Get-ScheduledTask -TaskName $taskName).State -ne 'Disabled') { throw 'The update changed the Capture task' }
-          if ((Test-Path $old) -or (Test-Path $oldVersion)) { throw 'The update left parts of the earlier candidate' }
+          if ((Test-Path $old) -or (Test-Path $oldVersion) -or (Test-Path $oldLibrary)) { throw 'The update left parts of the earlier candidate' }
           $targets = @(Get-ChildItem (Split-Path $link) -Filter '*.lnk' | ForEach-Object { $shell.CreateShortcut($_.FullName).TargetPath })
           if ($targets.Count -ne 1 -or $targets[0] -ne $program) { throw "The Start menu opens: $targets" }
           $check = Start-Process $program -ArgumentList '--self-check' -Wait -PassThru
