@@ -30,7 +30,9 @@ export const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms))
 /** What a program gets when it is opened from the Start menu: none of what the runner adds. */
 function student(): NodeJS.ProcessEnv {
   const names = ["ALLUSERSPROFILE", "APPDATA", "COMPUTERNAME", "ComSpec", "HOMEDRIVE", "HOMEPATH", "LOCALAPPDATA", "NUMBER_OF_PROCESSORS", "OS", "PATHEXT", "PROCESSOR_ARCHITECTURE",
-    "ProgramData", "ProgramFiles", "ProgramFiles(x86)", "PUBLIC", "SystemDrive", "SystemRoot", "TEMP", "TMP", "USERDOMAIN", "USERNAME", "USERPROFILE", "windir"];
+    "ProgramData", "ProgramFiles", "ProgramFiles(x86)", "PUBLIC", "SystemDrive", "SystemRoot", "TEMP", "TMP", "USERDOMAIN", "USERNAME", "USERPROFILE", "windir",
+    // Set only where a walk serves its own list of releases (self-update.spec.ts).
+    "MYNOTES_UPDATE_URL"];
   const root = process.env.SystemRoot ?? "C:\\Windows";
   const path = [`${root}\\system32`, root, `${root}\\System32\\Wbem`, `${root}\\System32\\WindowsPowerShell\\v1.0`].join(";");
   return { ...Object.fromEntries(names.map((name) => [name, process.env[name]])), PATH: path };

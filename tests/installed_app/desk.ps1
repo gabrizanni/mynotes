@@ -1,7 +1,8 @@
 # The desktop of Windows for the walk (desktop/tests/installed/app.ts): what a hand does outside the page, and what an eye sees there.
 #   pwsh desk.ps1 -Do shot -Value picture.png
+# `processes`, `controls`, `press` and `accept` are for another program than MyNotes, named in -Value: the installer it opens.
 param(
-    [Parameter(Mandatory)][ValidateSet('shot', 'window', 'front', 'close', 'choose', 'keys', 'tray', 'documents', 'screen', 'fresh', 'quit')][string]$Do,
+    [Parameter(Mandatory)][ValidateSet('shot', 'window', 'front', 'close', 'choose', 'keys', 'tray', 'documents', 'screen', 'fresh', 'quit', 'processes', 'controls', 'press', 'accept')][string]$Do,
     [string]$Value = '',
     [string]$Other = ''
 )
@@ -64,6 +65,10 @@ function Get-Ours([string]$Class = '') {
     [Desk]::Windows() | Where-Object { $ids -contains [Desk]::Owner($_) -and (!$Class -or [Desk]::Class($_) -eq $Class) }
 }
 function Get-Main { Get-Ours | Where-Object { [Desk]::IsWindowVisible($_) -and [Desk]::Title($_) -eq 'MyNotes' } | Select-Object -First 1 }
+function Get-Named([string]$Name) {
+    $ids = @(Get-Process -Name $Name -ErrorAction SilentlyContinue | ForEach-Object Id)
+    [Desk]::Windows() | Where-Object { $ids -contains [Desk]::Owner($_) -and [Desk]::IsWindowVisible($_) }
+}
 function Wait-For([scriptblock]$What, [string]$Name, [int]$Seconds = 20) {
     for ($at = 0; $at -lt $Seconds * 5; $at++) { $found = & $What; if ($found) { return $found }; Start-Sleep -Milliseconds 200 }
     throw "There is no $Name"
@@ -163,6 +168,39 @@ switch ($Do) {
         if ($answer -ne 0) { throw "This screen has no ${Value}: $answer" }
     }
     'quit' { Stop-Everything }
+    'processes' {
+        $found = @(Get-CimInstance Win32_Process | Where-Object Name -like $Value | ForEach-Object {
+            @{ id = [int]$_.ProcessId; parent = [int]$_.ParentProcessId; name = $_.Name; command = "$($_.CommandLine)" } })
+        ConvertTo-Json -InputObject $found -Compress
+    }
+    'controls' {
+        # For the log: the windows of the program and what is written in them.
+        foreach ($window in Get-Named $Value) {
+            "$([Desk]::Class($window)) '$([Desk]::Title($window))'"
+            [Desk]::Inside($window) | Where-Object { [Desk]::IsWindowVisible($_) -and [Desk]::Title($_) } | ForEach-Object { "  $([Desk]::Class($_)) '$([Desk]::Title($_))'" }
+        }
+    }
+    'press' {
+        # A real click on the button that says `$Other, as the student does it. Nothing is written while it is not there.
+        foreach ($window in Get-Named $Value) {
+            $button = [Desk]::Inside($window) | Where-Object { [Desk]::IsWindowVisible($_) -and ([Desk]::Title($_) -replace '&', '') -eq $Other } | Select-Object -First 1
+            if (!$button) { continue }
+            $front = [Desk]::GetForegroundWindow()
+            $said = "'$([Desk]::Title($window))'; in front before the click: '$([Desk]::Title($front))' [$([Desk]::Class($front))]"
+            [Desk]::keybd_event(0x12, 0, 0, [IntPtr]::Zero); [Desk]::keybd_event(0x12, 0, 2, [IntPtr]::Zero)
+            [Desk]::SetForegroundWindow($window) | Out-Null
+            Start-Sleep -Milliseconds 500
+            $rect = New-Object Desk+Rect
+            [Desk]::GetWindowRect($button, [ref]$rect) | Out-Null
+            Invoke-Click ([int](($rect.Left + $rect.Right) / 2)) ([int](($rect.Top + $rect.Bottom) / 2))
+            Write-Output $said
+            break
+        }
+    }
+    'accept' {
+        # The first button of a question of the installer (a task dialog: TDM_CLICK_BUTTON, IDOK), when its words are not to be found.
+        Get-Named $Value | Where-Object { [Desk]::Class($_) -eq '#32770' } | ForEach-Object { [Desk]::PostMessage($_, 0x466, [IntPtr]1, [IntPtr]::Zero) | Out-Null }
+    }
     'fresh' {
         # A computer that never had MyNotes open; `$Other` are the folders to keep, such as the speech model.
         Stop-Everything

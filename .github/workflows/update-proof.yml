@@ -1,0 +1,146 @@
+name: Update proof
+
+# A real proof, on computers of GitHub, that MyNotes updates itself. A list of releases on 127.0.0.1 offers 9.9.9.
+# Windows: the installer that "Windows internal candidate" builds for this commit is installed, the installed app is
+# driven through its own buttons (desktop/tests/installed/self-update.spec.ts) and the installer that it opens must
+# still run after MyNotes has closed. Mac: the engine of this commit downloads a disk image and opens it
+# (tests/installed_app/update_mac.py). For the branch test/app-windows-update, which is never merged.
+
+on:
+  push:
+    branches: ["test/app-windows-update"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: update-proof-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Windows, the installed app
+    runs-on: windows-2025
+    timeout-minutes: 130
+    permissions:
+      contents: read
+      actions: write # To start "Windows internal candidate" for this commit, when nothing else has.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - name: Install Playwright, without its browsers
+        working-directory: desktop
+        run: npm ci --ignore-scripts
+      - name: Wait for the installer of this commit, and download it
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PACKAGES_OF: ${{ github.sha }}
+          PACKAGES_BRANCH: ${{ github.ref_name }}
+        # "Windows internal candidate" does not start by itself on a push of this branch: it is started here when
+        # nothing else has. It uploads its installer some ten minutes in, long before it ends.
+        run: |
+          asked=0
+          for try in $(seq 1 180); do
+            if runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/windows-candidate.yml/runs?head_sha=$PACKAGES_OF&per_page=20" -q '.workflow_runs[] | "\(.id):\(.status)"'); then
+              going=0
+              for run in $runs; do
+                id=${run%:*}
+                found=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/artifacts?name=mynotes-windows-x64-internal" -q '[.artifacts[] | select(.expired | not)] | length') || found=0
+                if [ "$found" != 0 ]; then
+                  echo "the installer of run $id"
+                  gh run download "$id" -n mynotes-windows-x64-internal -D packages
+                  ls -la packages
+                  exit 0
+                fi
+                if [ "${run#*:}" != completed ]; then going=1; fi
+              done
+              # Two minutes for a run that somebody else starts, then five for the one started here to appear.
+              if [ "$going" = 0 ] && [ "$try" -ge 4 ]; then
+                if [ "$asked" = 0 ]; then
+                  echo "starting Windows internal candidate on $PACKAGES_BRANCH"
+                  gh workflow run windows-candidate.yml --ref "$PACKAGES_BRANCH"
+                  asked=$try
+                elif [ $((try - asked)) -ge 10 ]; then
+                  echo "::error::Windows internal candidate made no installer of $PACKAGES_OF: see its run"
+                  exit 1
+                fi
+              fi
+            fi
+            sleep 30
+          done
+          echo "::error::no installer of $PACKAGES_OF after 90 minutes"
+          exit 1
+      - name: Install MyNotes from its installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $log = "$env:RUNNER_TEMP\install.log"
+          $setup = (Get-ChildItem packages -Filter *.exe).FullName
+          $result = Start-Process $setup -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/LOG=`"$log`"") -Wait -PassThru
+          if ($result.ExitCode -ne 0) { Get-Content $log -Tail 40; throw "Installation failed: $($result.ExitCode)" }
+          $installed = Join-Path $env:LOCALAPPDATA 'Programs\MyNotes'
+          & "$installed\runtime\python.exe" -I -c "import mynotes.app_update"
+          if ($LASTEXITCODE -ne 0) { throw 'The installed MyNotes has no update in it: the branch does not hold the feature' }
+          "MYNOTES_INSTALLED=$installed" >> $env:GITHUB_ENV
+          "MYNOTES_SETUP=$setup" >> $env:GITHUB_ENV
+      - name: Open the page of the app to its driver
+        # The policy of Windows for the DevTools of a WebView2, as in installed-app-windows.yml.
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          New-Item $policy -Force | Out-Null
+          New-ItemProperty $policy -Name 'mynotes-desktop.exe' -Value '--remote-debugging-port=9222' -PropertyType String -Force | Out-Null
+      - name: MyNotes updates itself, through its own buttons
+        shell: pwsh
+        working-directory: desktop
+        timeout-minutes: 25
+        run: |
+          $env:MYNOTES_WALK = "$env:RUNNER_TEMP\walk"
+          npx playwright test -c tests/installed/playwright.config.ts self-update.spec.ts
+          exit $LASTEXITCODE
+      - name: Keep what the app wrote in its log
+        if: always()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\walk" | Out-Null
+          Copy-Item "$env:LOCALAPPDATA\io.github.gabrizanni.mynotes.desktop\logs" "$env:RUNNER_TEMP\walk\app-log" -Recurse -ErrorAction SilentlyContinue
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: update-proof-windows
+          path: ${{ runner.temp }}/walk
+          retention-days: 7
+
+  mac:
+    name: Mac, the engine
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
+        with:
+          version: "0.12.15"
+          python-version: "3.12"
+      - name: Install locked dependencies
+        run: uv sync --locked
+      - name: MyNotes 9.9.9 is found, downloaded, checked and opened
+        timeout-minutes: 10
+        run: uv run python tests/installed_app/update_mac.py "$RUNNER_TEMP/proof"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: update-proof-mac
+          path: |
+            ${{ runner.temp }}/proof/*.png
+            ${{ runner.temp }}/proof/*.txt
+          retention-days: 7
