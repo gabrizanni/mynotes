@@ -31,8 +31,6 @@ type Check = DoctorReport["checks"][string] | undefined;
 
 const lastJob = ({ jobs }: AppState, id: DownloadId): Job | null => jobs.order.map((job) => jobs.byId[job]).find((job) => job?.kind === KINDS[id]) ?? null;
 
-export const isDownloading = (id: DownloadId) => (state: AppState): boolean => lastJob(state, id)?.state === "running";
-
 /** `checking`: the setup check is being read again, and what it said before may be old. */
 export function downloadState(id: DownloadId, check: Check, last: Job | null, checking: boolean): DownloadState | null {
   if (last?.state === "running") return "downloading";
