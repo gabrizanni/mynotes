@@ -129,6 +129,63 @@ describe("a computer that is not ready", () => {
   });
 });
 
+describe("an assistant that is not installed", () => {
+  it("has its steps in the settings, and they go once it is found", async () => {
+    let status = "missing";
+    const command = "curl -fsSL https://antigravity.google/cli/install.sh | bash";
+    const { app } = mockApp("default", {
+      now: NOW,
+      answers: {
+        "provider.status": () => ({ exitCode: 0, data: { provider: "claude", status, install_url: "https://code.claude.com/docs/en/setup", install_command: command } }),
+      },
+    });
+    await loadAll(app);
+    render(
+      <StoreProvider value={app}>
+        <I18nProvider lang="it">
+          <SettingsPage route={{ name: "settings", section: "assistant" }} />
+        </I18nProvider>
+      </StoreProvider>,
+    );
+    expect(await screen.findByRole("heading", { name: "Installa Claude Code" })).toBeTruthy();
+    expect(screen.getByText(/L'app e il sito di Claude Code non bastano/)).toBeTruthy();
+    expect(screen.getByText(command)).toBeTruthy();
+    status = "login_required";
+    window.dispatchEvent(new Event("focus"));
+    expect(await screen.findByRole("button", { name: "Accedi" })).toBeTruthy();
+    expect(screen.queryByText(command)).toBeNull();
+  });
+});
+
+describe("an assistant for the notes alone", () => {
+  it("can be signed in to from here, like the main one", async () => {
+    const preferences = structuredClone(preferencesFixture) as { data: { default: object; overrides: object } };
+    preferences.data.default = { provider: "codex", model: "", effort: "" };
+    preferences.data.overrides = { chat: null, notes: { provider: "claude", model: "", effort: "" } };
+    const { app } = mockApp("default", {
+      now: NOW,
+      fixtures: { "preferences.get": preferences },
+      answers: {
+        "provider.status": (params) => {
+          const { provider } = params as { provider: string };
+          return { exitCode: 0, data: { provider, status: provider === "claude" ? "login_required" : "ready" } };
+        },
+      },
+    });
+    await loadAll(app);
+    const call = vi.spyOn(app.rpc, "call");
+    render(
+      <StoreProvider value={app}>
+        <I18nProvider lang="it">
+          <SettingsPage route={{ name: "settings", section: "assistant" }} />
+        </I18nProvider>
+      </StoreProvider>,
+    );
+    await userEvent.setup({ delay: null }).click(await screen.findByRole("button", { name: "Accedi" }));
+    expect(call).toHaveBeenCalledWith("provider.login", { provider: "claude" });
+  });
+});
+
 describe("thinking depth", () => {
   it("states the only level of a model, without a control that cannot change anything", async () => {
     await open("assistant", { status: "unverified" });

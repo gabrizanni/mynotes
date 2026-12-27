@@ -19,7 +19,7 @@ export const today = {
     stopBody: "Audio stays on this computer.",
     stopWaitingBody: "The microphone went away. MyNotes keeps trying until the end: reconnect it, or stop here and keep what was recorded.",
     fixMic: "Open Privacy settings",
-    fixMicBody: "Microphone is off for MyNotes Capture.",
+    fixMicBody: "The microphone is off for MyNotes Capture, the Recorder of MyNotes.",
     fixRecorder: "Restart recorder",
     fixRecorderBody: "The recorder isn't running. Scheduled lessons won't be recorded.",
     restarted: "The recorder is running again.",

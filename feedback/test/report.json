@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "id": "0123456789abcdef",
+  "createdAt": "2026-12-20T10:02:00Z",
+  "kind": "problem",
+  "text": "Il Word non si apre: perché? 🙂\nGrazie",
+  "email": "chi@example.org",
+  "technical": {
+    "app": "0.5.3",
+    "engine": "0.5.3",
+    "system": "macOS 15.5",
+    "arch": "arm64",
+    "language": "it",
+    "screen": "settings/diagnostics",
+    "checks": [{ "name": "word", "status": "missing", "code": "PROGRAM_MISSING" }],
+    "assistant": { "chat": { "provider": "claude", "model": null }, "notes": null },
+    "failures": [{ "what": "notes.run", "status": "FAILED", "code": "quota_exhausted", "at": "2026-12-20T10:00:00Z" }],
+    "errors": [{ "kind": "error", "name": "TypeError", "code": null, "message": "undefined is not a function", "where": "index-Bx1.js:3:4211", "at": "2026-12-20T10:01:00Z" }]
+  }
+}

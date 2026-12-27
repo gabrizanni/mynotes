@@ -14,6 +14,31 @@ describe("Copy report redaction", () => {
     expect(redactText("/usr/bin/soffice")).toBe("/usr/bin/soffice");
   });
 
+  // Every one of these left a surname in the report.
+  it.each([
+    [["C:", "Users", "Mario Rossi", "Documents", "a.docx"].join("\\"), "~\\Documents\\a.docx"],
+    [["C:", "Users", "Mario Rossi"].join("\\"), "~"],
+    [["C:", "Users", "Mario Rossi", "Documents"].join("\\\\"), "~\\\\Documents"],
+    [["D:", "Users", "Mario Rossi", "Documents"].join("/"), "~/Documents"],
+    [["c:", "users", "Anna Maria D'Angelo", "x.txt"].join("\\"), "~\\x.txt"],
+    [["C:", "Documents and Settings", "Mario Rossi", "x.txt"].join("\\"), "~\\x.txt"],
+    [["", "", "server", "Studenti", "Mario Rossi", "x.txt"].join("\\"), "~\\x.txt"],
+    [["", "Users", "Mario Rossi", "Library", "x.log"].join("/"), "~/Library/x.log"],
+    [["", "home", "mario rossi", "x.log"].join("/"), "~/x.log"],
+    [["", "var", "home", "mario rossi", "x.log"].join("/"), "~/x.log"],
+    [["", "run", "media", "mario rossi", "USB", "x.log"].join("/"), "~/USB/x.log"],
+  ])("removes a name with spaces: %s", (path, clean) => {
+    expect(redactText(path)).toBe(clean);
+    expect(redactText(`Non trovo «${path}»: controlla.`)).not.toMatch(/mario|rossi|angelo/i);
+    expect(redactText(`"${path}" is gone`)).toBe(`"${clean}" is gone`);
+    expect(redactText(`Not in ${path}\nnext line`)).toBe(`Not in ${clean}\nnext line`);
+  });
+
+  it("keeps where a program is", () => {
+    const word = ["C:", "Program Files", "LibreOffice", "program", "soffice.exe"].join("\\");
+    expect(redactText(`Found ${word}`)).toBe(`Found ${word}`);
+  });
+
   it("keeps only the host of calendar links", () => {
     expect(redactText("https://calendar.google.com/calendar/ical/private-abc123/basic.ics")).toBe("https://calendar.google.com/…");
     expect(redactText("webcal://timetable.example.edu/feed?token=secret")).toBe("webcal://timetable.example.edu/…");

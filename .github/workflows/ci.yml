@@ -29,6 +29,10 @@ jobs:
       - name: Run tests
         run: uv run pytest
 
+      - name: Test the service that receives the reports
+        working-directory: feedback
+        run: node --test
+
       - name: Check native Capture behavior
         run: uv run python scripts/test_capture_native.py
 

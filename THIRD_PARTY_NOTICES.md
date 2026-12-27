@@ -8,9 +8,16 @@ MyNotes incorporates or interacts with the following open-source software librar
 - **Project URL:** https://github.com/pypdfium2-team/pypdfium2
 
 ## 2. PyAV (FFmpeg)
-- **License:** BSD 3-Clause (PyAV wrapper) / GNU Lesser General Public License (LGPL) v2.1+ (FFmpeg libraries)
-- **Description:** Pythonic bindings for the FFmpeg multimedia framework, used for optional local audio clipping and format conversion fallback.
-- **Project URL:** https://github.com/PyAV-Org/PyAV and https://ffmpeg.org
+- **License:** BSD 3-Clause (PyAV wrapper). The binary wheels published on PyPI include FFmpeg
+  (LGPL-3.0-or-later as configured) built with **x264 and x265, which are GPL-2.0-or-later**, together with
+  LAME (LGPL-2.0-or-later), libiconv (LGPL-2.1-or-later) and other libraries under permissive licenses.
+- **Description:** Pythonic bindings for the FFmpeg multimedia framework, used to read and convert audio.
+- **Project URL:** https://github.com/PyAV-Org/PyAV, https://github.com/PyAV-Org/pyav-ffmpeg and https://ffmpeg.org
+- **Who distributes what:** the **Windows installer** carries these libraries, unmodified. Because of x264 and
+  x265, that installer as a whole is distributed under GPL-3.0-or-later; MyNotes' own code stays MIT. The
+  license texts are in [`licenses/`](licenses/), and the corresponding source of every release with the
+  installer is in the same release, as `MyNotes-third-party-sources-av-16.1.0.tar`. The Mac and Linux packages
+  do not carry PyAV: setup downloads it from PyPI onto your computer.
 
 ## 3. Pillow
 - **License:** HPND License (Historical Permission Notice and Disclaimer) / PIL Software License
@@ -93,8 +100,10 @@ the native recorder. MyNotes does not alter their license terms.
   [desktop/THIRD_PARTY.md](desktop/THIRD_PARTY.md), generated from the lock files with the
   license each package declares. Most are MIT or Apache-2.0. cssparser, dtoa-short,
   option-ext and selectors are MPL-2.0, unmodified, with sources on crates.io.
-- The AppImage also copies system libraries, such as WebKitGTK and GTK, from the machine
-  that builds it. Their list and licenses are to be verified on the built file.
+- The AppImage also copies system libraries, such as WebKitGTK, GTK and GStreamer (mostly LGPL),
+  unmodified, from the Ubuntu system that builds it. The copyright and license file of each package is
+  inside the AppImage, under `usr/share/doc/`; their source is in
+  [Ubuntu's archive](https://packages.ubuntu.com) (`apt-get source <package>`).
 
 Provider CLIs are external installations managed by their publishers. They are
 not bundled into MyNotes, and their terms are separate from the MyNotes MIT

@@ -1,0 +1,63 @@
+.form {
+  display: grid;
+  gap: var(--space-5);
+}
+
+.note {
+  font: var(--text-small);
+  color: var(--color-text-muted);
+}
+
+/* The report as it is sent: every character, so it wraps instead of hiding. */
+.report {
+  position: relative;
+  max-height: 280px;
+  margin: 0;
+  padding: var(--space-3);
+  overflow: auto;
+  border: 1px solid var(--color-border-hairline);
+  border-radius: var(--radius-inner);
+  background: var(--color-bg-sunken);
+  font: var(--text-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.waiting {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border-hairline);
+  border-radius: var(--radius-card);
+}
+
+.waitingHead,
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.waitingTitle {
+  font: var(--text-heading);
+}
+
+.rows {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.excerpt {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font: var(--text-body);
+  color: var(--color-text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

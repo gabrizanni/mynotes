@@ -16,6 +16,7 @@ import type { ChipKind } from "../../components/StatusChip";
 import type { CaptureDashboard, CaptureEvent, CaptureSession, Library } from "../../rpc";
 import { isTranscribed, lectureIdOf, leftCalendar, lessonOfEvent, needsAudio, needsCourse, pastRecording, recordingsOf } from "../../rpc/lessons";
 import { attempts, failedAttempt, liveRecording, liveStatus } from "../../rpc/recorder";
+import type { NameRule } from "../../state/slices/capture";
 
 const MINUTE = 60_000;
 const HOUR = 3_600_000;
@@ -355,6 +356,8 @@ export type NotRecorded =
   | "otherLesson"
   /** Left out here, by the student. */
   | "excluded"
+  /** Its calendar has it, but it is not of a course: only lessons are recorded. */
+  | "notALesson"
   /** Cancelled in its calendar. */
   | "cancelled"
   /** No longer in its calendar. */
@@ -377,6 +380,8 @@ export interface CalendarLesson extends Timed {
   clash: boolean;
   /** Recorded all the same, but notes need a course. */
   needsCourse: boolean;
+  /** Still to come, and not recorded because it has no course: with one it is a lesson. */
+  notALesson: boolean;
   /** What to give a course to (`capture.assign`); null for a lesson whose course the calendar's own rules decide. */
   recordingId: string | null;
   /** Its calendar takes a rule for every event with a name. */
@@ -422,6 +427,7 @@ export function tintFor(courseCode: string | null, courseOrder: readonly string[
 
 function whyNot(event: CaptureEvent, all: readonly CaptureEvent[], dashboard: CaptureDashboard): NotRecorded | null {
   if (event.eligibility === "CANCELLED") {
+    if (event.reasonCode === "NOT_A_LESSON") return "notALesson";
     if (event.reasonCode === "LOCAL_EXCLUSION" || !event.recordingEnabled) return "excluded";
     return event.reasonCode === "SAME_LESSON" ? "sameLesson" : event.reasonCode === "OTHER_LESSON" ? "otherLesson" : "cancelled";
   }
@@ -510,8 +516,9 @@ export function calendarLessons({ dashboard, library, now }: LessonsInput): Cale
       timezone: event.timezone,
       clash,
       needsCourse: needsCourse(event, library, now),
+      notALesson: event.reasonCode === "NOT_A_LESSON" && start.getTime() > now.getTime(),
       recordingId: event.recordingID ?? null,
-      takesRules: source?.importMode === "all_timed",
+      takesRules: source?.importMode === "courses" || source?.importMode === "all_timed",
       excluded,
       live: isLive,
       plan: isLive || start.getTime() <= now.getTime() ? null : why === null ? { records: true } : { records: false, why },
@@ -531,19 +538,22 @@ export function calendarLessons({ dashboard, library, now }: LessonsInput): Cale
 /** The lessons that have no course and the same name as this one, itself included. The one being recorded has to end first. */
 export function sameName(lesson: CalendarLesson, lessons: readonly CalendarLesson[]): CalendarLesson[] {
   const name = titleKey(lesson.title);
-  return lessons.filter((other) => other.id === lesson.id || (other.needsCourse && !other.live && other.recordingId !== null && titleKey(other.title) === name));
+  return lessons.filter((other) => other.id === lesson.id || ((other.needsCourse || other.notALesson) && !other.live && other.recordingId !== null && titleKey(other.title) === name));
 }
 
 /** As `title_key` in capture_calendar.py: words alone, in small letters. */
 const titleKey = (title: string) => (title.normalize("NFKC").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).join(" ");
 
 /**
- * Whether the calendar can be told that this name is always one course. Its rule takes every lesson whose name
- * has these words, before the course it was recognized by: "Lab" would take "Statistics lab" too.
+ * How the calendar can be told that this name is always one course; null when it takes no rules. A rule on words
+ * takes every lesson that has them, before the course it was recognized by: "Lab" would take "Statistics lab" too,
+ * so there the rule is on the whole name.
  */
-export function nameMakesRule(lesson: CalendarLesson, lessons: readonly CalendarLesson[]): boolean {
+export function ruleOf(lesson: CalendarLesson, lessons: readonly CalendarLesson[]): NameRule | null {
   const name = titleKey(lesson.title);
-  return lesson.takesRules && name !== "" && !lessons.some((other) => titleKey(other.title) !== name && ` ${titleKey(other.title)} `.includes(` ${name} `));
+  if (!lesson.takesRules || name === "") return null;
+  const elsewhere = lessons.some((other) => titleKey(other.title) !== name && ` ${titleKey(other.title)} `.includes(` ${name} `));
+  return { match: lesson.title, ...(elsewhere ? { exact: true } : {}) };
 }
 
 /** The other lessons at the time of this one, which keep it from being recorded. */

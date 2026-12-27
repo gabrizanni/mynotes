@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import { NEW_COURSE_KEY, STORAGE_KEY } from "../../src/features/onboarding/storage";
-import { LANGS, ONBOARDING_SCENES, THEMES } from "./scenes";
+import { LANGS, ONBOARDING_SCENES, onSystem, THEMES } from "./scenes";
 
 for (const { lang, locale } of LANGS) {
   test.describe(`onboarding ${lang}`, () => {
@@ -17,6 +17,7 @@ for (const { lang, locale } of LANGS) {
           });
           await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
           await page.clock.setFixedTime(new Date(scene.time));
+          await onSystem(page, scene.os);
           const seed = scene.seed?.(lang) ?? null;
           await page.addInitScript(
             ([key, value]) => {

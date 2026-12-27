@@ -47,6 +47,8 @@ export function startSync({ store, rpc, actions }: AppStore, options: SyncOption
       if (wroteToWord(job)) void actions.library.refresh();
       // Whether the speech model is here now: MyNotes may have been closed and opened again since the download began.
       if (job?.kind === "setup") void actions.settings.loadDoctor(true);
+      // The student comes back from the browser: the settings no longer ask to sign in.
+      if (job?.kind === "login" && typeof job.request?.provider === "string") void actions.settings.checkProvider(job.request.provider);
     }),
   ];
 

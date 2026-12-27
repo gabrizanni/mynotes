@@ -140,8 +140,12 @@ export function buildItems(library: Library | null, courses: ReadonlyArray<{ cod
     };
   };
 
+  const besides = new Set((schedule.dashboard?.events ?? []).filter((event) => event.reasonCode === "NOT_A_LESSON").map((event) => event.id));
+  /** The dentist in a personal calendar: it is no lesson, and there is nothing of it to open. */
+  const onlyInCalendar = (lesson: LibraryLesson) =>
+    besides.size > 0 && lesson.event_ids.length > 0 && lesson.event_ids.every((id) => besides.has(id)) && lesson.recording_ids.length + lesson.transcript_ids.length === 0 && !lesson.in_course_word;
   for (const lesson of library.lessons ?? []) {
-    if (isLeftover(lesson)) continue;
+    if (isLeftover(lesson) || onlyInCalendar(lesson)) continue;
     const rows = lesson.recording_ids.map((id) => recordings.get(id)).filter((row): row is LibraryRecording => row !== undefined);
     const texts = lesson.transcript_ids.map((id) => transcripts.get(id)).filter((row): row is LibraryTranscript => row !== undefined);
     for (const row of rows) usedRecordings.add(row.id);

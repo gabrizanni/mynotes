@@ -1,0 +1,13 @@
+{
+  "data": {
+    "items": [
+      {
+        "id": "0123456789abcdef",
+        "createdAt": "2026-11-25T18:20:00Z",
+        "kind": "problem",
+        "text": "The recording of Microeconomics stopped after ten minutes.",
+        "report": "MyNotes · problem"
+      }
+    ]
+  }
+}

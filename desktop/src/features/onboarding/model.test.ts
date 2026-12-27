@@ -31,7 +31,6 @@ import {
   redirectFor,
   resumeRecord,
   resumeStep,
-  schedulePreview,
   segmentStates,
   setupView,
   shouldOpenOnboarding,
@@ -382,19 +381,6 @@ describe("validation", () => {
   it("proposes a period to the end of the semester", () => {
     expect(defaultPeriod(new Date(2026, 10, 26))).toEqual({ start: "2026-11-26", end: "2027-01-31" });
     expect(defaultPeriod(new Date(2027, 2, 2))).toEqual({ start: "2027-03-02", end: "2027-07-31" });
-  });
-});
-
-describe("previews", () => {
-  it("counts the calendar's lessons, clashes and courseless events", () => {
-    const events = [
-      { sourceID: "a", courseCode: "STAT", eligibility: "SCHEDULED" },
-      { sourceID: "a", courseCode: "STAT", eligibility: "CONFLICT" },
-      { sourceID: "a", courseCode: null, eligibility: "NEEDS_REVIEW" },
-      { sourceID: "a", courseCode: null, eligibility: "CANCELLED" },
-      { sourceID: "b", courseCode: null, eligibility: "SCHEDULED" },
-    ];
-    expect(schedulePreview(events, "a")).toEqual({ lessons: 3, clashes: 1, needCourse: 1 });
   });
 });
 

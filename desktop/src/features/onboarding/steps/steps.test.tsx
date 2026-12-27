@@ -74,7 +74,7 @@ describe("the assistant step", () => {
 
   it("announces the download when MyNotes is not installed yet", async () => {
     await open("assistant", { setup: "idle" });
-    expect(await screen.findByText(/starts the download, about 1 GB/)).toBeTruthy();
+    expect(await screen.findByText(/downloads what MyNotes needs, about \d GB/)).toBeTruthy();
     expect(screen.queryByText(/already installed/)).toBeNull();
   });
 });

@@ -9,6 +9,7 @@ import {
   type NotificationName,
   type NotificationParams,
 } from "./schema";
+import { keepFailure } from "./failures";
 import { requireDone } from "./outcome";
 import type { Transport } from "./transport";
 
@@ -47,29 +48,38 @@ export function createRpcClient(transport: Transport): RpcClient {
     for (const listener of listeners) listener(parsed.data);
   });
 
+  async function request<M extends MethodName>(method: M, ...args: ParamsArg<M>): Promise<MethodResult<M>> {
+    const spec = Object.hasOwn(methods, method) ? methods[method] : undefined;
+    if (!spec) throw new RpcError(method, RpcCode.MethodNotFound, `Unknown method ${method}`);
+    const params = spec.params.safeParse(args[0]);
+    if (!params.success) {
+      throw new RpcError(method, RpcCode.InvalidParams, "Invalid parameters", params.error.issues);
+    }
+    let raw: unknown;
+    try {
+      raw = await transport.request(method, params.data);
+    } catch (error) {
+      throw toRpcError(method, error);
+    }
+    const result = spec.result.safeParse(raw);
+    if (!result.success) {
+      throw new RpcError(method, RpcCode.InvalidResult, "The backend answered in an unexpected shape", result.error.issues);
+    }
+    // A job answers `{jobId}` now; its command's answer is checked when it ends (jobs.ts).
+    if (!Object.hasOwn(jobResults, method)) requireDone(method, params.data, result.data);
+    return result.data as MethodResult<M>;
+  }
+
   return {
     transport: transport.kind,
 
     async call<M extends MethodName>(method: M, ...args: ParamsArg<M>): Promise<MethodResult<M>> {
-      const spec = Object.hasOwn(methods, method) ? methods[method] : undefined;
-      if (!spec) throw new RpcError(method, RpcCode.MethodNotFound, `Unknown method ${method}`);
-      const params = spec.params.safeParse(args[0]);
-      if (!params.success) {
-        throw new RpcError(method, RpcCode.InvalidParams, "Invalid parameters", params.error.issues);
-      }
-      let raw: unknown;
       try {
-        raw = await transport.request(method, params.data);
+        return await request(method, ...args);
       } catch (error) {
-        throw toRpcError(method, error);
+        if (error instanceof RpcError) keepFailure(error);
+        throw error;
       }
-      const result = spec.result.safeParse(raw);
-      if (!result.success) {
-        throw new RpcError(method, RpcCode.InvalidResult, "The backend answered in an unexpected shape", result.error.issues);
-      }
-      // A job answers `{jobId}` now; its command's answer is checked when it ends (jobs.ts).
-      if (!Object.hasOwn(jobResults, method)) requireDone(method, params.data, result.data);
-      return result.data as MethodResult<M>;
     },
 
     on<N extends NotificationName>(name: N, handler: (params: NotificationParams<N>) => void): () => void {

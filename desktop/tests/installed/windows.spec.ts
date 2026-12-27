@@ -23,7 +23,7 @@ async function everyPage(w: Walk, t: Messages, course: string): Promise<void> {
       await expect(heading(page, name)).toBeVisible();
     });
   }
-  for (const tab of ["lessons", "notes", "style", "profile", "files"]) await w.step(`course-${tab}`, async (page) => {
+  for (const tab of ["lessons", "notes", "general", "style", "profile", "files"]) await w.step(`course-${tab}`, async (page) => {
     await w.go(`#/courses/${course}/${tab}`);
     await expect(page.locator('main nav a[aria-current="page"]')).toBeVisible();
     await sleep(500);

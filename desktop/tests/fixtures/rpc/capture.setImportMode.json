@@ -1,7 +1,9 @@
 {
   "exitCode": 0,
   "data": {
-    "status": "SUBSCRIBED",
-    "sourceID": "uni-timetable"
+    "status": "UPDATED",
+    "sourceID": "uni-timetable",
+    "importMode": "courses",
+    "refresh": true
   }
 }

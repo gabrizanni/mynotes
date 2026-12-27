@@ -746,27 +746,6 @@ export function calendarProblem(code: string | null | undefined): { code: Calend
   return { code: known, fix: CALENDAR_FIX[known] };
 }
 
-export interface PreviewEvent {
-  sourceID: string;
-  courseCode: string | null;
-  eligibility: string;
-}
-
-export interface SchedulePreview {
-  lessons: number;
-  clashes: number;
-  needCourse: number;
-}
-
-export function schedulePreview(events: readonly PreviewEvent[], sourceID: string): SchedulePreview {
-  const mine = events.filter((event) => event.sourceID === sourceID && event.eligibility !== "CANCELLED");
-  return {
-    lessons: mine.length,
-    clashes: mine.filter((event) => event.eligibility === "CONFLICT").length,
-    needCourse: mine.filter((event) => event.courseCode === null).length,
-  };
-}
-
 /** Default period: today to the end of the current semester (31 Jan or 30 Jun / 31 Jul). */
 export function defaultPeriod(now: Date): { start: string; end: string } {
   const year = now.getFullYear();

@@ -1,4 +1,5 @@
 import type { Messages } from "../en";
+import { plural } from "../plural";
 import { to } from "./to";
 
 const lessonWord = (lessons: string) => (/[,–-]/.test(lessons) ? `lezioni ${lessons}` : `lezione ${lessons}`);
@@ -21,7 +22,7 @@ export const assistant: Messages["assistant"] = {
     },
     other: {
       study: ["Cosa mi resta da fare?", "Fammi un ripasso delle ultime lezioni"],
-      act: ["Prepara gli appunti dell'ultima lezione", "Imposta le registrazioni dal mio calendario"],
+      act: ["Prepara gli appunti dell'ultima lezione", "Come collego il mio calendario?"],
     },
   },
   composerLabel: "Messaggio",
@@ -36,6 +37,20 @@ export const assistant: Messages["assistant"] = {
   restoring: "Apro l'ultima conversazione…",
   codeLabel: "Codice",
   linkFailed: "La pagina non si è aperta nel browser.",
+  openScreen: (name: string) => `Apri ${name}`,
+  proposal: {
+    record: (n: number, text: string, course: string) => plural("it", n, { one: `Registra 1 evento con «${text}» in ${course}`, other: `Registra ${n} eventi con «${text}» in ${course}` }),
+    skip: (n: number, title: string) => plural("it", n, { one: `Non registrare «${title}» (1 evento)`, other: `Non registrare «${title}» (${n} eventi)` }),
+    name: (title: string, n: number, course: string | null) => `${title} (${n}${course ? `, ora in ${course}` : ""})`,
+    names: (names: readonly string[], more: number) => `${names.join(", ")}${more > 0 ? ` ${plural("it", more, { one: "e un altro nome", other: `e altri ${more} nomi` })}` : ""}. Anche i prossimi.`,
+    skipMeans: "Tutti quelli con questo nome, anche i prossimi.",
+    calendar: (label: string) => `Calendario: ${label}.`,
+    noneWith: (text: string) => `Nessun evento in programma ha «${text}» nel titolo.`,
+    noneCalled: (title: string) => `Nessun evento in programma si chiama «${title}».`,
+    kept: "Hanno già il loro corso, oppure hai detto che non sono lezioni: restano come sono.",
+    settled: "È già così: non c'è niente da fare.",
+    changeMind: "Per cambiare: Impostazioni, Calendari.",
+  },
   tool: {
     show: "Mostra il comando",
     hide: "Nascondi il comando",
@@ -69,6 +84,7 @@ export const assistant: Messages["assistant"] = {
   fixes: { retry: "Riprova", signIn: "Accedi", settings: "Apri le Impostazioni" },
   answersOnly: (name: string) => `Qui ${name} può solo leggere e rispondere: non esegue comandi e non modifica nulla.`,
   unrestricted: (name: string) => `${name} lavora nella tua cartella di MyNotes. Può eseguire anche altri comandi, per esempio modificare o eliminare file, senza chiederti conferma.`,
+  faintWarning: (name: string) => `${name} può leggere i tuoi file ed eliminare quelli di MyNotes senza chiedere.`,
   gotIt: "Ho capito",
   whatItCanDo: "Cosa può fare",
   footer: (assistantName: string, company: string) => `I messaggi vanno ${to(assistantName)} (${company}).`,

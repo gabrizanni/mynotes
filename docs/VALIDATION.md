@@ -1,7 +1,7 @@
 # What was tried, and what was not
 
 A passing test, a real request, a page seen in Microsoft Word and a real classroom are four different
-proofs. This page says which one each part of 0.5.3 has. The records of earlier versions are in
+proofs. This page says which one each part of 0.5.4 has. The records of earlier versions are in
 `docs/VALIDATION.md` of tag `v0.4.1`.
 
 | Part | Tried | Not tried |
@@ -12,11 +12,12 @@ proofs. This page says which one each part of 0.5.3 has. The records of earlier 
 | Figures without the rest of the slide | About 800 crops from 50 decks that the rule had not been written on, looked at one by one: four were wrong, and are fixed. Three real lectures written with it | Every kind of slide: a rare wrong crop is still possible. The caption names the slide |
 | Calendar | 164 public calendars written by other programs, read by 0.5.0 and by this version: no event lost, 12 calendars more are read. The habits of real timetables, one test each | A real university timetable for a whole semester |
 | Recorders | The same cases on Mac, Linux and Windows with a fake microphone and a fake clock: moved, interrupted and stopped lessons, conflicts, last year's files, a full disk. On computers of GitHub with a virtual microphone, comparing what is saved with what was played: the recorder killed in the middle of a lesson on the Mac and on Windows, the power cut on the Mac from copies of its disk, a processor busy with other work on Windows and Linux | The same with a real microphone, a real sleep, a computer that is really switched off and a disk that is really full; a whole lecture |
+| New in 0.5.4: lessons of the calendar, installing an assistant, course settings, Feedback | Automatic tests; every new screen photographed with made-up data on computers of GitHub and looked at; the report service tried with one made-up report. What a first tester met with 0.5.3 on a real Windows computer is what these changes answer | The new screens on a real Windows or Linux computer; the install lines run by a person; a report sent from the installed app; a real calendar |
 | Contract with the app | Every method that needs no agent, recorder or network, called by the app's own client on the real server | |
 | Mac app | Used in its real window on real data; its window closed, opened again and quit on a Mac of GitHub | Many different Macs; recording a whole lecture in a classroom with this version |
 | Linux | The `.deb` and the AppImage used from the first launch to the Word on an Ubuntu 24.04 computer of GitHub, with a virtual microphone and a script in place of the agent. The first setup alone, with a transcription and a Word, in Ubuntu 22.04, Debian 12 and Fedora containers without LibreOffice. See [LINUX.md](LINUX.md) | A real computer: microphone, suspend, GNOME or KDE session; the window and the recorder on another distribution |
-| Windows | Builds and tests in CI; the real Codex and Claude Code of npm found and started, without a request; the installed app used from the first launch to the Word on a Windows Server 2025 computer of GitHub, with a script in place of the agent; with a virtual microphone, a recording from Today and a lesson of the timetable with the window closed, both transcribed and in the Word (`installed-app-windows.yml`) | Windows 11, SmartScreen, a real microphone and its permission, a whole lecture, Microsoft Word, and everything in [windows/PARITY.md](../windows/PARITY.md) that needs a real computer |
-| Assistant in the chat | The limits of Claude Code and Codex, from their options and from `codex sandbox` | Codex and Antigravity held inside the workspace during a real reply |
+| Windows | Builds and tests in CI; the real Codex and Claude Code of npm found and started, without a request; the installed app used from the first launch to the Word on a Windows Server 2025 computer of GitHub, with a script in place of the agent; with 0.5.3, from the first launch to the page of a course on one real Windows computer, by a first tester; with a virtual microphone, a recording from Today and a lesson of the timetable with the window closed, both transcribed and in the Word (`installed-app-windows.yml`) | Windows 11, SmartScreen, a real microphone and its permission, a whole lecture, Microsoft Word, and everything in [windows/PARITY.md](../windows/PARITY.md) that needs a real computer |
+| Assistant in the chat | The limits of Claude Code and Codex, from their options and from `codex sandbox` | Codex and Antigravity held inside the workspace during a real reply; the files that Claude Code and Antigravity are told not to read, during a real reply |
 
 ## Before a release
 

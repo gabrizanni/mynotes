@@ -135,6 +135,10 @@
   color: var(--color-text-muted);
 }
 
+.faint {
+  opacity: 0.6;
+}
+
 .more {
   padding: 0;
   border: 0;
