@@ -87,7 +87,6 @@ PUBLIC_FILES = (
     "scripts/validate_word_pipeline.py",
     "scripts/bench_backend.py",
     "scripts/cli_snapshot.py",
-    "scripts/site_release.py",
     "THIRD_PARTY_NOTICES.md",
 )
 PUBLIC_DIRECTORIES = ("src", "tests")
