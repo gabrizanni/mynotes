@@ -85,6 +85,7 @@ def test_an_address_that_cannot_go_on_starts_again(tmp_path, web):
 
 @pytest.mark.parametrize("answer", [
     lambda _: Answer(b"<html>Sign in to the Wi-Fi</html>", Content_Length="33"),
+    lambda _: Answer(b"<html>Sign in to the Wi-Fi</html>"),  # The same page, without its length.
     lambda _: Answer(CONTENT[5:], 206, Content_Range=f"bytes 5-{len(CONTENT) - 1}/{len(CONTENT)}"),
     lambda _: URLError("offline"),
 ])

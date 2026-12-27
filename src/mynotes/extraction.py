@@ -134,6 +134,20 @@ def _render_pptx_as_pdf(path: Path, output_dir: Path) -> Path | None:
         raise ExtractionError(said(error)) from error
 
 
+def wait_for_the_renderer(path: Path, *, render_visuals: bool) -> None:
+    """A LibreOffice on its way must be there before the cache says which one reads these slides, or the two disagree."""
+    suffix = path.suffix.casefold()
+    needed = suffix == ".ppt"
+    if suffix == ".pptx" and render_visuals:
+        try:
+            needed = any(float(item["score"]) >= 0.25 for item in _pptx_visual_scores(path).values())
+        except Exception:  # A file that does not open: the extraction says it.
+            return
+    if needed:
+        from .windows_office import wait_if_coming
+        wait_if_coming()
+
+
 class UnreadableSource(ExtractionError):
     """The file itself does not open: damaged, empty or locked by a password. Trying again gives the same."""
 

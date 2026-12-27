@@ -1,5 +1,6 @@
 """LibreOffice of a Windows computer: the one that is there, or the official package in the folder of MyNotes."""
 import os
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -157,3 +158,79 @@ def test_the_downloaded_one_comes_first_and_the_one_of_an_old_installer_still_wo
         path.touch()
         assert office.find_soffice() == str(path)
     assert onboarding.find_soffice() == str(new)
+
+
+def test_slides_that_waited_are_read_by_the_libreoffice_that_arrived(home, monkeypatch, tmp_path):
+    from mynotes import extraction_cache
+    deck = tmp_path / "lesson.ppt"
+    deck.write_bytes(b"slides")
+    arrived = []
+    monkeypatch.setattr(windows_office, "wait_if_coming", lambda: arrived.append("soffice"))
+    monkeypatch.setattr(extraction_cache, "extractor_identity", lambda *_, **__: {"renderer": bool(arrived)})
+    monkeypatch.setattr(extraction, "extract_material", lambda *_, **__: ([{"content": "text", "page": 1}], []))
+    assert extraction_cache.extract_cached(deck, tmp_path / "cache")[0][0]["content"] == "text"
+
+
+def test_a_libreoffice_that_did_not_answer_once_is_tried_again(monkeypatch):
+    from mynotes import onboarding
+    calls = []
+
+    def verify(*, again):
+        calls.append(1)
+        if len(calls) == 1:
+            raise office.OfficeUnavailable("slow") from subprocess.TimeoutExpired("soffice", 1)
+        return {"word": True}
+
+    monkeypatch.setattr(onboarding, "verify_word_renderer", verify)
+    assert windows_office._works() and len(calls) == 2
+
+
+def test_a_full_disk_while_trying_downloads_nothing(monkeypatch):
+    from mynotes import onboarding
+
+    def verify(*, again):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(onboarding, "verify_word_renderer", verify)
+    with pytest.raises(OSError) as full:
+        windows_office._works()
+    assert full.value.errno == 28
+
+
+def test_a_failed_unpack_leaves_the_libreoffice_that_was_there(home, monkeypatch):
+    old = home / "office" / windows_office.RENDERER
+    old.parent.mkdir(parents=True)
+    old.write_bytes(b"old")
+
+    def broken(package, work, say):
+        (work / "files").mkdir(parents=True)
+        raise OSError("expand.exe ended with 1")
+
+    monkeypatch.setattr(windows_office, "_unpack", broken)
+    with pytest.raises(OSError):
+        windows_office.unpack(home / "downloads" / "package.msi", home / "office")
+    assert old.read_bytes() == b"old" and not (home / "downloads" / "unpacking").exists()
+
+
+def test_a_whole_new_libreoffice_takes_the_place_of_the_old_one(home, monkeypatch):
+    old = home / "office" / windows_office.RENDERER
+    old.parent.mkdir(parents=True)
+    old.write_bytes(b"old")
+
+    def made(package, work, say):
+        target = work / "office" / windows_office.RENDERER
+        target.parent.mkdir(parents=True)
+        target.write_bytes(b"new")
+
+    monkeypatch.setattr(windows_office, "_unpack", made)
+    windows_office.unpack(home / "downloads" / "package.msi", home / "office")
+    assert old.read_bytes() == b"new" and not (home / "downloads" / "unpacking").exists()
+
+
+def test_a_folder_of_somebody_else_is_never_replaced(home):
+    mine = home / "office" / "thesis.docx"
+    mine.parent.mkdir(parents=True)
+    mine.write_bytes(b"thesis")
+    with pytest.raises(Refusal) as refused:
+        windows_office.unpack(home / "downloads" / "package.msi", home / "office")
+    assert refused.value.code == "DOWNLOAD_PLACE_TAKEN" and mine.read_bytes() == b"thesis"
