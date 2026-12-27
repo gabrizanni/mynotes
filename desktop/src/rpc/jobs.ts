@@ -20,6 +20,7 @@ const KIND_BY_METHOD: Readonly<Record<string, string>> = {
   "setup.run": "setup",
   "speech.installModel": "speech-model",
   "word.installRenderer": "office",
+  "update.download": "app-update",
   // Not a notes run: publishing approves one that already ran.
   "notes.publish": "publish",
 };
@@ -36,6 +37,8 @@ const JOB_TIMEOUT_MS: Readonly<Record<JobMethod, number>> = {
   "library.download": 1_800_000,
   "models.refresh": 60_000,
   "notes.publish": 300_000,
+  // The installer, on a slow connection.
+  "update.download": 3_600_000,
 };
 
 const STATE_BY_SERVER: Readonly<Record<string, string>> = {

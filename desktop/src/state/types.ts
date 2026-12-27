@@ -7,6 +7,7 @@ import type { LibraryState } from "./slices/library";
 import type { QueueState } from "./slices/queue";
 import type { SettingsState } from "./slices/settings";
 import type { UiState } from "./slices/ui";
+import type { UpdateState } from "./slices/update";
 import type { WorkspaceState } from "./slices/workspace";
 
 /** The whole app state: one slice per server topic, plus jobs, assistant and UI. */
@@ -22,6 +23,8 @@ export interface AppState {
   readonly settings: SettingsState;
   /** Whether MyNotes can use its settings and its work folder. */
   readonly workspace: WorkspaceState;
+  /** Whether a newer MyNotes is out, and what the student answered. */
+  readonly update: UpdateState;
 }
 
 export type SliceKey = keyof AppState;

@@ -18,6 +18,7 @@ import { palette } from "./palette";
 import { settings } from "./settings";
 import { status } from "./status";
 import { today } from "./today";
+import { update } from "./update";
 
 export const it: Messages = {
   common,
@@ -38,4 +39,5 @@ export const it: Messages = {
   gallery,
   palette,
   install,
+  update,
 };

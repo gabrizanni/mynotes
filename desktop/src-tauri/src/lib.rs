@@ -175,6 +175,7 @@ pub fn run() {
             commands::record_shortcut,
             commands::old_apps,
             commands::reveal_old_apps,
+            commands::notify_update,
         ])
         .build(tauri::generate_context!())
         .expect("error while building MyNotes");

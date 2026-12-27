@@ -12,6 +12,7 @@
  *   document or media type) before the OS opens it; the webview has no opener permission.
  * - `openExternal()` / `openSystemSettings()`: an install guide in the browser (https, known
  *   hosts only) and the OS microphone or sound settings, both checked and opened by Rust.
+ * - `notifyUpdate()`: a system notification of a newer MyNotes, only with a version number.
  * - `playableUrl()`: Rust checks a recording (an audio file in a recording folder the backend
  *   reports) and adds only that file to the asset protocol scope, which starts empty.
  */
@@ -120,6 +121,9 @@ export const revealOldApps = () => command("reveal_old_apps", z.null());
 
 /** Whether the system gave the app its record shortcut (`record_shortcut`). */
 export const recordShortcutGiven = () => command("record_shortcut", z.boolean());
+
+/** One system notification that a newer MyNotes is out; Rust shows it only when the window is not in front. */
+export const notifyUpdate = (version: string) => command("notify_update", z.null(), { version });
 
 /** The language of the window, for the words that Rust shows: tray menu and notifications. */
 export const setNativeLanguage = (lang: "en" | "it") => command("ui_language", z.null(), { lang });

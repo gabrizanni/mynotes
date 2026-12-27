@@ -416,6 +416,12 @@ export const setupStatusSchema = z.looseObject({
   platform: optStr,
 });
 
+/**
+ * NEWER · CURRENT · UNKNOWN (offline, or GitHub did not answer). With NEWER: `version`, `notes` (its release page),
+ * `url` (the file for this computer; on Linux the release page) and `canInstall`: the app downloads and opens it itself.
+ */
+export const updateCheckSchema = z.looseObject({ status: str, current: str, version: optStr, notes: optStr, url: optStr, canInstall: optBool });
+
 // ---------------------------------------------------------------------------------------------
 // notes and jobs
 // ---------------------------------------------------------------------------------------------
@@ -1293,6 +1299,12 @@ export const methods = {
   "job.wait": { params: z.object({ jobId: str, timeoutSeconds: z.number().optional() }), result: jobRecordSchema },
   "job.cancel": { params: z.object({ jobId: str, force: z.boolean().optional() }), result: jobRecordSchema },
 
+  // a newer MyNotes: the window names no address and no file, the engine finds both
+  "update.check": { params: none, result: cli(updateCheckSchema) },
+  "update.download": { params: none, result: jobRefSchema },
+  /** Opens the file `update.download` brought, after checking it again: the installer, or the disk image on a Mac. */
+  "update.open": { params: none, result: cli(z.looseObject({ status: str })) },
+
   // checks
   "word.verifyRenderer": { params: none, result: jobRefSchema },
   "word.installRenderer": { params: none, result: jobRefSchema },
@@ -1318,6 +1330,7 @@ export const jobResults = {
   "library.download": cli(okSchema),
   "models.refresh": cli(modelCatalogSchema),
   "notes.publish": cli(notesPublishSchema),
+  "update.download": cli(z.looseObject({ status: str, version: optStr })),
 } as const;
 
 export type JobMethod = keyof typeof jobResults;
@@ -1360,6 +1373,7 @@ export type NotificationParams<N extends NotificationName> = z.output<(typeof no
 
 // Convenience types for slices and features.
 export type ProviderStatus = z.output<typeof providerStatusSchema>;
+export type UpdateCheck = z.output<typeof updateCheckSchema>;
 export type CaptureDashboard = z.output<typeof captureDashboardSchema>;
 export type CaptureEvent = z.output<typeof captureEventSchema>;
 export type CaptureSession = z.output<typeof captureSessionSchema>;

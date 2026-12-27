@@ -1,0 +1,20 @@
+/* What changes, and the quiet third choice: apart from the two answers below, which keep one row. Flush with the words. */
+.asides {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-inline: calc(-1 * var(--space-3));
+}
+
+.skip {
+  margin-left: auto;
+  color: var(--color-text-muted);
+}
+
+.steps {
+  display: grid;
+  gap: var(--space-2);
+  padding-left: var(--space-5);
+  font: var(--text-body);
+}

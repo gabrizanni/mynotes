@@ -288,6 +288,16 @@ pub fn open_web_link(url: String) -> Result<(), CommandError> {
         .map_err(|error| CommandError::new(codes::INTERNAL_ERROR, format!("could not open the link: {error}")))
 }
 
+/// The system notification of a newer MyNotes, when the window is not in front ([`crate::events::notify_update`]).
+#[tauri::command]
+pub fn notify_update<R: tauri::Runtime>(app: AppHandle<R>, version: String) -> Result<(), CommandError> {
+    if !crate::events::plain_version(&version) {
+        return Err(CommandError::new(codes::INVALID_PARAMS, "not a version".to_owned()));
+    }
+    crate::events::notify_update(&app, &version);
+    Ok(())
+}
+
 /// The MyNotes apps of before that are still on this Mac ([`old_apps::find`]).
 #[tauri::command]
 pub fn old_apps() -> Vec<OldApp> {

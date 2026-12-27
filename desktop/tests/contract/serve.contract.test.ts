@@ -16,6 +16,9 @@
  *   workspace cannot produce.
  */
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { basename, dirname, join } from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -61,7 +64,7 @@ const REPAIR_METHODS: readonly MethodName[] = ["config.restore", "workspace.crea
  * Job-lane methods (docs/SERVE.md "Jobs") the app awaits: each is started and followed to its
  * `job.finished` by the job-lane test below, through the app's own `runJob` / `untilJobFinished`.
  */
-const JOB_METHODS: readonly MethodName[] = ["capture.connect", "capture.sync", "capture.enable", "capture.disable", "notes.publish", "lesson.process", "course.restoreWord"];
+const JOB_METHODS: readonly MethodName[] = ["capture.connect", "capture.sync", "capture.enable", "capture.disable", "notes.publish", "lesson.process", "course.restoreWord", "update.download"];
 /** Need a real lesson or file, so "lessons and recordings" below calls them in a sequence. */
 const LESSON_METHODS: readonly MethodName[] = ["library.importAudio", "library.importTranscript", "library.editLesson", "capture.assign", "library.download", "library.relink", "library.excludeAudio", "library.restoreAudio", "library.finish"];
 /** Not called here, with the reason: an agent, the recorder, the network, a download, or OS state. */
@@ -90,6 +93,7 @@ const NOT_CALLED: Partial<Record<MethodName, string>> = {
   "notes.restore": "needs a saved backup",
   "assistant.start": "starts an agent turn",
   "assistant.send": "starts an agent turn",
+  "update.open": "would open an installer on this computer",
 };
 
 const REPORT_ID = "0123456789abcdef";
@@ -281,6 +285,7 @@ const EXPECTED: Record<string, Expectation> = {
   "feedback.pending": { parses: true },
   "feedback.retry": { error: RpcCode.NotDone, why: "it still cannot leave" },
   "feedback.discard": { parses: true },
+  "update.check": { parses: true },
   "job.list": { parses: true },
   "job.get": { parses: true },
   "job.wait": { parses: true },
@@ -1172,4 +1177,53 @@ describe("mynotes serve contract (protocol 1)", () => {
       check(name, parsed.success ? { kind: "parsed" } : { kind: "rejected" }, expectation);
     }
   }, 60_000);
+});
+
+/** A newer release served from this computer, with a runtime folder of its own: nothing it brings is ever opened. */
+describe("a newer MyNotes, as the engine finds and downloads it", () => {
+  const file = Buffer.alloc(3 * 1024 * 1024, 7);
+  const version = "99.0.0";
+  const endings = ["macOS-arm64.dmg", "Windows-x64.exe", "Linux-amd64.deb"];
+  const releases = createServer((request, response) => {
+    if (request.url !== "/releases") return void response.end(file);
+    const { port } = releases.address() as AddressInfo;
+    const assets = endings.map((ending) => ({
+      name: `MyNotes-${version}-${ending}`,
+      size: file.length,
+      digest: `sha256:${createHash("sha256").update(file).digest("hex")}`,
+      browser_download_url: `http://127.0.0.1:${port}/MyNotes-${version}-${ending}`,
+    }));
+    response.end(JSON.stringify([{ tag_name: `v${version}`, draft: false, assets }]));
+  });
+  let server: StdioTransport;
+  let app: RpcClient;
+  const progress: string[] = [];
+
+  beforeAll(async () => {
+    await new Promise<void>((done) => releases.listen(0, "127.0.0.1", done));
+    const env = { ...fixture.env, MYNOTES_HOME: join(fixture.root, "update-runtime"), MYNOTES_UPDATE_URL: `http://127.0.0.1:${(releases.address() as AddressInfo).port}/releases` };
+    server = startServer({ ...fixture, env });
+    app = createRpcClient(server);
+    app.on("job.progress", ({ stage }) => progress.push(stage));
+    await app.call("system.hello", { protocol: 1 });
+  }, 120_000);
+
+  afterAll(async () => {
+    await server?.shutdown();
+    releases.close();
+  });
+
+  it("update.check: says the version, its page and whether the app can open the file", async () => {
+    const { data } = await app.call("update.check");
+    expect(data).toMatchObject({ status: "NEWER", version, canInstall: process.platform !== "linux" });
+    expect(data.notes).toMatch(/^https:\/\/github\.com\/.+\/releases\/tag\/v99\.0\.0$/);
+    expect(data.url).toBeTruthy();
+  });
+
+  // Linux has no file that the app opens by itself.
+  it.runIf(process.platform !== "linux")("update.download: a job with the progress the dialog shows", async () => {
+    const answer = await runJob(app, "update.download", undefined);
+    expect(answer.data).toMatchObject({ status: "DOWNLOADED", version });
+    expect([...new Set(progress)]).toEqual(["DOWNLOADING", "CHECKING"]);
+  }, 120_000);
 });

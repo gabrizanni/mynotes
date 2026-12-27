@@ -215,6 +215,7 @@ Type: filesandordirs; Name: "{app}\runtime"
 ; What MyNotes downloaded. All the rest of {localappdata}\MyNotes is the student's work, and stays.
 Type: filesandordirs; Name: "{localappdata}\MyNotes\office"
 Type: filesandordirs; Name: "{localappdata}\MyNotes\downloads"
+Type: filesandordirs; Name: "{localappdata}\MyNotes\updates"
 Type: files; Name: "{localappdata}\MyNotes\speech-models\whisper.cpp\ggml-large-v3-turbo.bin"
 Type: files; Name: "{localappdata}\MyNotes\speech-models\whisper.cpp\ggml-large-v3-turbo.download"
 Type: files; Name: "{localappdata}\MyNotes\speech-models\whisper.cpp\download.lock"
