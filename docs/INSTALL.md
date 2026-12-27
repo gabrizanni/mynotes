@@ -116,7 +116,7 @@ The new version is installed over the one you have: do not uninstall anything. C
 recordings, Word files and the chosen assistant stay as they are.
 
 1. Finish any recording and close MyNotes completely: closing its window is not enough. Mac: press ⌘Q.
-   Windows and Linux: right-click its icon near the clock, then **Quit MyNotes**.
+   Linux: right-click its icon near the clock, then **Quit MyNotes**. Windows: the installer offers to close it.
 2. [Download the file](#download-the-right-file) of the new version and install it as you did the first
    time. If the Mac asks, choose **Replace**: your work is not inside the app.
 3. Open MyNotes. If it says which version it found and which one it needs, press **Update now** and
@@ -133,9 +133,8 @@ own version back.
 
 Automatic recording adds a task that starts when you sign in to the computer.
 
-- **Windows:** **Settings → Apps → Installed apps → MyNotes → Uninstall**. First quit MyNotes completely
-  (icon near the clock → **Quit MyNotes**). Uninstalling also removes that task, and the speech model and
-  LibreOffice if MyNotes downloaded them.
+- **Windows:** **Settings → Apps → Installed apps → MyNotes → Uninstall**. If MyNotes is open, it offers
+  to close it. Uninstalling also removes that task, and the speech model and LibreOffice if MyNotes downloaded them.
 - **Mac and Linux:** first turn off **Settings → Recording → Record scheduled lessons automatically**, which
   removes the task: deleting the app is not enough. Then quit MyNotes and move it to the Trash (Mac), or run
   `sudo apt remove my-notes` (`.deb` package) or delete the `.AppImage` file.

@@ -117,7 +117,8 @@ La versione nuova si installa sopra quella che hai: non disinstallare niente. Co
 registrazioni, Word e assistente scelto restano come sono.
 
 1. Finisci le registrazioni in corso e chiudi del tutto MyNotes: chiudere la finestra non basta. Mac:
-   premi ⌘Q. Windows e Linux: clic destro sulla sua icona vicino all'orologio, poi **Esci da MyNotes**.
+   premi ⌘Q. Linux: clic destro sulla sua icona vicino all'orologio, poi **Esci da MyNotes**. Windows: ti
+   propone di chiuderlo l'installer.
 2. [Scarica il file](#scaricare-il-file-giusto) della versione nuova e installalo come la prima volta.
    Se il Mac lo chiede, scegli **Sostituisci**: il tuo lavoro non è dentro l'app.
 3. Apri MyNotes. Se ti dice quale versione ha trovato e quale le serve, premi **Aggiorna ora** e
@@ -135,9 +136,9 @@ rimettere la sua versione.
 
 La registrazione automatica aggiunge un'attività che parte quando accedi al computer.
 
-- **Windows:** **Impostazioni → App → App installate → MyNotes → Disinstalla**. Prima chiudi MyNotes del tutto
-  (icona vicino all'orologio → **Esci da MyNotes**). Disinstallando si tolgono anche quell'attività e, se
-  li aveva scaricati MyNotes, il modello che trascrive e LibreOffice.
+- **Windows:** **Impostazioni → App → App installate → MyNotes → Disinstalla**. Se MyNotes è aperto, ti
+  propone di chiuderlo. Disinstallando si tolgono anche quell'attività e, se li aveva scaricati MyNotes, il
+  modello che trascrive e LibreOffice.
 - **Mac e Linux:** prima spegni **Impostazioni → Registrazione → Registra in automatico le lezioni in programma**,
   che toglie l'attività: cancellare l'app non basta. Poi chiudi MyNotes e spostalo nel Cestino (Mac), oppure
   `sudo apt remove my-notes` (pacchetto `.deb`) o cancella il file `.AppImage`.
