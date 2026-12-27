@@ -65,9 +65,12 @@ the native recorder. MyNotes does not alter their license terms.
   licenses. Setup downloads an unmodified official distribution and retains its
   built-in license information. [Licenses](https://www.libreoffice.org/licenses/)
   and [source downloads](https://www.libreoffice.org/download/download-libreoffice/).
-  The Windows candidate includes LibreOffice 26.8.3 from its x64 MSI. The
-  corresponding unmodified source is available from the
-  [LibreOffice source archive](https://download.documentfoundation.org/libreoffice/src/26.8.3/).
+  The Windows installer does not carry it (up to 0.5.5 it did). On a PC without a
+  LibreOffice that works, MyNotes downloads the official x64 package of LibreOffice
+  26.8.3 from The Document Foundation, checks its SHA-256 and unpacks it, unmodified,
+  in the user's own folder; menu translations, dictionaries and guides are left out.
+  The Microsoft Visual C++ runtime inside that package goes beside the program.
+  The source is in the [LibreOffice source archive](https://download.documentfoundation.org/libreoffice/src/26.8.3/).
 - Windows transcription uses [whisper.cpp b5454](https://github.com/ggml-org/whisper.cpp/releases/tag/b5454).
   The bundled CLI and CPU libraries retain the upstream MIT license. The optional
   [Whisper large-v3-turbo weights](https://huggingface.co/openai/whisper-large-v3-turbo)
