@@ -49,8 +49,8 @@ en.UninstallAppRunningError=MyNotes is open. Closing its window is not enough: r
 it.UninstallAppRunningError=MyNotes è aperto. Chiudere la finestra non basta: premi con il tasto destro la sua icona vicino all'orologio e scegli Esci da MyNotes.%n%nPoi premi OK per continuare, o Annulla per non cambiare nulla.
 
 [CustomMessages]
-en.EngineBusy=MyNotes is still transcribing or writing notes, also with its window closed. Wait for it to finish and try again.
-it.EngineBusy=MyNotes sta ancora trascrivendo o scrivendo appunti, anche con la finestra chiusa. Aspetta che finisca e riprova.
+en.EngineBusy=MyNotes is still transcribing, writing notes or downloading, also with its window closed. Wait for it to finish and try again.
+it.EngineBusy=MyNotes sta ancora trascrivendo, scrivendo appunti o scaricando, anche con la finestra chiusa. Aspetta che finisca e riprova.
 en.CaptureBusy=MyNotes is recording or saving audio, or another installer is running. Wait for it to finish and try again.
 it.CaptureBusy=MyNotes sta registrando o salvando l'audio, oppure è aperta un'altra installazione. Aspetta che finisca e riprova.
 en.CaptureNotPaused=Setup could not pause the recorder of MyNotes. Restart Windows and try again.
@@ -158,7 +158,7 @@ begin
   Result := ExitCode = 0;
 end;
 
-{ Windows never opens a running program for writing. Transcriptions and notes go on when the
+{ Windows never opens a running program for writing. Transcriptions, notes and downloads go on when the
   window is closed: replacing their Python halfway would leave an installation that does not start. }
 function EngineIsRunning: Boolean;
 var
