@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#163B66" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#141311" media="(prefers-color-scheme: dark)">
+<title>Install MyNotes · MyNotes</title>
+<meta name="description" content="Three steps for Mac, Windows and Linux: the assistant, the app, the first launch.">
+<link rel="canonical" href="https://mynotes-student.vercel.app/en/install/">
+<link rel="alternate" hreflang="it" href="https://mynotes-student.vercel.app/installa/">
+<link rel="alternate" hreflang="en" href="https://mynotes-student.vercel.app/en/install/">
+<link rel="alternate" hreflang="x-default" href="https://mynotes-student.vercel.app/installa/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="MyNotes">
+<meta property="og:title" content="From the lecture to the Word you study on">
+<meta property="og:description" content="Three steps for Mac, Windows and Linux: the assistant, the app, the first launch.">
+<meta property="og:url" content="https://mynotes-student.vercel.app/en/install/">
+<meta property="og:locale" content="en_GB">
+<meta property="og:locale:alternate" content="it_IT">
+<meta property="og:image" content="https://mynotes-student.vercel.app/assets/og-en.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="An open book: on the left “From the lecture”, on the right “to the Word you study on”.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" type="image/png" href="/assets/icon-192.png" sizes="192x192">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="preload" href="/assets/fonts/EBGaramond-Medium.1.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/fonts/Figtree-Variable.1.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/site.css">
+<script src="/assets/head.js"></script>
+<script src="/assets/site.js" defer></script>
+</head>
+<body class="inner">
+<a class="skip" href="#contenuto">Skip to content</a>
+<header class="top">
+  <div class="bar">
+    <a class="brand" href="/en/"><img src="/assets/logo-96.webp" alt="" width="38" height="38">MyNotes</a>
+    <nav aria-label="Main">
+      <a href="/en/#download">Download</a>
+      <a href="/en/install/">Install</a>
+      <a href="/en/privacy/">Privacy</a>
+      <a class="lang" href="/installa/" hreflang="it" lang="it"><span>Italiano</span></a>
+    </nav>
+  </div>
+</header>
+
+<main class="sheet-page guide" id="contenuto">
+  <h1>Install MyNotes</h1>
+  <p class="intro">Three steps. First choose your computer.</p>
+  <fieldset class="seg">
+        <legend>Your computer</legend>
+        <input type="radio" name="os" id="os-mac" checked><label for="os-mac">Mac</label>
+        <input type="radio" name="os" id="os-windows"><label for="os-windows">Windows</label>
+        <input type="radio" name="os" id="os-linux"><label for="os-linux">Linux</label>
+      </fieldset>
+
+  <ol class="how">
+    <li>
+      <h2>The assistant</h2>
+      <p>One is enough, the one you already use. If it is already in your terminal, skip this.</p>
+      <fieldset class="seg">
+        <legend>Your assistant</legend>
+        <input type="radio" name="bot" id="bot-codex" checked><label for="bot-codex">Codex</label>
+        <input type="radio" name="bot" id="bot-agy"><label for="bot-agy">Antigravity</label>
+        <input type="radio" name="bot" id="bot-claude"><label for="bot-claude">Claude Code</label>
+      </fieldset>
+      <div class="do">
+        <p class="only-mac">Open the terminal (⌘ + Space, type “Terminal”), paste and press Return.</p>
+        <p class="only-windows">Open PowerShell from the Start menu, paste and press Enter.</p>
+        <p class="only-linux">Open the terminal (Ctrl + Alt + T), paste and press Enter.</p>
+        <div class="only-codex">
+          <div class="line only-unix"><code>curl -fsSL https://chatgpt.com/codex/install.sh | sh</code><button class="copy" type="button" data-copy="Copied" aria-live="polite" hidden>Copy</button></div>
+          <div class="line only-win"><code>powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex"</code><button class="copy" type="button" data-copy="Copied" aria-live="polite" hidden>Copy</button></div>
+          <p>Then open a new window, type <kbd>codex</kbd> and sign in with ChatGPT. <a href="https://learn.chatgpt.com/docs/codex/cli">Official guide</a></p>
+        </div>
+        <div class="only-agy">
+          <div class="line only-unix"><code>curl -fsSL https://antigravity.google/cli/install.sh | bash</code><button class="copy" type="button" data-copy="Copied" aria-live="polite" hidden>Copy</button></div>
+          <div class="line only-win"><code>irm https://antigravity.google/cli/install.ps1 | iex</code><button class="copy" type="button" data-copy="Copied" aria-live="polite" hidden>Copy</button></div>
+          <p>Then open a new window, type <kbd>agy</kbd> and sign in with Google. This is not the Antigravity app. <a href="https://antigravity.google/docs/cli/">Official guide</a></p>
+        </div>
+        <div class="only-claude">
+          <div class="line only-unix"><code>curl -fsSL https://claude.ai/install.sh | bash</code><button class="copy" type="button" data-copy="Copied" aria-live="polite" hidden>Copy</button></div>
+          <div class="line only-win"><code>irm https://claude.ai/install.ps1 | iex</code><button class="copy" type="button" data-copy="Copied" aria-live="polite" hidden>Copy</button></div>
+          <p>Then open a new window, type <kbd>claude</kbd> and sign in. It needs a paid Claude plan. <a href="https://code.claude.com/docs/en/setup">Official guide</a></p>
+        </div>
+      </div>
+    </li>
+    <li>
+      <h2>MyNotes</h2>
+      <div class="do">
+        <p class="only-mac"><a class="btn" href="/download/mac/"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5"/><path d="M5 20h14"/></svg>Download for Mac</a></p>
+        <p class="only-windows"><a class="btn" href="/download/windows/"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5"/><path d="M5 20h14"/></svg>Download for Windows</a></p>
+        <p class="only-linux"><a class="btn" href="/download/deb/"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5"/><path d="M5 20h14"/></svg>Download the .deb</a> <a class="alt" href="/download/appimage/">Or the AppImage</a></p>
+      </div>
+    </li>
+    <li>
+      <h2>First launch</h2>
+      <div class="do">
+        <ul class="only-mac"><li>Open the .dmg and drag MyNotes into Applications.</li><li>The first time macOS blocks it: System Settings → Privacy &amp; Security → <strong>Open Anyway</strong>.</li></ul>
+        <ul class="only-windows"><li>Open the installer you downloaded.</li><li>If Windows blocks it: More info → <strong>Run anyway</strong>.</li></ul>
+        <ul class="only-linux"><li>In the folder of the file: <kbd>sudo apt install ./MyNotes-*.deb</kbd></li><li>With the AppImage: make it executable and open it.</li></ul>
+        <p>Then choose language and assistant: MyNotes downloads the rest (1–2 GB).</p>
+      </div>
+    </li>
+  </ol>
+  <details class="remove">
+    <summary>How to uninstall</summary>
+    <ul class="only-mac"><li>In MyNotes open Settings → Recording and turn off <strong>Recorder</strong>.</li><li>Drag MyNotes from Applications to the Trash.</li></ul>
+    <ul class="only-windows"><li>Quit MyNotes: right-click its icon near the clock.</li><li>Settings → Apps → MyNotes → <strong>Uninstall</strong>. The recorder is removed too.</li></ul>
+    <ul class="only-linux"><li>In MyNotes open Settings → Recording and turn off <strong>Recorder</strong>.</li><li>Quit MyNotes, then <kbd>sudo apt remove my-notes</kbd>, or delete the AppImage.</li></ul>
+    <p>Your recordings and Word files stay on the computer.</p>
+  </details>
+  <p class="after">To update, install the new version over the old one: your files stay.</p>
+</main>
+
+<footer>
+  <a class="brand" href="/en/"><img src="/assets/logo-96.webp" alt="" width="38" height="38">MyNotes</a>
+  <ul>
+    <li><a href="/en/install/">Install</a></li>
+    <li><a href="/en/privacy/">Privacy</a></li>
+    <li><a href="https://github.com/gabrizanni/mynotes">GitHub</a></li>
+    <li><a href="https://github.com/gabrizanni/mynotes/issues">Report a problem</a></li>
+    <li><a href="https://github.com/gabrizanni/mynotes/blob/main/LICENSE">MIT licence</a></li>
+    <li><a href="/installa/" hreflang="it" lang="it">Italiano</a></li>
+  </ul>
+  <p>MyNotes is not affiliated with or endorsed by OpenAI, Google, Anthropic, Apple or Microsoft; product names are trademarks of their owners. It is a free, open-source pre-release and can be wrong. Who uses it is responsible for having the right to record and for the copyright of lectures and materials. This site has no tracking.</p>
+</footer>
+</body>
+</html>
