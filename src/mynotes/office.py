@@ -39,8 +39,10 @@ def find_soffice(managed: str | None = None) -> str | None:
                      for variable in ("ProgramW6432", "ProgramFiles", "ProgramFiles(x86)")
                      if os.environ.get(variable)]
         path = [Path(folder.strip('"')) for folder in os.environ.get("PATH", "").split(os.pathsep)]
+        from .windows_office import downloaded_renderer
+        # Until 0.5.5 the installer carried LibreOffice. It stays good when an update could not move it.
         bundled = str(Path(sys.executable).parent.parent / "office/program/soffice.com")
-        candidates = [override, managed, bundled, *installed,
+        candidates = [override, managed, downloaded_renderer(), bundled, *installed,
                       *(str(directory / name) for directory in path if directory.is_absolute()
                         for name in ("soffice.com", "soffice.exe"))]
         return next((str(item) for item in candidates if item and Path(item).is_absolute()

@@ -318,7 +318,7 @@ def doctor(workspace: Workspace, provider: str | None = None) -> dict:
                           else "Manca il modello che trascrive: scaricalo dalle Impostazioni.")
         soffice = find_soffice(managed_soffice)
         word_verified = bool(soffice and _current_word_proof(soffice))
-        word_action = "LibreOffice c’è: provalo dalle Impostazioni." if soffice else "Installa LibreOffice: serve a controllare l’impaginazione del Word."
+        word_action = "LibreOffice c’è: provalo dalle Impostazioni." if soffice else "Manca LibreOffice, che controlla l’impaginazione del Word: scaricalo dalle Impostazioni."
     elif is_linux():
         from .asr import default_engines
         from .windows_speech import DEFAULT_MODEL, current_proof
@@ -437,7 +437,7 @@ def _word_proof_path() -> Path:
 def _word_renderer_identity(executable: str) -> dict:
     renderer = Path(executable).resolve()
     worker = renderer.with_name("soffice.bin")
-    identity = {"soffice_path": str(renderer), "soffice_sha256": file_sha256(renderer)}
+    identity = {"soffice_sha256": file_sha256(renderer)}  # Not where it is: an update of MyNotes moves it.
     if worker.is_file():
         identity["worker_sha256"] = file_sha256(worker)
     return identity
@@ -456,15 +456,15 @@ def _current_word_proof(executable: str) -> dict | None:
     return None
 
 
-def verify_word_renderer() -> dict:
-    """Exercise the same local DOCX rendering gate used before publication."""
+def verify_word_renderer(*, again: bool = False) -> dict:
+    """Exercise the same local DOCX rendering gate used before publication. `again`: whatever it did the last time."""
     from docx import Document
     from .publication import _render_and_validate, append_equation
 
     executable = find_soffice(managed_tool("soffice"))
     if not executable:
-        raise ValueError("Per controllare il Word serve LibreOffice: installalo dalle Impostazioni, poi riprova.")
-    existing = _current_word_proof(executable)
+        raise ValueError("Per controllare il Word serve LibreOffice: scaricalo dalle Impostazioni, poi riprova.")
+    existing = None if again else _current_word_proof(executable)
     if existing:
         return existing
     signature = _word_renderer_identity(executable)

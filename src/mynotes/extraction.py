@@ -123,6 +123,8 @@ def libreoffice_executable() -> str | None:
 
 
 def _render_pptx_as_pdf(path: Path, output_dir: Path) -> Path | None:
+    from .windows_office import wait_if_coming
+    wait_if_coming()
     executable = libreoffice_executable()
     if not executable:
         return None
@@ -146,7 +148,7 @@ def extract_ppt(path: Path, visual_dir: Path | None = None) -> tuple[list[dict[s
         pdf = _render_pptx_as_pdf(path, Path(temporary))
         if pdf is None:
             raise NeedsConverter(f"«{path.name}» è nel vecchio formato di PowerPoint, che MyNotes apre solo con LibreOffice: "
-                                 "installalo dalle Impostazioni, oppure salva il file come PowerPoint nuovo o PDF.")
+                                 "scaricalo dalle Impostazioni, oppure salva il file come PowerPoint nuovo o PDF.")
         chunks, visuals = extract_pdf(pdf, visual_dir)
     for visual in visuals:
         visual["source_file"] = str(path)

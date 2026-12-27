@@ -109,6 +109,7 @@
     "watch.snapshot",
     "watch.subscribe",
     "watch.unsubscribe",
+    "word.installRenderer",
     "word.verifyRenderer"
   ],
   "topics": [

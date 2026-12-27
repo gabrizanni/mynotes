@@ -4,7 +4,7 @@ import subprocess
 
 import pytest
 
-from mynotes import windows_speech
+from mynotes import downloads, windows_speech
 
 
 class Response(io.BytesIO):
@@ -19,13 +19,13 @@ def test_default_model_download_is_verified_before_publish(tmp_path, monkeypatch
     monkeypatch.setattr(windows_speech, "model_directory", lambda: tmp_path)
     monkeypatch.setattr(windows_speech, "MODEL_SIZE", len(download))
     monkeypatch.setattr(windows_speech, "MODEL_SHA256", hashlib.sha256(download).hexdigest())
-    monkeypatch.setattr(windows_speech, "urlopen", lambda *a, **k: Response(b"x" * len(download)))
-    with pytest.raises(ValueError, match="modello scaricato è rovinato"):
+    monkeypatch.setattr(downloads, "urlopen", lambda *a, **k: Response(b"x" * len(download)))
+    with pytest.raises(ValueError, match="modello che trascrive è rovinato"):
         windows_speech.install_default_model()
     assert not list(tmp_path.glob("ggml-*.bin"))
     assert not list(tmp_path.glob("*.download"))
 
-    monkeypatch.setattr(windows_speech, "urlopen", lambda *a, **k: Response(download))
+    monkeypatch.setattr(downloads, "urlopen", lambda *a, **k: Response(download))
     model = windows_speech.install_default_model()
     assert model.read_bytes() == download
     model.write_bytes(b"existing local model")
@@ -48,7 +48,7 @@ def test_default_model_download_resumes_verified_partial_bytes(tmp_path, monkeyp
             return Response(content[:5])
         return Response(content[5:], status=206, headers={"Content-Range": f"bytes 5-{len(content)-1}/{len(content)}"})
 
-    monkeypatch.setattr(windows_speech, "urlopen", fetch)
+    monkeypatch.setattr(downloads, "urlopen", fetch)
     assert windows_speech.install_default_model().read_bytes() == content
     assert received == [None, "bytes=5-"]
 
