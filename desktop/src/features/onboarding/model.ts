@@ -546,6 +546,7 @@ export interface SetupDetail {
   /** idle · running · paused · failed · complete */
   state: string;
   stage: string | null;
+  phase: string | null;
   title: string | null;
   bytesDone: number | null;
   bytesTotal: number | null;
@@ -566,6 +567,8 @@ export interface SetupView {
   /** installer stage: components · installation · workspace · verification · ready */
   stage: string | null;
   stageTitle: string | null;
+  /** A component is downloading, or about to try again: the only time the network can keep it waiting. */
+  downloading: boolean;
   bytesDone: number | null;
   bytesTotal: number | null;
   overallDone: number | null;
@@ -575,7 +578,7 @@ export interface SetupView {
   components: SetupComponent[];
 }
 
-/** UX-SPEC §2: after 60 s with no data, "Waiting for network". */
+/** UX-SPEC §2: after 60 s with no data while downloading, "Waiting for network". */
 export const NETWORK_WAIT_SECONDS = 60;
 
 export function setupView(status: SetupDetail | null, now: Date): SetupView {
@@ -584,6 +587,7 @@ export function setupView(status: SetupDetail | null, now: Date): SetupView {
     percent: null,
     stage: null,
     stageTitle: null,
+    downloading: false,
     bytesDone: null,
     bytesTotal: null,
     overallDone: null,
@@ -596,10 +600,14 @@ export function setupView(status: SetupDetail | null, now: Date): SetupView {
   const lastData = status.lastDataAt ? Date.parse(status.lastDataAt) : Number.NaN;
   const secondsSinceData = Number.isFinite(lastData) ? Math.max(0, Math.floor((now.getTime() - lastData) / 1000)) : null;
   const measured = status.overallTotal !== null && status.overallTotal > 0 && status.overallDone !== null;
+  // Unpacking, checking, installing and testing say nothing for minutes, and need no network.
+  const complete = status.bytesTotal !== null && status.bytesDone !== null && status.bytesDone >= status.bytesTotal;
+  const downloading = status.stage === "components" && (status.phase === "download" || status.phase === "retry") && !complete;
   const view: SetupView = {
     ...base,
     stage: status.stage,
     stageTitle: status.title,
+    downloading,
     bytesDone: status.bytesDone,
     bytesTotal: status.bytesTotal,
     overallDone: status.overallDone,
@@ -615,8 +623,10 @@ export function setupView(status: SetupDetail | null, now: Date): SetupView {
     case "paused":
       return { ...view, phase: "failed", percent: measured ? percentOf(status.overallDone ?? 0, status.overallTotal ?? 1) : null };
     case "running": {
-      const percent = measured ? percentOf(status.overallDone ?? 0, status.overallTotal ?? 1) : null;
-      const waiting = secondsSinceData !== null && secondsSinceData >= NETWORK_WAIT_SECONDS;
+      // Only the downloads are measured: after them a percent that stays at 99 for minutes would look stuck.
+      const downloadsLeft = measured && (status.overallDone ?? 0) < (status.overallTotal ?? 0);
+      const percent = downloadsLeft ? percentOf(status.overallDone ?? 0, status.overallTotal ?? 1) : null;
+      const waiting = downloading && secondsSinceData !== null && secondsSinceData >= NETWORK_WAIT_SECONDS;
       return { ...view, phase: waiting ? "waiting" : "running", percent };
     }
     default:

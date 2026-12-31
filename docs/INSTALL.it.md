@@ -49,6 +49,18 @@ protezioni di macOS. Un Mac gestito da una scuola o da un'azienda può non perme
 
 Se macOS dice che l'app è **danneggiata**, scarica di nuovo il DMG.
 
+#### Oppure dal Terminale, senza avvisi
+
+Apri il Terminale, incolla questa riga e premi Invio:
+
+```sh
+curl -fsSL https://mynotes-student.vercel.app/mac.sh | sh
+```
+
+Scarica l'ultima versione, controlla che il file sia quello pubblicato e mette MyNotes in Applicazioni. macOS non
+chiede nulla perché per questa strada non controlla nulla: Apple non ha verificato MyNotes, ti fidi di chi la fa.
+Prima puoi [leggere il comando](../site/mac.sh).
+
 ### Windows
 
 1. Se il browser dice che il file non viene scaricato spesso, scegli di **mantenerlo**.

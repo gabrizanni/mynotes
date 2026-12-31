@@ -73,6 +73,7 @@ PUBLIC_FILES = (
     "setup/components.lock.json",
     "setup/components.linux.lock.json",
     "setup/argmax.Package.resolved",
+    "setup/dmg_layout.py",
     "setup/Resources/Info.plist",
     "setup/Resources/MyNotesLogo.png",
     "setup/Resources/MyNotesGuideLogo.png",

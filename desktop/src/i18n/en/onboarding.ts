@@ -82,6 +82,9 @@ export const onboarding = {
       EXTERNAL_INSTALLER: "A part of MyNotes is missing. Close the app and install it again: your lessons stay where they are.",
       LIBREOFFICE_MISSING: "MyNotes makes the Word with LibreOffice, which is not on this computer. Install LibreOffice Writer from your system, then choose Retry.",
       PYTHON_MISSING: "Python 3.11 or later is needed. Install it from your system, then choose Retry.",
+      FROM_DISK_IMAGE: "MyNotes is still running from the file you downloaded. Quit MyNotes, drag it into the Applications folder, then open it from there.",
+      ENGINE_BLOCKED:
+        "Your Mac stopped the program that turns recordings into text. Open System Settings, then Privacy & Security: if you see \"Open Anyway\", click it. Then choose Retry. If it stops again, let us know.",
     } as Readonly<Partial<Record<string, string>>>,
     retry: "Retry",
     componentDone: "Done",
@@ -94,6 +97,7 @@ export const onboarding = {
     checklist: "Remaining setup",
     downloads: "Download MyNotes",
     install: "Install and test",
+    verifying: "Testing transcription and Word. The first time can take several minutes: that's normal, keep MyNotes open.",
     save: {
       language: "Save your language",
       profile: "Save what you study",

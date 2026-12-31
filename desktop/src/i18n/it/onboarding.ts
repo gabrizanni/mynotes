@@ -84,6 +84,9 @@ export const onboarding: Messages["onboarding"] = {
       EXTERNAL_INSTALLER: "Manca una parte di MyNotes. Chiudi l'app e installala di nuovo: le tue lezioni restano dove sono.",
       LIBREOFFICE_MISSING: "MyNotes crea il Word con LibreOffice, che su questo computer non c'è. Installa LibreOffice Writer dal tuo sistema, poi premi Riprova.",
       PYTHON_MISSING: "Serve Python 3.11 o più recente. Installalo dal tuo sistema, poi premi Riprova.",
+      FROM_DISK_IMAGE: "MyNotes è ancora aperto dal file che hai scaricato. Esci da MyNotes, trascinalo nella cartella Applicazioni e aprilo da lì.",
+      ENGINE_BLOCKED:
+        "Il Mac ha bloccato il programma che trascrive le registrazioni. Apri Impostazioni di Sistema, poi Privacy e sicurezza: se vedi «Apri comunque», cliccalo. Poi premi Riprova. Se si blocca ancora, faccelo sapere.",
     },
     retry: "Riprova",
     componentDone: "Fatto",
@@ -96,6 +99,7 @@ export const onboarding: Messages["onboarding"] = {
     checklist: "Configurazione rimanente",
     downloads: "Scarica MyNotes",
     install: "Installa e verifica",
+    verifying: "Provo la trascrizione e il Word. La prima volta possono volerci diversi minuti: è normale, lascia MyNotes aperto.",
     save: {
       language: "Salva la lingua",
       profile: "Salva cosa studi",

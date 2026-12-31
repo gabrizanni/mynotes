@@ -24,7 +24,7 @@
 
 **Rules**
 - **Install in the background:** the install starts when the assistant is picked (`setup_runtime.py --provider X --progress-file`). A header pill shows "Setting up · 62%". Expanded, it shows the stage title, "LibreOffice 212 / 300 MB" and "Last data 4 s ago".
-  - After 60 s with no data: "Waiting for network. Downloads resume on their own."
+  - After 60 s with no data while downloading: "Waiting for network. Downloads resume on their own." Never while unpacking, installing or testing, which say nothing for minutes.
   - On `failed`: "Setup paused: {error}. [Retry]" (the install resumes where it stopped).
 - **Draft, then save:** answers are kept in a local draft and saved in order once the `mynotes` command is available. If the user is faster than the download, an interstitial reads "Almost there, finishing downloads" with a live checklist.
 - **Resume:** on launch, open the first incomplete required step (1, 2, 4, 6, 7, 8, 9). Completion is read from `config show --json` (`onboarding.completed_groups`), `doctor --json` and the app's own `onboarding.json`. Skipped optional steps become Today's "Finish setup" card.

@@ -20,8 +20,10 @@
 //!
 //! `setup_runtime.py` prints one JSON object per line (`stage`, `message`, `completed`, `total`,
 //! `phase`, `downloaded_bytes`, …) and ends with stage `ready` or `failed`; [`apply_progress`]
-//! maps each line onto [`SetupStatus`]. It is resumable and rolls back on SIGTERM, so app exit
-//! terminates it ([`Installer::shutdown`]) instead of leaving it running.
+//! maps each line onto [`SetupStatus`]. The lines of stage `components` also carry `overall_done`
+//! and `overall_total`, the bytes of all the downloads, which stay in the status afterwards.
+//! The script is resumable and rolls back on SIGTERM, so app exit terminates it
+//! ([`Installer::shutdown`]) instead of leaving it running.
 //!
 //! An installed MyNotes older than this app needs is an update: `idle` with reason `ENGINE_OUTDATED`
 //! and the two versions, and `setup_run` without a provider, which keeps every saved choice.
@@ -67,6 +69,11 @@ pub struct SetupStatus {
     pub title: Option<String>,
     pub bytes_done: Option<u64>,
     pub bytes_total: Option<u64>,
+    /// Bytes of all the downloads of this setup. Kept once a line told them: later stages do not.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub overall_done: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub overall_total: Option<u64>,
     pub last_data_at: Option<String>,
     pub error: Option<String>,
     /// Machine-readable cause for `idle` and `failed` (see [`SetupError::code`]).
@@ -96,6 +103,8 @@ impl SetupStatus {
             title: None,
             bytes_done: None,
             bytes_total: None,
+            overall_done: None,
+            overall_total: None,
             last_data_at: None,
             error: None,
             reason: None,
@@ -221,15 +230,20 @@ pub fn apply_progress(status: &mut SetupStatus, line: &str, now: SystemTime) -> 
     status.component = text("component");
     status.completed = as_u64(object.get("completed"));
     status.total = as_u64(object.get("total"));
-    let downloading = status.phase.as_deref() == Some("download");
+    // `retry`: a download that failed and is tried again, from the bytes that are there.
+    let downloading = matches!(status.phase.as_deref(), Some("download" | "retry"));
     status.bytes_done = if downloading { as_u64(object.get("downloaded_bytes")) } else { None };
     status.bytes_total = if downloading { as_u64(object.get("total_bytes")) } else { None };
+    status.overall_done = as_u64(object.get("overall_done")).or(status.overall_done);
+    status.overall_total = as_u64(object.get("overall_total")).or(status.overall_total);
     let data_at = object
         .get("last_data_at")
         .and_then(Value::as_f64)
-        .map(|epoch| UNIX_EPOCH + Duration::from_secs_f64(epoch.max(0.0)))
-        .unwrap_or(now);
-    status.last_data_at = Some(iso8601_utc(data_at));
+        .map(|epoch| UNIX_EPOCH + Duration::from_secs_f64(epoch.max(0.0)));
+    // A retry has received nothing: without a time of its own, the last data stay as old as they were.
+    if data_at.is_some() || status.phase.as_deref() != Some("retry") {
+        status.last_data_at = Some(iso8601_utc(data_at.unwrap_or(now)));
+    }
     match stage {
         "ready" => {
             status.state = SetupState::Complete;
@@ -248,6 +262,11 @@ pub fn apply_progress(status: &mut SetupStatus, line: &str, now: SystemTime) -> 
         }
     }
     true
+}
+
+/// The code and the error of a failed setup, as the log file keeps them.
+fn failure_summary(status: &SetupStatus) -> String {
+    format!("code: {}, error: {}", status.reason.as_deref().unwrap_or("-"), status.error.as_deref().unwrap_or("-"))
 }
 
 /// A resolved `setup_runtime.py` invocation.
@@ -422,6 +441,10 @@ impl Installer {
             status.reason = Some("SETUP_FAILED".into());
             status.error = Some(format!("setup reported ready but exited with {code:?}"));
         }
+        if status.state == SetupState::Failed {
+            // The screen says only what `reason` means: the script's own words are for the log file.
+            log::warn!("[Installer] Setup failed — {{ {} }}", failure_summary(&status));
+        }
         log::info!("[Installer] Setup finished — {{ state: {:?}, exit_code: {code:?} }}", status.state);
         {
             let mut shared = self.lock();
@@ -588,6 +611,55 @@ mod tests {
         assert!(apply_progress(&mut status, line, at(60)));
         assert_eq!((status.bytes_done, status.bytes_total), (None, None));
         assert_eq!(status.last_data_at.as_deref(), Some("1970-01-01T00:01:00Z"));
+    }
+
+    #[test]
+    fn the_bytes_of_all_downloads_stay_through_the_later_stages() {
+        let mut status = SetupStatus::new(SetupState::Running);
+        let value = serde_json::to_value(&status).unwrap();
+        assert!(value.get("overallDone").is_none() && value.get("overallTotal").is_none());
+
+        let line =
+            r#"{"stage":"components","message":"Preparing","phase":"prepare","overall_done":0,"overall_total":1000}"#;
+        assert!(apply_progress(&mut status, line, at(0)));
+        assert_eq!((status.overall_done, status.overall_total), (Some(0), Some(1000)));
+        let line = r#"{"stage":"components","message":"Downloading","phase":"download","downloaded_bytes":400,"total_bytes":400,"overall_done":1000,"overall_total":1000}"#;
+        assert!(apply_progress(&mut status, line, at(1)));
+
+        for line in [
+            r#"{"stage":"installation","message":"Installing MyNotes and Capture"}"#,
+            r#"{"stage":"verification","message":"Testing local transcription"}"#,
+            r#"{"stage":"failed","message":"Setup paused","code":"ENGINE_BLOCKED"}"#,
+        ] {
+            assert!(apply_progress(&mut status, line, at(2)));
+            assert_eq!((status.overall_done, status.overall_total), (Some(1000), Some(1000)), "{line}");
+        }
+        let value = serde_json::to_value(&status).unwrap();
+        assert_eq!((value["overallDone"].as_u64(), value["overallTotal"].as_u64()), (Some(1000), Some(1000)));
+    }
+
+    #[test]
+    fn a_retry_keeps_the_time_of_the_last_data() {
+        let mut status = SetupStatus::new(SetupState::Running);
+        let line = r#"{"stage":"components","message":"Downloading","phase":"download","downloaded_bytes":5,"total_bytes":10,"last_data_at":1795685400.0}"#;
+        assert!(apply_progress(&mut status, line, at(1)));
+        for line in [
+            r#"{"stage":"components","message":"Retrying","phase":"retry","downloaded_bytes":5,"total_bytes":10,"last_data_at":1795685400.0}"#,
+            r#"{"stage":"components","message":"Retrying","phase":"retry","downloaded_bytes":5,"total_bytes":10,"last_data_at":null}"#,
+        ] {
+            assert!(apply_progress(&mut status, line, at(1_795_685_900)));
+            assert_eq!(status.last_data_at.as_deref(), Some("2026-11-26T09:30:00Z"), "{line}");
+            assert_eq!(status.phase.as_deref(), Some("retry"));
+            assert_eq!((status.bytes_done, status.bytes_total), (Some(5), Some(10)));
+        }
+    }
+
+    #[test]
+    fn a_failed_line_gives_the_log_its_code_and_error() {
+        let mut status = SetupStatus::new(SetupState::Running);
+        let line = r#"{"stage":"failed","message":"Setup paused","error":"Opened from a disk image","code":"FROM_DISK_IMAGE"}"#;
+        assert!(apply_progress(&mut status, line, at(0)));
+        assert_eq!(failure_summary(&status), "code: FROM_DISK_IMAGE, error: Opened from a disk image");
     }
 
     #[test]

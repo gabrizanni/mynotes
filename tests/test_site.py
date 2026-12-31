@@ -102,6 +102,9 @@ def test_every_link_inside_the_site_leads_somewhere(name: str) -> None:
             continue
         if parts.path == "/privacy/full/":  # answered by the function: see vercel.json
             continue
+        if parts.path == "/mac.sh":  # a file, not a page
+            assert (SITE / "mac.sh").is_file()
+            continue
         if parts.path.startswith("/download/"):
             assert parts.path.split("/")[2] in SYSTEMS and parts.path.endswith("/"), address
             continue
@@ -126,6 +129,16 @@ def test_the_sitemap_lists_the_pages() -> None:
     sitemap = (SITE / "sitemap.xml").read_text(encoding="utf-8")
     assert sorted(re.findall(r"<loc>(.*?)</loc>", sitemap)) == sorted(ADDRESS + _public(name) for name in PAGES)
     assert f"Sitemap: {ADDRESS}/sitemap.xml" in (SITE / "robots.txt").read_text(encoding="utf-8")
+
+
+def test_the_terminal_installer_is_the_one_the_pages_offer() -> None:
+    for name in ("installa/index.html", "en/install/index.html"):
+        assert f"curl -fsSL {ADDRESS.rstrip('/')}/mac.sh | sh" in (SITE / name).read_text(encoding="utf-8")
+    script = (SITE / "mac.sh").read_text(encoding="utf-8")
+    assert '"$site/download/mac/"' in script and "shasum -a 256" in script
+    assert script.rstrip().endswith('main "$@"'), "half a download of the script must do nothing"
+    if shutil.which("sh"):
+        subprocess.run(["sh", "-n", str(SITE / "mac.sh")], check=True)
 
 
 def test_vercel_publishes_the_pages_with_a_strict_policy() -> None:

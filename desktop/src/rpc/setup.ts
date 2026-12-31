@@ -13,7 +13,9 @@
  * - `onSetupProgress(listener)` → the `setup://progress` event: one status per progress line
  *   of `setup_runtime.py`. `bytesDone`/`bytesTotal` are set only while a component downloads
  *   (measured bytes, so a ProgressBar may use them); `stage` is `starting`, `installation`,
- *   `components`, `workspace`, `verification`, then `ready` or `failed`.
+ *   `components`, `workspace`, `verification`, then `ready` or `failed`. `overallDone` and
+ *   `overallTotal` are the bytes of all the downloads: the `components` stage sends them and they
+ *   stay for the stages after it. `phase` `retry` is a download that failed and is tried again.
  *
  * When setup completes, Rust restarts the backend supervisor; `backend://status` (native.ts)
  * then reports `ready`.

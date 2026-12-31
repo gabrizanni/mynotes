@@ -13,6 +13,14 @@ stop() { # code, message
   printf '{"stage":"failed","message":"Setup paused; retry after resolving the problem.","error":"%s","code":"%s"}\n' "$2" "$1"
   exit 2
 }
+# Opened from the downloaded disk image, or from the read-only copy that macOS makes of it: what is installed from
+# there stops when the disk is ejected, and macOS blocks its programs.
+if [ "$mac" ]; then
+  case $root in
+    */AppTranslocation/*) stop FROM_DISK_IMAGE "MyNotes is not in the Applications folder." ;;
+    /Volumes/*) [ -w "$root" ] || stop FROM_DISK_IMAGE "MyNotes is not in the Applications folder." ;;
+  esac
+fi
 if [ "$mac" ]; then
   value_of() { /usr/bin/plutil -extract "$1" raw -o - "$root/$2" 2>/dev/null || true; }
   hash_of() { /usr/bin/shasum -a 256 "$1" 2>/dev/null | cut -d ' ' -f 1; }
