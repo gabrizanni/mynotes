@@ -13,6 +13,7 @@ import os
 import re
 import shutil
 import signal
+import ssl
 import subprocess
 import sys
 import tarfile
@@ -23,8 +24,19 @@ import urllib.request
 from pathlib import Path
 
 
+# Pauses between the tries of one download: a Wi-Fi that drops or a Mac that wakes up must not stop the whole setup.
+RETRY_PAUSES = (2, 5, 15, 30)
+NETWORK_ERRNOS = frozenset({errno.ENETDOWN, errno.ENETUNREACH, errno.EHOSTUNREACH, errno.ECONNRESET, errno.ECONNABORTED, errno.ETIMEDOUT})
+# Under this speed, after 15 seconds, the next server of the list is asked for the rest of the file.
+SLOW_BYTES_PER_SECOND = 256 * 1024
+
+
 class SetupError(RuntimeError):
     pass
+
+
+class IncompleteDownload(SetupError):
+    """The server closed before the end of the file."""
 
 
 class SlowMirrorError(SetupError):
@@ -79,7 +91,62 @@ def validate_file_spec(spec: dict) -> None:
         raise SetupError("Components require a positive download size")
 
 
-def download(spec: dict, destination: Path, progress=None) -> Path:
+def is_network_error(error: BaseException) -> bool:
+    """Worth another try: the connection, not the file, the disk or a server that says there is nothing there."""
+    if isinstance(error, urllib.error.HTTPError):
+        return error.code >= 500 or error.code in (408, 429)
+    return (isinstance(error, (urllib.error.URLError, http.client.HTTPException, TimeoutError, ConnectionError, ssl.SSLError, IncompleteDownload))
+            or getattr(error, "errno", None) in NETWORK_ERRNOS)
+
+
+def fetch_from(urls: list, spec: dict, partial: Path, progress=None) -> None:
+    """The rest of the file, from the first server of the list that gives it."""
+    for index, url in enumerate(urls):
+        offset = partial.stat().st_size if partial.exists() else 0
+        headers = {"User-Agent": "MyNotes-Setup/1"}
+        if offset:
+            headers["Range"] = f"bytes={offset}-"
+        request = urllib.request.Request(url, headers=headers)
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:
+                if not response.geturl().startswith("https://"):
+                    raise SetupError("Component download redirected outside HTTPS")
+                status = response.status
+                if offset and status == 206:
+                    content_range = response.headers.get("Content-Range", "")
+                    if not content_range.startswith(f"bytes {offset}-") or not content_range.endswith(f"/{spec['size_bytes']}"):
+                        raise SetupError("Download resume returned an unexpected byte range")
+                elif status == 200:
+                    offset = 0
+                else:
+                    raise SetupError(f"Unexpected download response: {status}")
+                available = shutil.disk_usage(partial.parent).free
+                if available < spec["size_bytes"] - offset + 256 * 1024 * 1024:
+                    raise SetupError("Not enough free space; free disk space and retry setup")
+                began, received = time.monotonic(), 0
+                read = getattr(response, "read1", response.read)
+                with partial.open("ab" if offset else "wb") as output:
+                    while block := read(64 * 1024):
+                        if output.tell() + len(block) > spec["size_bytes"]:
+                            raise SetupError("Download is larger than the pinned artifact")
+                        output.write(block)
+                        received += len(block)
+                        if progress:
+                            progress(output.tell(), spec["size_bytes"])
+                        elapsed = time.monotonic() - began
+                        if index + 1 < len(urls) and output.tell() < spec["size_bytes"] and elapsed >= 15 and received / elapsed < SLOW_BYTES_PER_SECOND:
+                            raise SlowMirrorError("Download server is slow; resume from the next pinned server")
+            if partial.stat().st_size < spec["size_bytes"]:
+                raise IncompleteDownload("Download interrupted; retry to resume")
+            return
+        except (OSError, urllib.error.URLError, http.client.HTTPException, SlowMirrorError, IncompleteDownload):
+            if index + 1 == len(urls):
+                raise
+            # A different server must prove its exact Range; final SHA is mandatory.
+            continue
+
+
+def download(spec: dict, destination: Path, progress=None, retrying=None) -> Path:
     """Resume bytes only when the server proves the requested range is exact."""
     validate_file_spec(spec)
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -103,50 +170,19 @@ def download(spec: dict, destination: Path, progress=None) -> Path:
             return destination
         partial.unlink()
         offset = 0
-    urls = list(dict.fromkeys([*spec.get("mirrors", []), spec["url"]]))
-    for index, url in enumerate(urls):
-        offset = partial.stat().st_size if partial.exists() else 0
-        headers = {"User-Agent": "MyNotes-Setup/1"}
-        if offset:
-            headers["Range"] = f"bytes={offset}-"
-        request = urllib.request.Request(url, headers=headers)
+    # The official address first: it sends each student to a server near them. The others are there in case it fails.
+    urls = list(dict.fromkeys([spec["url"], *spec.get("mirrors", [])]))
+    for pause in (*RETRY_PAUSES, None):
         try:
-            with urllib.request.urlopen(request, timeout=60) as response:
-                if not response.geturl().startswith("https://"):
-                    raise SetupError("Component download redirected outside HTTPS")
-                status = response.status
-                if offset and status == 206:
-                    content_range = response.headers.get("Content-Range", "")
-                    if not content_range.startswith(f"bytes {offset}-") or not content_range.endswith(f"/{spec['size_bytes']}"):
-                        raise SetupError("Download resume returned an unexpected byte range")
-                elif status == 200:
-                    offset = 0
-                else:
-                    raise SetupError(f"Unexpected download response: {status}")
-                available = shutil.disk_usage(destination.parent).free
-                if available < spec["size_bytes"] - offset + 256 * 1024 * 1024:
-                    raise SetupError("Not enough free space; free disk space and retry setup")
-                began, received = time.monotonic(), 0
-                read = getattr(response, "read1", response.read)
-                with partial.open("ab" if offset else "wb") as output:
-                    while block := read(64 * 1024):
-                        if output.tell() + len(block) > spec["size_bytes"]:
-                            raise SetupError("Download is larger than the pinned artifact")
-                        output.write(block)
-                        received += len(block)
-                        if progress:
-                            progress(output.tell(), spec["size_bytes"])
-                        elapsed = time.monotonic() - began
-                        if index + 1 < len(urls) and output.tell() < spec["size_bytes"] and elapsed >= 15 and received / elapsed < 128 * 1024:
-                            raise SlowMirrorError("Download mirror is slow; resume from the next pinned mirror")
+            fetch_from(urls, spec, partial, progress)
             break
-        except (OSError, urllib.error.URLError, http.client.HTTPException, SlowMirrorError):
-            if index + 1 == len(urls):
+        except (OSError, http.client.HTTPException, IncompleteDownload) as error:
+            if pause is None or not is_network_error(error):
                 raise
-            # A different server must prove its exact Range; final SHA is mandatory.
-            continue
-    if partial.stat().st_size != spec["size_bytes"]:
-        raise SetupError("Download interrupted; retry to resume")
+            print(f"Download stopped, another try in {pause} s: {error}", file=sys.stderr, flush=True)
+            if retrying:
+                retrying(partial.stat().st_size if partial.exists() else 0)
+            time.sleep(pause)
     if digest(partial) != spec["sha256"]:
         partial.unlink(missing_ok=True)
         raise SetupError("Component checksum failed; retry to download a clean copy")
@@ -155,23 +191,46 @@ def download(spec: dict, destination: Path, progress=None) -> Path:
     return destination
 
 
+class Downloads:
+    """How far all the downloads of this setup are together: the app shows one total, not one for each file."""
+    def __init__(self, emit, total: int):
+        self.emit, self.total, self.done = emit, total, 0
+
+    def __call__(self, stage: str, message: str, completed: int = 0, total: int = 1, **extra):
+        current = extra.get("downloaded_bytes", 0) if extra.get("phase") in ("download", "retry") else 0
+        self.emit(stage, message, completed, total, **extra, overall_done=min(self.done + current, self.total), overall_total=self.total)
+
+
+def component_size(component: dict) -> int:
+    return component.get("size_bytes") or sum(spec.get("size_bytes", 0) for spec in component.get("files", []))
+
+
 def component_download(spec: dict, destination: Path, emit, component: str, label: str) -> Path:
     started_at = time.time()
     last_emit = float("-inf")
+    last_data_at = started_at
     cached = destination.is_file() and destination.stat().st_size == spec["size_bytes"]
+    partial = destination.with_name(destination.name + ".part")
+    have = partial.stat().st_size if not cached and partial.is_file() else 0  # A resumed file: the total does not go back.
     emit("components", f"Checking {label}" if cached else f"Connecting to download {label}", 0, spec["size_bytes"],
-         component=component, phase="verify" if cached else "download", downloaded_bytes=0,
+         component=component, phase="verify" if cached else "download", downloaded_bytes=have,
          total_bytes=spec["size_bytes"], started_at=started_at, last_data_at=None)
     def update(complete: int, total: int):
-        nonlocal last_emit
+        nonlocal last_emit, last_data_at
         now = time.monotonic()
         if now - last_emit < 0.5 and complete != total:
             return
-        last_emit = now
+        last_emit, last_data_at = now, time.time()
         emit("components", f"Downloading {label}: {complete // 1048576}/{total // 1048576} MiB", complete, total,
              component=component, phase="download", downloaded_bytes=complete, total_bytes=total,
-             started_at=started_at, last_data_at=time.time())
-    result = download(spec, destination, update)
+             started_at=started_at, last_data_at=last_data_at)
+    def retrying(have: int):
+        # `last_data_at` stays the old one: the app says that it waits for the network only when it does.
+        emit("components", f"Retrying the download of {label}", have, spec["size_bytes"], component=component,
+             phase="retry", downloaded_bytes=have, total_bytes=spec["size_bytes"], started_at=started_at, last_data_at=last_data_at)
+    result = download(spec, destination, update, retrying)
+    if isinstance(emit, Downloads):
+        emit.done += spec["size_bytes"]
     emit("components", f"Verified {label}", spec["size_bytes"], spec["size_bytes"], component=component, phase="verify")
     return result
 
@@ -227,8 +286,49 @@ def ensure_shell_path(home: Path, prefix: Path) -> None:
             Path(name).unlink(missing_ok=True)
 
 
+def release_from_quarantine(folder: Path) -> None:
+    """Mac: a copy keeps the mark "downloaded from the internet", and macOS then stops the program although the student
+    opened MyNotes. Only for copies of files of the package, which passed its integrity check."""
+    if sys.platform == "darwin":
+        subprocess.run(["/usr/bin/xattr", "-dr", "com.apple.quarantine", str(folder)], check=False, capture_output=True)
+
+
+def check_engine(executable: Path) -> None:
+    """A moment now instead of a failure at the end: does macOS let the speech engine run?"""
+    if sys.platform != "darwin":
+        return
+    try:
+        stopped = subprocess.run([str(executable), "--version"], capture_output=True, stdin=subprocess.DEVNULL, timeout=120).returncode < 0
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise SetupError(f"macOS stopped the speech engine: {error}") from error
+    if stopped:
+        raise SetupError("macOS stopped the speech engine")
+
+
+def install_engine(root: Path, manifest: dict, home: Path) -> str:
+    source = root / "bin"
+    if not (source / "argmax-cli").is_file():
+        raise SetupError("Release is missing its precompiled speech engine")
+    engine_version = manifest.get("argmax_version", "bundled")
+    if not re.fullmatch(r"[a-zA-Z0-9._-]+", engine_version):
+        raise SetupError("Unsafe speech engine version")
+    # Different release builds of an upstream tag remain immutable for rollback.
+    signature = hashlib.sha256()
+    for item in sorted(source.rglob("*")):
+        if item.is_file():
+            signature.update(str(item.relative_to(source)).encode())
+            signature.update(digest(item).encode())
+    binary_root = home / "tools" / "argmax" / f"{engine_version}-{signature.hexdigest()[:16]}"
+    shutil.copytree(source, binary_root, dirs_exist_ok=True)
+    (binary_root / "argmax-cli").chmod(0o755)
+    release_from_quarantine(binary_root)
+    check_engine(binary_root / "argmax-cli")
+    return str(binary_root / "argmax-cli")
+
+
 def install_components(root: Path, manifest: dict, home: Path, emit) -> dict:
-    tools = {"schema_version": 1}
+    tools = {"schema_version": 1, "argmax": install_engine(root, manifest, home)}
+    emit = Downloads(emit, sum(component_size(component) for component in manifest["components"]))
     for number, component in enumerate(manifest["components"], start=1):
         component_id, version = component["id"], component["version"]
         if not re.fullmatch(r"[a-z0-9-]+", component_id) or not re.fullmatch(r"[a-zA-Z0-9._-]+", version):
@@ -264,23 +364,6 @@ def install_components(root: Path, manifest: dict, home: Path, emit) -> dict:
             tools["model_cache"] = str(destination)
         else:
             raise SetupError("Unknown component format")
-    source = root / "bin"
-    argmax = source / "argmax-cli"
-    if not argmax.is_file():
-        raise SetupError("Release is missing its precompiled speech engine")
-    engine_version = manifest.get("argmax_version", "bundled")
-    if not re.fullmatch(r"[a-zA-Z0-9._-]+", engine_version):
-        raise SetupError("Unsafe speech engine version")
-    # Different release builds of an upstream tag remain immutable for rollback.
-    signature = hashlib.sha256()
-    for item in sorted(source.rglob("*")):
-        if item.is_file():
-            signature.update(str(item.relative_to(source)).encode())
-            signature.update(digest(item).encode())
-    binary_root = home / "tools" / "argmax" / f"{engine_version}-{signature.hexdigest()[:16]}"
-    shutil.copytree(source, binary_root, dirs_exist_ok=True)
-    (binary_root / "argmax-cli").chmod(0o755)
-    tools["argmax"] = str(binary_root / "argmax-cli")
     return tools
 
 
@@ -327,6 +410,8 @@ def install_linux_office(component: dict, home: Path, emit) -> str:
         complete = json.loads(receipt.read_text()).get("sha256") == component["sha256"] and executable.is_file()
     except (OSError, ValueError, AttributeError):
         complete = False
+    if complete and isinstance(emit, Downloads):
+        emit.done += component["size_bytes"]  # Already here: it counts as done.
     if not complete:
         archive = component_download(component, home / "downloads" / f"{component_id}-{version}.tar.gz", emit, component_id, "LibreOffice")
         emit("components", "Preparing the Word renderer", component=component_id, phase="prepare")
@@ -361,13 +446,16 @@ def install_linux_office(component: dict, home: Path, emit) -> str:
 def install_linux_components(root: Path, manifest: dict, home: Path, emit) -> dict:
     """Linux payloads use the LibreOffice of the system, or else their own, and a pinned, prebuilt whisper-cli."""
     tools = {"schema_version": 1}
+    system_office = system_word_renderer()
+    emit = Downloads(emit, sum(component_size(component) for component in manifest["components"]
+                               if not (component.get("format") == "debs" and system_office)))
     for number, component in enumerate(manifest["components"], start=1):
         component_id = component["id"]
         if not re.fullmatch(r"[a-z0-9-]+", component_id):
             raise SetupError("Unsafe component identifier or version")
         emit("components", f"Preparing {component_id}", number, len(manifest["components"]), component=component_id, phase="prepare")
         if component.get("format") == "debs":
-            if not system_word_renderer():
+            if not system_office:
                 tools["soffice"] = install_linux_office(component, home, emit)
             continue  # The system's is resolved with mynotes.office.find_soffice once the runtime exists.
         if component.get("format") != "speech-models" or "files" not in component:
@@ -492,11 +580,14 @@ def failure_code(error: BaseException) -> str:
         return "COMMAND_TAKEN"
     if isinstance(error, WordRendererError):
         return "LIBREOFFICE_MISSING"
+    if "macOS stopped the speech engine" in text:
+        return "ENGINE_BLOCKED"
     if getattr(error, "errno", None) in (errno.ENOSPC, errno.EDQUOT) or any(words in text for words in NO_SPACE):
         return "DISK_FULL"
     if isinstance(error, PermissionError) or getattr(error, "errno", None) == errno.EROFS:
         return "NO_PERMISSION"
-    if isinstance(error, (urllib.error.URLError, http.client.HTTPException, TimeoutError, ConnectionError)) or any(words in text for words in NO_NETWORK):
+    if (isinstance(error, (urllib.error.URLError, http.client.HTTPException, TimeoutError, ConnectionError, ssl.SSLError))
+            or getattr(error, "errno", None) in NETWORK_ERRNOS) or any(words in text for words in NO_NETWORK):
         return "OFFLINE"
     if any(words in text for words in NO_ACCESS):
         return "NO_PERMISSION"
@@ -529,6 +620,15 @@ def setup_lease(home: Path):
         lease.close()
         return None
     return lease
+
+
+def keep_awake() -> None:
+    """A Mac that goes to sleep in the middle of a gigabyte stops it: it stays awake until this setup ends."""
+    if sys.platform == "darwin":
+        try:
+            subprocess.Popen(["/usr/bin/caffeinate", "-i", "-w", str(os.getpid())], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError:
+            pass  # The setup does not need it.
 
 
 def install_mac_application(arguments: list[str], environment: dict) -> None:
@@ -590,6 +690,7 @@ def main(argv: list[str] | None = None) -> int:
             return guarded
         if (lease := setup_lease(home)) is None:
             return already_running()
+        keep_awake()
         previous_handlers = {signum: signal.getsignal(signum) for signum in (signal.SIGINT, signal.SIGTERM)}
         def interrupted(_signum, _frame):
             raise SetupError("Setup interrupted; retry to resume downloads and configuration.")

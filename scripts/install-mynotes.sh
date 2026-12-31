@@ -263,6 +263,8 @@ UV_CACHE_DIR="$cache_dir" uv pip install --quiet --python "$version_dir/venv/bin
 
 ditto "$release_root/capture/output/MyNotes Capture.app" "$version_dir/MyNotes Capture.app"
 chmod 755 "$version_dir/MyNotes Capture.app/Contents/MacOS/MyNotesCapture"
+# ditto keeps the mark "downloaded from the internet": with it macOS would stop the recorder at the first lesson.
+/usr/bin/xattr -dr com.apple.quarantine "$version_dir/MyNotes Capture.app" 2>/dev/null || true
 codesign --verify --strict "$version_dir/MyNotes Capture.app"
 mkdir -p "$version_dir/docs"
 cp "$release_root/docs/CAPTURE.md" "$version_dir/docs/CAPTURE.md"

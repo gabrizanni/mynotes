@@ -15,8 +15,8 @@
       "app_name": "LibreOffice.app",
       "executable": "Contents/MacOS/soffice",
       "mirrors": [
-        "https://mirrors.in.sahilister.net/tdf/libreoffice/stable/25.8.7/mac/aarch64/LibreOffice_25.8.7_MacOS_aarch64.dmg",
-        "https://mirror.freedif.org/TDF/libreoffice/stable/25.8.7/mac/aarch64/LibreOffice_25.8.7_MacOS_aarch64.dmg"
+        "https://ftp.fau.de/tdf/libreoffice/stable/25.8.7/mac/aarch64/LibreOffice_25.8.7_MacOS_aarch64.dmg",
+        "https://downloadarchive.documentfoundation.org/libreoffice/old/25.8.7.3/mac/aarch64/LibreOffice_25.8.7.3_MacOS_aarch64.dmg"
       ]
     },
     {

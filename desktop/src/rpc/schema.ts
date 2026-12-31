@@ -406,6 +406,8 @@ export const setupStatusSchema = z.looseObject({
   bytesDone: optNum,
   bytesTotal: optNum,
   lastDataAt: optStr,
+  /** What the setup is doing with a component: prepare · download · retry · verify. */
+  phase: optStr,
   /** For the log: the screen says `reason` in the student's words. */
   error: optStr,
   /** Why it is `idle` or `failed`: a refusal of `setup_run` or a code of `setup_runtime.py`. */

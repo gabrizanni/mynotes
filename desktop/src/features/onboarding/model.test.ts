@@ -61,6 +61,7 @@ function through(step: StepId, base: OnboardingRecord = EMPTY_RECORD): Onboardin
 const status = (patch: Partial<SetupDetail>): SetupDetail => ({
   state: "running",
   stage: "components",
+  phase: "download",
   title: "LibreOffice",
   bytesDone: 212_000_000,
   bytesTotal: 300_000_000,
@@ -311,12 +312,30 @@ describe("setup progress", () => {
 
   it("never invents a percent", () => {
     expect(setupView(status({ overallDone: null, overallTotal: null }), NOW).percent).toBeNull();
-    expect(setupView(status({ overallDone: 1_006_000_000 }), NOW).percent).toBe(99);
+    // Downloads finished: the install and the test that follow cannot be measured.
+    expect(setupView(status({ overallDone: 1_006_000_000 }), NOW).percent).toBeNull();
   });
 
   it(`switches to waiting for network after ${NETWORK_WAIT_SECONDS} s without data`, () => {
     expect(setupView(status({ lastDataAt: "2026-11-26T09:41:01Z" }), NOW).phase).toBe("running");
     expect(setupView(status({ lastDataAt: "2026-11-26T09:41:00Z" }), NOW).phase).toBe("waiting");
+  });
+
+  it("waits for the network only while a component downloads", () => {
+    const silent = (patch: Partial<SetupDetail>) => setupView(status({ lastDataAt: "2026-11-26T09:30:00Z", ...patch }), NOW);
+    expect(silent({ phase: "retry", bytesDone: null, bytesTotal: null })).toMatchObject({ phase: "waiting", downloading: true });
+    for (const patch of [
+      { phase: "prepare" },
+      { phase: "verify" },
+      { bytesDone: 300_000_000 },
+      { stage: "starting", phase: null },
+      { stage: "installation", phase: null },
+      { stage: "installation", phase: "download" },
+      { stage: "workspace", phase: null },
+      { stage: "verification", phase: null },
+    ]) {
+      expect(silent(patch), JSON.stringify(patch)).toMatchObject({ phase: "running", downloading: false });
+    }
   });
 
   it("maps failed, paused, complete and idle", () => {

@@ -59,6 +59,9 @@ def argmax_binary(pin: dict, cache: Path, offline: bool) -> tuple[Path, list[Pat
     return directory / 'argmax-cli', list(directory.glob('*.bundle')), source
 
 
+DMGBUILD = ['--with', 'ds-store==1.3.4', '--with', 'mac-alias==2.2.4', '--from', 'dmgbuild==1.6.5', 'dmgbuild']
+
+
 def desktop_app(payload: Path, folder: Path) -> Path:
     """MyNotes.app with the whole MyNotes release inside: what its first start installs."""
     desktop = ROOT / 'desktop'
@@ -127,13 +130,13 @@ def build_dmg(*, offline: bool = False, reuse_release: bool = False, cache: Path
         (payload / 'release-manifest.json').write_text(json.dumps(manifest, indent=2, sort_keys=True) + '\n')
         staging = work / 'volume'; staging.mkdir()
         desktop_app(payload, staging)
-        (staging / 'Applications').symlink_to('/Applications')
         shutil.copytree(payload / 'docs', staging / 'docs')
         # The app's Guide button and the DMG readme share one offline manual.
         shutil.copy2(payload / 'docs/Guida.html', staging / 'Leggimi.html')
         result = ROOT / f'dist/MyNotes-{version}-macOS-arm64.dmg'
         result.unlink(missing_ok=True)
-        run(['hdiutil', 'create', '-volname', 'MyNotes', '-srcfolder', str(staging), '-format', 'UDZO', '-ov', str(result)])
+        # The layout of the window, with the link to Applications, is in setup/dmg_layout.py.
+        run(['uv', 'tool', 'run', *(['--offline'] if offline else []), *DMGBUILD, '-s', str(ROOT / 'setup/dmg_layout.py'), '-D', f'staging={staging}', 'MyNotes', str(result)])
         run(['hdiutil', 'verify', str(result)])
         result.with_suffix('.dmg.sha256').write_text(f'{sha256(result)}  {result.name}\n')
         print(result)

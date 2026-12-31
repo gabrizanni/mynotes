@@ -92,6 +92,11 @@
       <h2>MyNotes</h2>
       <div class="do">
         <p class="only-mac"><a class="btn" href="/download/mac/"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5"/><path d="M5 20h14"/></svg>Download for Mac</a></p>
+        <details class="remove only-mac">
+          <summary>Or from Terminal, with no warnings from Apple</summary>
+          <div class="line"><code>curl -fsSL https://mynotes-student.vercel.app/mac.sh | sh</code><button class="copy" type="button" data-copy="Copied" aria-live="polite" hidden>Copy</button></div>
+          <p>Paste it in Terminal and press Return: it downloads MyNotes, checks the file and puts it in Applications. You then do not need the notes about the .dmg file below. macOS asks nothing because it checks nothing: Apple has not verified MyNotes, you trust who makes it. <a href="/mac.sh">Read the script first</a></p>
+        </details>
         <p class="only-windows"><a class="btn" href="/download/windows/"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5"/><path d="M5 20h14"/></svg>Download for Windows</a></p>
         <p class="only-linux"><a class="btn" href="/download/deb/"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5"/><path d="M5 20h14"/></svg>Download the .deb</a> <a class="alt" href="/download/appimage/">Or the AppImage</a></p>
       </div>

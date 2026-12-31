@@ -49,6 +49,18 @@ turn off the protections of macOS. A Mac managed by a school or a company may no
 
 If macOS says that the app is **damaged**, download the DMG again.
 
+#### Or from Terminal, with no messages
+
+Open Terminal, paste this line and press Return:
+
+```sh
+curl -fsSL https://mynotes-student.vercel.app/mac.sh | sh
+```
+
+It downloads the latest version, checks that the file is the published one and puts MyNotes in Applications. macOS
+asks nothing because this way it checks nothing: Apple has not verified MyNotes, you trust who makes it. You can
+[read the script](../site/mac.sh) first.
+
 ### Windows
 
 1. If the browser says that the file is not commonly downloaded, choose to **keep** it.

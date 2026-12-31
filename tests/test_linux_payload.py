@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import importlib
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -31,7 +32,8 @@ def test_linux_brings_the_libreoffice_of_the_mac():
     linux, mac = (next(c for c in lock["components"] if c["id"] == "libreoffice")
                   for lock in (LOCK, json.loads((ROOT / "setup/components.lock.json").read_text())))
     assert linux["version"] == mac["version"] and linux["format"] == "debs"
-    assert all(f"/{linux['version']}/deb/x86_64/" in url for url in (linux["url"], *linux["mirrors"]))
+    # The archive of LibreOffice, which keeps a version after it leaves the download pages, adds a fourth number to it.
+    assert all(re.search(rf"/{re.escape(linux['version'])}(\.\d+)?/deb/x86_64/", url) for url in (linux["url"], *linux["mirrors"]))
 
 
 def test_linux_engine_uses_the_windows_whisper_tag_and_pinned_commit():

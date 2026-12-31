@@ -177,6 +177,7 @@ export function onboardingMockHandlers(ctx: OnboardingMockContext): Record<strin
       return {
         state: "running",
         stage: "components",
+        phase: "download",
         title: active?.title ?? null,
         bytesDone: active?.bytesDone ?? null,
         bytesTotal: active?.bytesTotal ?? null,

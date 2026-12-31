@@ -332,7 +332,7 @@ def test_pinned_mirror_connection_failure_falls_back(tmp_path, monkeypatch):
         return Response(b'payload')
     monkeypatch.setattr(runtime.urllib.request, 'urlopen', open_url)
     assert runtime.download(spec, tmp_path/'file').read_bytes() == b'payload'
-    assert requests == ['https://mirror.test/component', spec['url']]
+    assert requests == [spec['url'], 'https://mirror.test/component']
 
 
 def test_slow_pinned_mirror_resumes_exact_bytes_at_next_server(tmp_path, monkeypatch):
@@ -365,7 +365,7 @@ def test_component_progress_marks_only_real_data_and_verified_phase(tmp_path, mo
     from types import SimpleNamespace
     counter=iter([0,0.1,0.2,1]);events=[]
     monkeypatch.setattr(runtime,'time',SimpleNamespace(time=lambda:123,monotonic=lambda:next(counter)))
-    def fake_download(spec,destination,progress):
+    def fake_download(spec,destination,progress,retrying=None):
         progress(1,3);progress(2,3);progress(3,3)
         return destination
     monkeypatch.setattr(runtime,'download',fake_download)
@@ -544,3 +544,82 @@ def test_a_full_disk_is_said_also_when_nothing_can_be_written(tmp_path, monkeypa
     assert json.loads(capsys.readouterr().out.splitlines()[-1])["code"] == "DISK_FULL"
     assert (home / "app/current").resolve() == old.resolve()
     assert json.loads((home / "setup.json").read_text())["provider"] == "agy"
+
+
+def test_the_download_tries_again_after_the_network_drops(tmp_path, monkeypatch):
+    monkeypatch.setattr(runtime, "RETRY_PAUSES", (0, 0))
+    spec, answers, retries = artifact(b"firstsecond"), iter([
+        urllib.error.URLError("no network"), Response(b"first"), Response(b"second", 206, {"Content-Range": "bytes 5-10/11"})]), []
+
+    def open_url(request, **kwargs):
+        answer = next(answers)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+    monkeypatch.setattr(runtime.urllib.request, "urlopen", open_url)
+    assert runtime.download(spec, tmp_path / "file", retrying=retries.append).read_bytes() == b"firstsecond"
+    assert retries == [0, 5]  # The second time it goes on from the bytes that are there.
+
+
+@pytest.mark.parametrize("error", [
+    urllib.error.HTTPError("https://example.test/component", 404, "gone", {}, None),
+    OSError(28, "No space left on device"),
+])
+def test_the_download_does_not_insist_on_what_will_not_change(tmp_path, monkeypatch, error):
+    requests = []
+
+    def open_url(request, **kwargs):
+        requests.append(request.full_url)
+        raise error
+    monkeypatch.setattr(runtime.urllib.request, "urlopen", open_url)
+    with pytest.raises(OSError):
+        runtime.download(artifact(), tmp_path / "file")
+    assert len(requests) == 1
+
+
+def test_all_the_downloads_count_as_one(tmp_path, monkeypatch):
+    seen = []
+    emit = runtime.Downloads(lambda *args, **extra: seen.append(extra), 6)
+    monkeypatch.setattr(runtime.urllib.request, "urlopen", lambda *a, **k: Response(b"abc"))
+    for name in ("one", "two"):
+        runtime.component_download(artifact(b"abc"), tmp_path / name, emit, "libreoffice", "LibreOffice")
+    assert {event["overall_total"] for event in seen} == {6}
+    done = [event["overall_done"] for event in seen]
+    assert done == sorted(done) and done[0] == 0 and done[-1] == 6
+
+
+def engine_release(tmp_path, script):
+    release = tmp_path / "release"
+    (release / "bin").mkdir(parents=True)
+    (release / "bin/argmax-cli").write_text(script)
+    return release
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="only macOS marks what is downloaded")
+def test_the_copy_of_the_engine_does_not_keep_the_download_mark(tmp_path):
+    release = engine_release(tmp_path, "#!/bin/sh\nexit 0\n")
+    mark = ["/usr/bin/xattr", "-w", "com.apple.quarantine", "0081;00000000;Test;"]
+    subprocess.run([*mark, str(release / "bin/argmax-cli")], check=True)
+    copy = Path(runtime.install_engine(release, {}, tmp_path / "home"))
+    assert "com.apple.quarantine" not in subprocess.run(["/usr/bin/xattr", str(copy)], capture_output=True, text=True).stdout
+    subprocess.run([*mark, str(copy)], check=True)  # A copy of an earlier try stays marked until it is cleared.
+    runtime.install_engine(release, {}, tmp_path / "home")
+    assert "com.apple.quarantine" not in subprocess.run(["/usr/bin/xattr", str(copy)], capture_output=True, text=True).stdout
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="only macOS stops an engine")
+def test_an_engine_that_macos_stops_is_said_before_the_downloads(tmp_path, monkeypatch):
+    release = engine_release(tmp_path, "#!/bin/sh\nkill -9 $$\n")
+    monkeypatch.setattr(runtime, "component_download", Mock(side_effect=AssertionError("no download before the engine works")))
+    with pytest.raises(runtime.SetupError) as stopped:
+        runtime.install_components(release, {"components": [{"id": "model", "version": "1", "files": [artifact()]}]}, tmp_path / "home", lambda *a, **k: None)
+    assert runtime.failure_code(stopped.value) == "ENGINE_BLOCKED"
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="only macOS opens apps from disk images")
+def test_an_app_that_macos_runs_from_a_private_copy_asks_to_be_moved(tmp_path, package):
+    root, home, start = package
+    moved = tmp_path / "AppTranslocation/x/d/MyNotes.app/Contents/Resources/payload"
+    shutil.copytree(root, moved)
+    done = subprocess.run(["/bin/sh", str(moved / "scripts/start_setup.sh")], env={"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "MYNOTES_HOME": str(home)}, capture_output=True, text=True, timeout=60)
+    assert done.returncode == 2 and json.loads(done.stdout.splitlines()[-1])["code"] == "FROM_DISK_IMAGE"
