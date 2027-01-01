@@ -43,8 +43,9 @@ of the service is in [feedback/](../feedback/README.md).
 **Other connections:** the components downloaded by setup (Python and its packages, the speech model,
 LibreOffice) and the calendars you connect. On Windows the speech model comes from huggingface.co, and
 LibreOffice, only if the PC has none that works, from The Document Foundation: `download.documentfoundation.org`,
-which passes you to one of its mirrors, or `downloadarchive.documentfoundation.org`. They see your IP address, as
-any site does, and nothing of yours is sent. A calendar link can contain a private key: do not publish
+which passes you to one of its mirrors, or `downloadarchive.documentfoundation.org`. On Mac and Linux LibreOffice
+comes from the same two addresses and, if the first one fails or is slow, from the mirror of the University of
+Erlangen-Nuremberg (`ftp.fau.de`). They all see your IP address, as any site does, and nothing of yours is sent. A calendar link can contain a private key: do not publish
 it. **Copy report** in the settings leaves out personal folders and calendar links.
 
 **New versions.** When it opens, and every few hours while it stays open, MyNotes asks GitHub

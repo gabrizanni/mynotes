@@ -2,6 +2,25 @@
 
 What changed for who studies with MyNotes. How to install or update is in [INSTALL.md](INSTALL.md).
 
+## 0.5.8 · Setting up on a Mac no longer gets stuck
+
+Mac
+
+- **macOS no longer stops the parts of MyNotes during setup.** The program that transcribes, and the recorder, kept the
+  mark of the download in their copies, and macOS blocked them although you had opened MyNotes.
+- **Opened from the downloaded file?** MyNotes says so and asks you to drag it into Applications first. The window of
+  the download now shows that with an arrow.
+- **A second way to install, from Terminal**, with no messages from macOS. See [INSTALL.md](INSTALL.md).
+- The Mac stays awake while MyNotes sets itself up.
+
+Mac and Linux
+
+- **LibreOffice arrives much faster.** It was asked first to a server far away; now to the official one, which sends
+  you to a server near you, with two others if it fails.
+- **You see what is happening:** the megabytes downloaded, then what is being installed and tested. The first test of
+  the transcription can take several minutes.
+- **A network that drops no longer stops everything:** MyNotes tries again by itself.
+
 ## 0.5.7 · MyNotes tells you when a new version is out
 
 - **A notice at the top of the window** and one system notification when a new version is published, with **Update**.

@@ -118,6 +118,7 @@ function toDetail(raw: unknown): SetupDetail | null {
   return {
     state: value.state,
     stage: value.stage ?? null,
+    phase: value.phase ?? null,
     title: value.title ?? null,
     bytesDone: value.bytesDone ?? null,
     bytesTotal: value.bytesTotal ?? null,
@@ -203,7 +204,7 @@ function navigateTo(actions: AppActions, step: StepId, flow: Flow) {
 }
 
 /** Whoever adds another course has MyNotes already. */
-const INSTALLED: SetupDetail = { state: "complete", stage: null, title: null, bytesDone: null, bytesTotal: null, lastDataAt: null, reason: null, overallDone: null, overallTotal: null, components: [] };
+const INSTALLED: SetupDetail = { state: "complete", stage: null, phase: null, title: null, bytesDone: null, bytesTotal: null, lastDataAt: null, reason: null, overallDone: null, overallTotal: null, components: [] };
 
 /** Once for each time this window opens: a download that stops is never tried again and again. */
 function useOnce(wanted: boolean, action: () => void) {

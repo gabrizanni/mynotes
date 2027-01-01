@@ -44,6 +44,22 @@ describe("mock transport", () => {
     expect(await row(9)).toMatchObject({ revision_required: false, preferred_transcript: "tstat07" });
   });
 
+  it("sends the bytes of all downloads for the whole setup, like the shell", async () => {
+    let at = Date.parse("2026-11-26T09:00:00Z");
+    const client = createRpcClient(createMockTransport({ scenario: "first-run", simulate: true, latencyMs: 0, now: () => new Date(at) }));
+    const after = async (seconds: number) => {
+      at += seconds * 1000;
+      return (await client.call("setup.status")) as Record<string, unknown>;
+    };
+    await client.call("setup.run", { provider: "claude" });
+    const downloading = await after(10);
+    expect(downloading).toMatchObject({ stage: "components", phase: "download", overallDone: 120_000_000, overallTotal: 1_006_000_000 });
+    // 84 s of downloads, then installation (4 s), workspace (2 s) and the test.
+    const testing = await after(72 + 8);
+    expect(testing).toMatchObject({ stage: "verification", overallDone: 1_006_000_000, overallTotal: 1_006_000_000, bytesDone: null });
+    expect(testing.phase ?? null).toBeNull();
+  });
+
   it("simulates a notes job through every stage with notifications", async () => {
     vi.useFakeTimers();
     const client = createRpcClient(createMockTransport({ simulate: true, latencyMs: 1, stageMs: 100, now: () => new Date() }));

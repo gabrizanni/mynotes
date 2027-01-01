@@ -92,6 +92,11 @@
       <h2>MyNotes</h2>
       <div class="do">
         <p class="only-mac"><a class="btn" href="/download/mac/"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5"/><path d="M5 20h14"/></svg>Scarica per Mac</a></p>
+        <details class="remove only-mac">
+          <summary>Oppure dal Terminale, senza avvisi di Apple</summary>
+          <div class="line"><code>curl -fsSL https://mynotes-student.vercel.app/mac.sh | sh</code><button class="copy" type="button" data-copy="Copiato" aria-live="polite" hidden>Copia</button></div>
+          <p>Incolla nel Terminale e premi Invio: scarica MyNotes, controlla il file e la mette in Applicazioni. In questo caso le indicazioni sul file .dmg qui sotto non ti servono. macOS non chiede nulla perché non controlla: Apple non ha verificato MyNotes, ti fidi di chi la fa. <a href="/mac.sh">Leggi il comando prima</a></p>
+        </details>
         <p class="only-windows"><a class="btn" href="/download/windows/"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5"/><path d="M5 20h14"/></svg>Scarica per Windows</a></p>
         <p class="only-linux"><a class="btn" href="/download/deb/"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5"/><path d="M5 20h14"/></svg>Scarica il .deb</a> <a class="alt" href="/download/appimage/">Oppure l’AppImage</a></p>
       </div>

@@ -17,8 +17,8 @@
       "unpacked_bytes": 800000000,
       "executable": "opt/libreoffice25.8/program/soffice",
       "mirrors": [
-        "https://mirrors.in.sahilister.net/tdf/libreoffice/stable/25.8.7/deb/x86_64/LibreOffice_25.8.7_Linux_x86-64_deb.tar.gz",
-        "https://mirror.freedif.org/TDF/libreoffice/stable/25.8.7/deb/x86_64/LibreOffice_25.8.7_Linux_x86-64_deb.tar.gz"
+        "https://ftp.fau.de/tdf/libreoffice/stable/25.8.7/deb/x86_64/LibreOffice_25.8.7_Linux_x86-64_deb.tar.gz",
+        "https://downloadarchive.documentfoundation.org/libreoffice/old/25.8.7.3/deb/x86_64/LibreOffice_25.8.7.3_Linux_x86-64_deb.tar.gz"
       ],
       "install_hint": "Install LibreOffice Writer with your package manager, for example sudo pacman -S libreoffice-fresh (Arch) or sudo apt install libreoffice-writer (Debian, Ubuntu), then retry setup."
     },

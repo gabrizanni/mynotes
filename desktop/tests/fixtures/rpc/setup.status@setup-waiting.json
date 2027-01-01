@@ -1,6 +1,7 @@
 {
   "state": "running",
   "stage": "components",
+  "phase": "download",
   "title": "Speech model",
   "bytesDone": 412000000,
   "bytesTotal": 626000000,

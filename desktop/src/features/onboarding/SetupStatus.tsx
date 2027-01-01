@@ -15,6 +15,14 @@ export function stageLabel(t: Messages, view: SetupView): string {
   return view.stageTitle ?? t.onboarding.setup.running;
 }
 
+/** What goes on once everything is downloaded: several of these steps say nothing for minutes. */
+export function installActivity(t: Messages, view: SetupView): string | null {
+  if (view.stage === "verification") return t.onboarding.wait.verifying;
+  // All the bytes are here: what is left of this stage is checking and unpacking them.
+  if (view.stage === "components") return t.onboarding.setup.steps.CHECKING ?? null;
+  return (view.stage && t.onboarding.setup.stages[view.stage]) || null;
+}
+
 /** What stopped setup and what to do, never the script's own text: that goes to the log. */
 export function setupStopped(t: Messages, reason: string | null): string {
   return (reason && t.onboarding.setup.reasons[reason]) || t.onboarding.setup.failedGeneric;
@@ -73,7 +81,7 @@ export function SetupDetails() {
       {setup.phase !== "complete" && !hasBytes && setup.phase !== "failed" && <p className="type-body">{stageLabel(t, setup)}</p>}
       <div className={styles.statusMeta}>
         {setup.overallTotal !== null && setup.overallDone !== null && <span>{s.total(megabytes(setup.overallDone), megabytes(setup.overallTotal))}</span>}
-        {setup.secondsSinceData !== null && setup.phase !== "complete" && <span>{s.lastData(setup.secondsSinceData)}</span>}
+        {setup.downloading && setup.secondsSinceData !== null && setup.phase !== "complete" && <span>{s.lastData(setup.secondsSinceData)}</span>}
       </div>
     </div>
   );

@@ -11,7 +11,7 @@ import { FeedbackButton } from "../feedback";
 import { OnboardingProvider, backendProgress, useOnboarding } from "./controller";
 import { draftChecklist, megabytes, mustWait, redirectFor, resumeStep, SEGMENTS, segmentStates, shouldOpenOnboarding, NO_BACKEND, type SegmentState, type StepId } from "./model";
 import styles from "./Onboarding.module.css";
-import { SetupStatus, setupStopped } from "./SetupStatus";
+import { installActivity, SetupStatus, setupStopped } from "./SetupStatus";
 import { StepLayout } from "./StepLayout";
 import { CourseStep, StudiesStep, StyleStep } from "./steps/CourseSteps";
 import { FilesStep } from "./steps/FilesStep";
@@ -54,15 +54,15 @@ function AlmostThere() {
   const w = t.onboarding.wait;
   const labels = { goalLabel: (goal: keyof typeof t.onboarding.studies.goals) => t.onboarding.studies.goals[goal], goalsPrefix: t.onboarding.studies.goalsPrefix };
   const downloaded = setup.phase === "complete" || (setup.overallTotal !== null && setup.overallDone !== null && setup.overallDone >= setup.overallTotal);
-  const installing = !downloaded ? "waiting" : setup.phase === "complete" ? "done" : "running";
+  const installing = setup.phase === "complete" ? "done" : downloaded && !stopped ? "running" : "waiting";
   const items = [
     {
       id: "downloads",
       title: w.downloads,
       state: downloaded ? "done" : stopped ? "waiting" : "running",
-      detail: setup.overallTotal !== null && setup.overallDone !== null && !downloaded ? t.onboarding.setup.total(megabytes(setup.overallDone), megabytes(setup.overallTotal)) : null,
+      detail: setup.overallTotal !== null && setup.overallDone !== null && !downloaded ? t.onboarding.setup.bytes(megabytes(setup.overallDone), megabytes(setup.overallTotal)) : null,
     },
-    { id: "install", title: w.install, state: installing, detail: null },
+    { id: "install", title: w.install, state: installing, detail: installing === "running" ? installActivity(t, setup) : null },
     ...draftChecklist(record, labels, queue.running).map((item) => ({
       id: item.id,
       title: item.id === "course" ? w.save.course(courseName) : w.save[item.id],
@@ -97,7 +97,7 @@ function AlmostThere() {
                 <span className={styles.checkText}>
                   <span className={styles.checkTitle}>{item.title}</span>
                   {/* The megabytes change all the time: only the steps are announced. */}
-                  {item.detail && <span className={styles.checkDetail} aria-live="off">{item.detail}</span>}
+                  {item.detail && <span className={styles.checkDetail} aria-live={item.id === "downloads" ? "off" : undefined}>{item.detail}</span>}
                 </span>
                 <span className={styles.checkState}>{w.state[state]}</span>
               </li>
